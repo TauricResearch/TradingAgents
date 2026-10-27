@@ -1,6 +1,8 @@
-"""What every Yahoo request shares: its retry, and how a failure or an empty answer is reported."""
+"""What every Yahoo request shares: its retry, how a failure or an empty answer is
+reported, and how a price is written out."""
 
 import logging
+import math
 import time
 import warnings
 
@@ -23,6 +25,19 @@ if hasattr(pd, "errors") and hasattr(pd.errors, "PandasDeprecationWarning"):
     warnings.filterwarnings("ignore", category=pd.errors.PandasDeprecationWarning)
 if hasattr(pd, "errors") and hasattr(pd.errors, "Pandas4Warning"):
     warnings.filterwarnings("ignore", category=pd.errors.Pandas4Warning)
+
+
+def price_text(value: float) -> str:
+    """A price with six significant digits and at least two decimals.
+
+    Fixed decimals print a sub-cent coin as 0.00 and a currency pair without its
+    pips; this keeps both readable.
+    """
+    if not math.isfinite(value):
+        return str(value)
+    decimals = 2 if value == 0 else max(2, 5 - math.floor(math.log10(abs(value))))
+    whole, _, fraction = f"{value:.{decimals}f}".partition(".")
+    return f"{whole}.{fraction.rstrip('0').ljust(2, '0')}"
 
 
 def raise_for_empty(symbol: str, canonical: str, what: str) -> None:
