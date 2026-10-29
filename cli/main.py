@@ -236,6 +236,60 @@ def screen(
             "show": False, "html": True, "pdf": True})
 
 
+@app.command()
+def rank(
+    basket: Annotated[str, typer.Argument(help="VN30")] = "VN30",
+    top: Annotated[int, typer.Option("--top", help="How many listings the CIO ranks")] = 10,
+    shortlist: Annotated[int, typer.Option("--shortlist", help="How many listings, after the cards, go to the committee")] = 15,
+    deep: Annotated[int, typer.Option("--deep", help="Run the analysts and the bull/bear debate for the first N of "
+                                                   "the shortlist (each costs about 60% of a full run)")] = 0,
+    context: Annotated[bool, typer.Option("--context/--no-context", help="Write the macro and sector briefs first")] = True,
+    max_sector: Annotated[float, typer.Option("--max-sector", help="Cap on one sector's share of the weight, in %")] = 35,
+    portfolio: Annotated[str | None, typer.Option("--portfolio", help="Holdings to rank against: a JSON file or 'tcbs'")] = None,
+    as_of: Annotated[str | None, typer.Option("--as-of", help="Rank as of this date (YYYY-MM-DD), as that day could have")] = None,
+    open_page: Annotated[bool | None, typer.Option("--open/--no-open", help="Open the HTML report in a browser "
+                                                                            "without asking (default: ask)")] = None,
+):
+    """Rank a basket: the screen, a card per listing, a committee debate on the shortlist and the
+    CIO's top N with weights. With --deep 0 it costs about two or three single-listing runs, and each
+    --deep listing adds about 60% of one. Settles earlier rankings once 20 sessions have traded and
+    reads their lessons."""
+    from rich.table import Table
+
+    from tradingagents import rank as ranking
+
+    book = _load_book(portfolio) if portfolio else None
+    try:
+        with console.status(f"Ranking {basket.upper()}...") as status:
+            result = ranking.run(basket, as_of=as_of, top=top, size=shortlist, deep=deep, context=context, book=book,
+                                 max_sector_pct=max_sector, progress=lambda msg: status.update(f"Ranking {basket.upper()}: {msg}"))
+    except Exception as exc:  # noqa: BLE001 — one line for a failed pass
+        console.print(f"[red]{escape(str(exc))}[/red]")
+        raise typer.Exit(code=1) from None
+    if result.decision is None:
+        console.print("[red]The CIO's answer could not be read; the debate is in the report.[/red]")
+    else:
+        table = Table(title=f"{result.basket} top {len(result.decision.picks)} as of {result.as_of}")
+        for column in ("#", "Mã", "Ngành", "Tỷ trọng", "Vùng mua", "Cắt lỗ", "Lý do"):
+            table.add_column(column)
+        for p in sorted(result.decision.picks, key=lambda p: p.rank):
+            table.add_row(str(p.rank), p.symbol, ranking.sector(p.symbol), f"{p.weight_pct:g}%", p.entry_zone, p.stop,
+                          p.reason)
+        console.print(table)
+        console.print(escape(result.decision.summary))
+    if result.html_path:
+        console.print(f"\n[green]HTML report:[/green] {result.html_path}")
+    if result.report_path:
+        console.print(f"[green]Markdown:[/green] {result.report_path}")
+    # Asked only at a terminal: a scheduled run has no one to answer.
+    if result.html_path and open_page is not False and (open_page or sys.stdin.isatty()):
+        from cli.run import _open_page
+
+        _open_page(result.html_path, ask=open_page is None)
+    for failure in result.failures:
+        console.print(f"[yellow]not completed:[/yellow] {escape(failure)}")
+
+
 @app.command(name="screen-backtest")
 def screen_backtest(
     basket: Annotated[str, typer.Argument(help="VN30")] = "VN30",

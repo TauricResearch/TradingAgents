@@ -412,10 +412,11 @@ def _graphical_browser():
     return browser
 
 
-def _open_page(page: Path) -> None:
-    """Offer to open the saved page in a browser window, and say where it is if opening fails."""
+def _open_page(page: Path, ask: bool = True) -> None:
+    """Offer to open the saved page in a browser window (or open it, unless ``ask``), and say
+    where it is if opening fails."""
     browser = _graphical_browser()
-    if browser is None or not _yes("Open it in your browser?"):
+    if browser is None or (ask and not _yes("Open it in your browser?")):
         return
     try:
         opened = browser.open(page.as_uri())

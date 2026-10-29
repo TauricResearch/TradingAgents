@@ -97,6 +97,31 @@ Xếp hạng tại mỗi ngày trong lưới, đo lợi nhuận 20 và 60 phiên
 
 ---
 
+## 3b. Xếp hạng top 10 VN30 bằng hội đồng agent
+
+Khác `screen` (chỉ chấm điểm bằng số), `rank` cho các mã cạnh tranh nhau qua các tầng:
+
+1. **Sàng lọc** bằng số liệu (như `screen`).
+2. **Bối cảnh**: analyst vĩ mô và analyst ngành viết một lần cho cả rổ.
+3. **Thẻ mã** cho cả 30 mã: luận điểm, điểm mạnh, rủi ro, chất xúc tác, và nhãn Ứng viên / Theo dõi / Loại. Mỗi thẻ đọc cả các lần nhận định trước của mã đó.
+4. **Phân tích sâu** (tuỳ chọn `--deep N`): analyst và tranh luận Bull/Bear tới Research Manager cho N mã đầu danh sách rút gọn.
+5. **Hội đồng**: người ủng hộ tăng trưởng, người ủng hộ giá trị, người phản biện danh mục (giới hạn ngành, rủi ro trùng nhau, mã đang cầm), và trọng tài ở ranh giới hạng 10.
+6. **CIO** chốt top 10 với tỷ trọng, vùng mua, cắt lỗ; thêm 5 mã dự bị, các mã bị loại, tỷ trọng theo ngành và thay đổi so với lần trước.
+
+```bash
+tradingagents rank VN30 --portfolio tcbs                 # top 10, danh sách rút gọn 15 mã
+tradingagents rank VN30 --deep 5 --portfolio tcbs        # thêm phân tích sâu cho 5 mã đầu
+tradingagents rank VN30 --top 8 --max-sector 30          # top 8, mỗi ngành tối đa 30%
+tradingagents rank VN30 --as-of 2026-06-30 --no-context  # xếp hạng như ngày đó có thể làm
+tradingagents rank VN30 --open                           # chạy xong mở luôn báo cáo HTML, không hỏi
+```
+
+Chi phí: không có `--deep` khoảng 2–3 lượt phân tích một mã; mỗi mã `--deep` thêm khoảng 60% một lượt.
+
+Báo cáo mở đầu bằng quyết định của CIO (top 10), rồi tới tranh luận của hội đồng, thẻ từng mã và bối cảnh thị trường. Bản HTML để xem ở `~/.tradingagents/logs/reports/VN30_<thời gian>/complete_report.html` (lệnh in ra đường dẫn khi chạy xong); bản `.md` ở `~/.tradingagents/final_reports/VN30_<ngày>_<giờ>.md` cho DocGraph index; bản JSON ở `~/.tradingagents/logs/rankings/`. Sau khoảng 20 phiên, lần chạy `rank` kế tiếp tự chấm lần xếp hạng cũ (lợi nhuận top 10 so với cả rổ và ETF VN30), rút bài học, và đưa vào hội đồng.
+
+---
+
 ## 4. Phân tích sâu một mã
 
 ```bash
