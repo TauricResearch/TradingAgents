@@ -10,10 +10,6 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-# msvcrt's "held by another writer" error. EDEADLOCK is EDEADLK on Windows, and
-# missing on macOS, where only the tests reach the Windows lock.
-_EDEADLOCK = getattr(errno, "EDEADLOCK", errno.EDEADLK)
-
 
 def replace_file(path, write: Callable[[str], None]) -> None:
     """Write ``path`` through a uniquely named temp file beside it, then move it into place.
@@ -78,12 +74,12 @@ def _hold_windows(handle, wait: bool = True) -> Iterator[bool]:
             msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK if wait else msvcrt.LK_NBLCK, 1)
             break
         except OSError as exc:
-            if not wait and exc.errno in (errno.EACCES, _EDEADLOCK):
+            if not wait and exc.errno in (errno.EACCES, errno.EDEADLK):
                 yield False   # another writer holds it
                 return
             # LK_LOCK gives up after about ten seconds of another writer's hold;
             # any other failure is not a wait.
-            if exc.errno != _EDEADLOCK:
+            if exc.errno != errno.EDEADLK:
                 raise
     try:
         yield True

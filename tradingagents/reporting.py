@@ -100,6 +100,9 @@ def write_report_tree(final_state: dict, ticker: str, save_path, settings: dict 
     ``complete_report.pdf`` when a renderer is there (see ``report_pdf``). Why a
     PDF was not written is left in ``pdf_report_note`` on the result's path via
     ``last_pdf_note()``.
+    Reusing a directory replaces the generated report files, removing sections
+    absent from this run and a disabled HTML page or PDF. Other files and
+    directories are kept.
     """
     save_path = Path(save_path)
     save_path.mkdir(parents=True, exist_ok=True)
@@ -123,8 +126,25 @@ def write_report_tree(final_state: dict, ticker: str, save_path, settings: dict 
             from tradingagents.report_pdf import render_pdf
 
             _written, _last_pdf_note = render_pdf(page)
-    elif pdf:
-        _last_pdf_note = "the PDF is printed from the HTML page, which was not written"
+        else:
+            page.with_suffix(".pdf").unlink(missing_ok=True)
+    else:
+        (save_path / "complete_report.html").unlink(missing_ok=True)
+        (save_path / "complete_report.pdf").unlink(missing_ok=True)
+        if pdf:
+            _last_pdf_note = "the PDF is printed from the HTML page, which was not written"
+
+    # Reconcile only the filenames owned by this writer; never clear the tree,
+    # since callers may keep notes or other artifacts alongside the reports.
+    current_files = {
+        (folder, filename)
+        for _heading, folder, written in parts
+        for _agent, filename, _text in written
+    }
+    for _heading, folder, agents in _SECTIONS:
+        for _agent, filename, _path in agents:
+            if (folder, filename) not in current_files:
+                (save_path / folder / filename).unlink(missing_ok=True)
     return save_path / "complete_report.md"
 
 
