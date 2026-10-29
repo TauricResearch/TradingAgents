@@ -16,8 +16,9 @@ from tradingagents.dataflows.symbols import safe_ticker_component
 from tradingagents.default_config import DEFAULT_CONFIG
 from tradingagents.llm_clients import create_tier_client, tier_provider
 from tradingagents.memory import TradingMemoryLog, settlement
+from tradingagents.memory.docgraph import DocgraphMemory
 from tradingagents.memory.reflection import Reflector
-from tradingagents.reporting import write_report_tree
+from tradingagents.reporting import save_final_report, write_report_tree
 
 from .checkpointer import checkpoint_step, clear_checkpoint, get_checkpointer, thread_id
 from .conditional_logic import ConditionalLogic
@@ -45,6 +46,7 @@ def _validate_trade_date(trade_date) -> str:
 # whether it checkpoints, and how often it retries a provider.
 _NOT_IN_SIGNATURE = frozenset({
     "results_dir", "data_cache_dir", "memory_log_path", "checkpoint_enabled", "llm_max_retries",
+    "docgraph_url",
 })
 
 
@@ -80,6 +82,7 @@ class TradingAgentsGraph:
         self.quick_thinking_llm = create_tier_client(self.config, "quick", **extra).get_llm()
 
         self.memory_log = TradingMemoryLog(self.config)
+        self.docgraph = DocgraphMemory(self.config)
 
         self.conditional_logic = ConditionalLogic(
             max_debate_rounds=self.config["max_debate_rounds"],
@@ -274,16 +277,17 @@ class TradingAgentsGraph:
             "tool_vendors": dict(cfg.get("tool_vendors") or {}),
         }
 
-    def save_reports(self, final_state, ticker, save_path=None, html=True) -> Path:
+    def save_reports(self, final_state, ticker, save_path=None, html=True, pdf=True) -> Path:
         """Write the report tree for a completed run, like the CLI does.
 
         Programmatic callers get the same on-disk reports the CLI produces. Pass
         an explicit ``save_path`` or let it default under ``results_dir``; the
-        report is also written as one HTML page unless ``html`` is False.
+        report is also written as one HTML page unless ``html`` is False, and
+        printed to PDF unless ``pdf`` is False (when a renderer is there).
         """
         if save_path is None:
             save_path = self.default_report_path(ticker)
-        return write_report_tree(final_state, ticker, save_path, settings=self.run_settings(), html=html)
+        return write_report_tree(final_state, ticker, save_path, settings=self.run_settings(), html=html, pdf=pdf)
 
     def default_report_path(self, ticker) -> Path:
         """Where a run's reports go unless told otherwise: under results_dir, stamped now."""
@@ -332,7 +336,26 @@ class TradingAgentsGraph:
             logger.warning("Reading the memory log failed: %s", exc)
             past_context = ""
             note = note or f"The memory log could not be read this run ({type(exc).__name__})."
-        return {"past_context": past_context, "memory_note": note}
+        ticker, trade_date = state["company_of_interest"], state["trade_date"]
+        as_of = self._memory_as_of(trade_date)
+        prior_calls = recalled = ""
+        try:
+            entries = self.memory_log.load_entries()
+        except Exception:
+            entries = []
+        try:
+            prior_calls = self.docgraph.track_record(ticker, trade_date, log_entries=entries, as_of=as_of)
+        except Exception as exc:
+            logger.warning("Reading earlier final reports failed: %s", exc)
+            note = " ".join(filter(None, [note, f"Earlier reports could not be read this run ({type(exc).__name__})."]))
+        if self.docgraph.enabled:
+            try:
+                recalled = self.docgraph.recall(ticker, trade_date, log_entries=entries, as_of=as_of)
+            except Exception as exc:
+                logger.warning("Recalling past analyses from DocGraph failed: %s", exc)
+                note = " ".join(filter(None, [note, f"DocGraph could not be read this run ({type(exc).__name__})."]))
+        return {"past_context": past_context, "prior_calls": prior_calls, "recalled_analyses": recalled,
+                "memory_note": note}
 
     def settle_pending(self, company_name) -> settlement.Settlement:
         """Settle this ticker's decisions whose holding window has now traded.
@@ -356,8 +379,9 @@ class TradingAgentsGraph:
             return settlement.settle_all_pending(self.memory_log, self.reflector, self.config, wait=wait)
 
     def record_decision(self, company_name, trade_date, final_state):
-        """Record a finished run: its state log, and its decision in the memory log
-        for reflection on the next same-ticker run. propagate() and the CLI both end here."""
+        """Record a finished run: its state log, its final report in ``final_reports_dir``,
+        and its decision in the memory log for reflection on the next same-ticker run.
+        propagate() and the CLI both end here."""
         self._log_state(trade_date, final_state)
         decision = final_state.get("final_trade_decision")
         if not decision:
@@ -368,6 +392,20 @@ class TradingAgentsGraph:
             ticker=company_name, trade_date=trade_date, final_trade_decision=decision,
             rating=run_rating(final_state),
         )
+        if self.config.get("final_reports_dir"):
+            # Every run, saved or not, so later runs of the ticker can read it back;
+            # a folder watcher indexes it into DocGraph.
+            try:
+                save_final_report(final_state, company_name, self.config["final_reports_dir"],
+                                  settings=self.run_settings())
+            except Exception as exc:
+                logger.warning("Writing the %s final report to %s failed: %s",
+                               company_name, self.config["final_reports_dir"], exc)
+        elif self.docgraph.enabled:
+            try:
+                self.docgraph.publish(final_state)
+            except Exception as exc:
+                logger.warning("Publishing %s on %s to DocGraph failed: %s", company_name, trade_date, exc)
 
     def _run_graph(self, company_name, trade_date, asset_type: str = "stock",
                    checkpoint_thread_id: str | None = None, portfolio=None):
@@ -461,6 +499,10 @@ class TradingAgentsGraph:
             "investment_plan": final_state["investment_plan"],
             "final_trade_decision": final_state["final_trade_decision"],
             "final_rating": run_rating(final_state),
+            # What the agents were told about earlier runs, to audit how they used it.
+            "past_context": final_state.get("past_context", ""),
+            "prior_calls": final_state.get("prior_calls", ""),
+            "recalled_analyses": final_state.get("recalled_analyses", ""),
             "run_settings": self.run_settings(),
         }
 

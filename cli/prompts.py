@@ -1,5 +1,6 @@
 import datetime
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -13,7 +14,8 @@ from cli.display import console
 from cli.models import AnalystType, AssetType
 from tradingagents.llm_clients.api_key_env import get_api_key_env
 from tradingagents.llm_clients.model_catalog import get_model_options
-from tradingagents.llm_clients.openai_client import OPENAI_COMPATIBLE_PROVIDERS, SIGNED_IN_PROVIDERS
+from tradingagents.llm_clients.openai_client import OPENAI_COMPATIBLE_PROVIDERS
+from tradingagents.llm_clients.signed_in import SIGNED_IN_PROVIDERS
 
 TICKER_INPUT_EXAMPLES = "SPY, 0700.HK, BTC-USD"
 
@@ -132,13 +134,17 @@ def detect_asset_type(ticker: str) -> AssetType:
     canonical = normalize_ticker_symbol(ticker)
     if canonical.endswith(CRYPTO_SUFFIXES):
         return AssetType.CRYPTO
+    if re.fullmatch(r"VN30F(?:\d{4}|[12][MQ])", canonical):
+        return AssetType.FUTURES
     return AssetType.STOCK
 
 
 def filter_analysts_for_asset_type(
     analysts: list[AnalystType], asset_type: AssetType
 ) -> list[AnalystType]:
-    if asset_type != AssetType.CRYPTO:
+    # A coin has no company statements; a VN30 future's facts (expiry, basis,
+    # open interest) ride with its price data, so neither needs the Fundamentals Analyst.
+    if asset_type not in (AssetType.CRYPTO, AssetType.FUTURES):
         return analysts
     return [
         analyst
@@ -317,7 +323,20 @@ def select_openrouter_model(mode: str, default=None) -> str:
 
 
 # Providers whose models are listed live, with the menu that offers them.
-LISTED_LIVE = {"openrouter": select_openrouter_model, "chatgpt": select_chatgpt_model}
+def select_claude_model(mode: str, default=None) -> str:
+    """Select one of the models the Anthropic sign-in can use, or enter a model ID."""
+    from tradingagents.llm_clients import claude_auth
+    try:
+        models = claude_auth.list_models()
+    except Exception as e:
+        console.print(f"\n[yellow]Could not list your Anthropic models: {escape(str(e))}[/yellow]")
+        models = [(display, mid) for display, mid in get_model_options("anthropic", mode) if mid != "custom"]
+    return _select_listed_model(f"Select Your [{mode.title()}-Thinking] Claude Model:",
+                                models, default, _prompt_custom_model_id)
+
+
+LISTED_LIVE = {"openrouter": select_openrouter_model, "chatgpt": select_chatgpt_model,
+               "claude": select_claude_model}
 
 
 def _prompt_custom_model_id() -> str:
@@ -383,6 +402,7 @@ def _llm_provider_table() -> list[tuple[str, str, str | None]]:
         ("Google", "google", None),
         ("Anthropic", "anthropic", "https://api.anthropic.com/"),
         ("ChatGPT (Plus or Pro plan)", "chatgpt", "https://api.openai.com/v1"),
+        ("Claude (Anthropic sign-in)", "claude", "https://api.anthropic.com/"),
         ("xAI", "xai", "https://api.x.ai/v1"),
         ("DeepSeek", "deepseek", "https://api.deepseek.com"),
         ("Qwen", "qwen", "https://dashscope-intl.aliyuncs.com/compatible-mode/v1"),
@@ -455,7 +475,7 @@ def select_llm_provider(default=None) -> tuple[str, str | None]:
             continue
         choices.append(questionary.Choice(display, value=(provider_key, url)))
         if provider_key == "anthropic":
-            choices.append(questionary.Choice("Subscription (use your ChatGPT plan)", value=_SUBSCRIPTION))
+            choices.append(questionary.Choice("Subscription (sign in: ChatGPT plan, Anthropic)", value=_SUBSCRIPTION))
     preselected = _SUBSCRIPTION if base in SIGNED_IN_PROVIDERS else next(
         ((key, url) for _, key, url in PROVIDERS if key == base), None
     )
@@ -657,30 +677,45 @@ def confirm_ollama_endpoint(url: str) -> None:
         )
 
 
+def _sign_in_check(provider: str):
+    """``(check, unreachable, failed, label, who)`` for a signed-in provider: ``check()``
+    raises ``unreachable`` when the service cannot answer and ``failed`` when the
+    sign-in is missing or dead; ``who()`` names the sign-in."""
+    if provider == "chatgpt":
+        from tradingagents.llm_clients import chatgpt_auth
+
+        return (chatgpt_auth.access_token, chatgpt_auth.ChatGPTUnreachable, chatgpt_auth.ChatGPTAuthError,
+                "Using your ChatGPT plan", chatgpt_auth.signed_in_as)
+    from tradingagents.llm_clients import claude_auth
+
+    return (claude_auth.check, (), claude_auth.ClaudeAuthError, "Using your Anthropic sign-in",
+            claude_auth.signed_in_as)
+
+
 def ensure_signed_in(provider: str) -> None:
-    """Make sure a plan provider's sign-in works before the run, offering to sign in now.
+    """Make sure a signed-in provider's sign-in works before the run, offering to sign in now.
 
-    Signing in runs as its own process (``tradingagents login chatgpt``), so its
+    Signing in runs as its own process (``tradingagents login <provider>``), so its
     read of a pasted address ends with it and never takes a later answer."""
-    if provider.lower() not in SIGNED_IN_PROVIDERS:
+    provider = provider.lower()
+    if provider not in SIGNED_IN_PROVIDERS:
         return
-    from tradingagents.llm_clients import chatgpt_auth  # the one signed-in provider
-
+    check, unreachable, failed, label, who = _sign_in_check(provider)
     try:
-        chatgpt_auth.access_token()
-    except chatgpt_auth.ChatGPTUnreachable as exc:
+        check()
+    except unreachable as exc:
         console.print(f"[red]{escape(str(exc))}[/red]")
         raise typer.Exit(code=1) from None
-    except chatgpt_auth.ChatGPTAuthError as exc:
+    except failed as exc:
         if not sys.stdin.isatty():
             console.print(f"[red]{escape(str(exc))}[/red]")
             raise typer.Exit(code=1) from None
         console.print(f"\n[yellow]{escape(str(exc))}[/yellow]")
         # -P keeps a cli/ package in the working directory from shadowing ours.
-        login = [sys.executable, "-P", "-m", "cli.main", "login", "chatgpt"]
+        login = [sys.executable, "-P", "-m", "cli.main", "login", provider]
         if subprocess.run(login).returncode != 0:
             raise typer.Exit(code=1) from None
-    console.print(f"[green]✓ Using your ChatGPT plan:[/green] {escape(chatgpt_auth.signed_in_as() or '')}")
+    console.print(f"[green]✓ {label}:[/green] {escape(who() or '')}")
 
 
 def ensure_api_key(provider: str) -> str | None:

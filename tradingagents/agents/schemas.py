@@ -58,6 +58,30 @@ def _coerce_optional_float(value):
         return None
 
 
+def _coerce_list(value):
+    """An LLM-written list field as a list of non-empty strings.
+
+    Models sometimes return one string with the items on separate lines or as
+    bullets instead of a JSON array; split it rather than fail the decision.
+    """
+    if value is None:
+        return []
+    if isinstance(value, str):
+        lines = [line.strip().lstrip("-*•").strip() for line in value.splitlines()]
+        items = [line for line in lines if line]
+        return items if len(items) > 1 else ([value.strip()] if value.strip() else [])
+    if isinstance(value, (list, tuple)):
+        return [str(v).strip() for v in value if v is not None and str(v).strip()]
+    return [str(value)]
+
+
+def _bullets(label: str, items: list[str]) -> list[str]:
+    """A labelled markdown bullet list, or nothing when the list is empty."""
+    if not items:
+        return []
+    return ["", f"**{label}**:", *[f"- {item}" for item in items]]
+
+
 # ---------------------------------------------------------------------------
 # Shared rating types
 # ---------------------------------------------------------------------------
@@ -112,9 +136,25 @@ class ResearchPlan(BaseModel):
     )
     rationale: str = Field(
         description=(
-            "Conversational summary of the key points from both sides of the "
-            "debate, ending with which arguments led to the recommendation. "
-            "Speak naturally, as if to a teammate."
+            "The investment thesis that won the debate, in at most about 150 words: "
+            "what we believe that the price does not yet reflect, why now, and the "
+            "payoff if it is right. Name the decisive evidence with its numbers; do "
+            "not summarise the debate turn by turn."
+        ),
+    )
+    key_assumptions: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Three to five assumptions the thesis needs to hold, one line each, each "
+            "testable: the metric, the level that confirms or breaks it, and when it "
+            "will be known (e.g. 'Q4 net profit grows >15% YoY, reported by late January')."
+        ),
+    )
+    key_risks: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Three to five risks to the thesis, one line each: what could go wrong, "
+            "its rough impact, and the early signal that it is happening."
         ),
     )
     strategic_actions: str = Field(
@@ -126,6 +166,11 @@ class ResearchPlan(BaseModel):
         ),
     )
 
+    @field_validator("key_assumptions", "key_risks", mode="before")
+    @classmethod
+    def _as_list(cls, v):
+        return _coerce_list(v)
+
 
 def render_research_plan(plan: ResearchPlan) -> str:
     """Render a ResearchPlan to markdown for storage and the trader's prompt context."""
@@ -133,6 +178,8 @@ def render_research_plan(plan: ResearchPlan) -> str:
         f"**Recommendation**: {plan.recommendation.value}",
         "",
         f"**Rationale**: {plan.rationale}",
+        *_bullets("Key Assumptions", plan.key_assumptions),
+        *_bullets("Key Risks", plan.key_risks),
         "",
         f"**Strategic Actions**: {plan.strategic_actions}",
     ])
@@ -157,8 +204,9 @@ class TraderProposal(BaseModel):
     )
     reasoning: str = Field(
         description=(
-            "The case for this action, anchored in the analysts' reports and "
-            "the research plan. Two to four sentences."
+            "The case for this action in two to four sentences: the setup, the "
+            "nearest target level, and the reward-to-risk it gives from the entry "
+            "and stop (e.g. 'target 32,000 vs stop 27,500 from 29,000: 2:1')."
         ),
     )
     entry_price: float | None = Field(
@@ -239,30 +287,79 @@ class PortfolioDecision(BaseModel):
     )
     executive_summary: str = Field(
         description=(
-            "A concise action plan covering entry strategy, position sizing, "
-            "key risk levels, and time horizon. Two to four sentences."
+            "The call and how to act on it in two or three sentences: action, size, "
+            "entry, stop and target as numbers, and the horizon."
         ),
     )
     investment_thesis: str = Field(
         description=(
-            "Detailed reasoning anchored in specific evidence from the analysts' "
-            "debate. If prior lessons are referenced in the prompt context, "
-            "incorporate them; otherwise rely solely on the current analysis."
+            "The core thesis in at most about 150 words: what the market is missing "
+            "or mispricing, why now, and the expected payoff. Every claim carries its "
+            "number from the analysts. If prior lessons are in the prompt context, "
+            "say how they shaped the call; otherwise rely solely on the current analysis."
+        ),
+    )
+    key_assumptions: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Three to five assumptions the thesis needs to hold, one line each, each "
+            "testable: the metric, the level that confirms or breaks it, and when it "
+            "will be known."
+        ),
+    )
+    catalysts: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Events expected to move the price toward the target, one line each with "
+            "their expected date or window (results, dividends, listings, policy "
+            "meetings). Empty when none is known."
+        ),
+    )
+    key_risks: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Three to five risks to the thesis, one line each: what could go wrong, "
+            "its rough impact on price, and the early signal to watch."
+        ),
+    )
+    valuation: str | None = Field(
+        default=None,
+        description=(
+            "How the price target is derived, in one to three sentences: the method "
+            "(multiple, technical level, or both), its inputs, and the implied "
+            "multiple against the current one."
+        ),
+    )
+    invalidation: str | None = Field(
+        default=None,
+        description=(
+            "The price level or fact that would prove the thesis wrong and close the "
+            "position, in one sentence."
         ),
     )
     price_target: float | None = Field(
         default=None,
-        description="Optional target price in the instrument's quote currency.",
+        description=(
+            "Target price as one number in the instrument's quote currency (VND for a Vietnamese "
+            "listing, index points for a VN30 future), derived from the Trader's levels and the "
+            "analysts' valuation; for Hold, the level at which the call would change. Null only "
+            "when no level can be justified, which the thesis then explains."
+        ),
     )
     time_horizon: str | None = Field(
         default=None,
-        description="Optional recommended holding period, e.g. '3-6 months'.",
+        description="Recommended holding period for the call, e.g. '2-4 weeks' or '3-6 months'.",
     )
 
     @field_validator("price_target", mode="before")
     @classmethod
     def _nullish_float_to_none(cls, v):
         return _coerce_optional_float(v)
+
+    @field_validator("key_assumptions", "catalysts", "key_risks", mode="before")
+    @classmethod
+    def _as_list(cls, v):
+        return _coerce_list(v)
 
 
 def render_pm_decision(decision: PortfolioDecision) -> str:
@@ -280,11 +377,18 @@ def render_pm_decision(decision: PortfolioDecision) -> str:
         "",
         f"**Investment Thesis**: {decision.investment_thesis}",
     ]
+    parts += _bullets("Key Assumptions", decision.key_assumptions)
+    parts += _bullets("Catalysts", decision.catalysts)
+    parts += _bullets("Key Risks", decision.key_risks)
+    if decision.valuation:
+        parts.extend(["", f"**Valuation**: {decision.valuation}"])
     # Named even when absent: a missing line reads as a field nobody asked for,
     # so a reader cannot tell "no target" from "target not reported".
     target = decision.price_target if decision.price_target is not None else "not provided"
     parts.extend(["", f"**Price Target**: {target}"])
     parts.extend(["", f"**Time Horizon**: {decision.time_horizon or 'not provided'}"])
+    if decision.invalidation:
+        parts.extend(["", f"**Invalidation**: {decision.invalidation}"])
     return "\n".join(parts)
 
 
@@ -357,8 +461,9 @@ class SentimentReport(BaseModel):
             "(4) catalysts and risks surfaced by the data; "
             "(5) a markdown table summarising key sentiment signals, their "
             "direction, source, and supporting evidence. "
-            "Keep it informative and substantive: develop each section thoroughly "
-            "with concrete evidence so every point adds new signal for the trader."
+            "Keep it under about 350 words plus the table: each point adds new "
+            "signal with its evidence; skip sources that returned nothing beyond "
+            "one line saying so."
         ),
     )
 

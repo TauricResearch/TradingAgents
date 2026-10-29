@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 
 import pytz
 
-from tradingagents.dataflows.errors import VendorNotConfiguredError
+from tradingagents.dataflows.errors import NoMarketDataError, VendorNotConfiguredError
 from tradingagents.dataflows.net import get_scrubbed
 
 logger = logging.getLogger(__name__)
@@ -206,6 +206,11 @@ def get_macro_data(
     # Invalid LLM-supplied indicator: return guidance rather than raising, so a
     # bad argument doesn't abort the run (the routing layer also degrades macro
     # data, but a specific message is more useful to the analyst).
+    # The World Bank's Vietnamese aliases are another vendor's: step aside without
+    # a request, so the chain reaches it (NoMarketDataError, not a guidance string).
+    key = indicator.strip().lower()
+    if key.startswith(("vn_", "wb:")):
+        raise NoMarketDataError(indicator, indicator, "a World Bank alias, not a FRED series")
     try:
         series_id = _resolve_series_id(indicator)
     except ValueError as e:

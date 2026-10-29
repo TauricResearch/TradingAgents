@@ -14,6 +14,7 @@ from tradingagents.agents.context import (
     get_instrument_context_from_state,
     get_language_instruction,
     get_portfolio_context_from_state,
+    get_recalled_analyses_from_state,
 )
 from tradingagents.agents.rating import parse_rating
 from tradingagents.agents.schemas import PortfolioDecision, render_pm_decision
@@ -33,13 +34,14 @@ def create_portfolio_manager(llm):
         trader_plan = state["trader_investment_plan"]
 
         past_context = state.get("past_context", "")
+        recalled = get_recalled_analyses_from_state(state)
         lessons_line = (
             f"- Lessons from prior decisions and outcomes:\n{past_context}\n"
             if past_context
             else ""
         )
 
-        prompt = f"""As the Portfolio Manager, synthesize the risk analysts' debate and deliver the final trading decision.
+        prompt = f"""As the Portfolio Manager, write the investment decision memo the committee acts on. It replaces the reports for the reader: concise, every claim carrying its number from the analysts, no recap of the debate. Depth means a clear thesis, the assumptions it rests on and the risks that could break it, not length.
 
 {instrument_context}
 
@@ -58,6 +60,7 @@ def create_portfolio_manager(llm):
 - Research Manager's investment plan: **{research_plan}**
 - Trader's transaction proposal: **{trader_plan}**
 {lessons_line}
+{recalled}
 **Risk Analysts Debate History:**
 {history}
 
@@ -70,8 +73,15 @@ Ground every conclusion in specific evidence from the analysts. The risk debate 
 Write these sections, in this order, starting with the rating on its own line:
 
 - **Rating**: exactly one of Buy / Overweight / Hold / Underweight / Sell
-- **Executive Summary**: the call and how to act on it
-- **Investment Thesis**: the evidence that decided it, and what would change it
+- **Executive Summary**: two or three sentences: the action, size, entry, stop and target as numbers, and the horizon
+- **Investment Thesis**: at most about 150 words: what the market is missing or mispricing, why now, and the expected payoff
+- **Key Assumptions**: three to five bullets, each testable: the metric, the level that confirms or breaks it, and when it will be known
+- **Catalysts**: bullets with an expected date or window each; omit the section if none is known
+- **Key Risks**: three to five bullets: what could go wrong, its rough impact on price, and the early signal to watch
+- **Valuation**: one to three sentences: how the price target is derived, its inputs, and the implied multiple against the current one
+- **Price Target**: one number in the instrument's quote currency (VND for a Vietnamese listing, index points for a VN30 future), derived from the Trader's entry and stop, the technical levels and the valuation the analysts gave; for Hold, the level at which the call would change. Give the number alone, no unit or range. Write "none" only when no level can be justified, and say why in the thesis.
+- **Time Horizon**: how long the call is meant to be held, e.g. "2-4 weeks" or "2-3 quarters"
+- **Invalidation**: one sentence: the price level or fact that would prove the thesis wrong and close the position
 
 {NO_EXTERNAL_TOOLS}{get_language_instruction()}"""
 

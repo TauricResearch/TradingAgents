@@ -9,6 +9,7 @@ from pathlib import Path
 
 import typer
 from rich.live import Live
+from rich.markup import escape
 
 from cli.display import (
     ANALYST_ORDER,
@@ -386,7 +387,8 @@ def run_analysis(checkpoint: bool | None = None, portfolio=None, flags=None):
     console.print(f"[dim]{analyst_wall_time_tracker.format_summary()}[/dim]")
 
     _offer_reports(final_state, graph, selections["ticker"],
-                   save=flags.get("save"), show=flags.get("show"), html=flags.get("html"))
+                   save=flags.get("save"), show=flags.get("show"), html=flags.get("html"),
+                   pdf=flags.get("pdf"))
 
 
 def _yes(question: str) -> bool:
@@ -423,8 +425,8 @@ def _open_page(page: Path) -> None:
         console.print(f"  [dim]Could not open a browser; the page is at:[/dim] {page}")
 
 
-def _offer_reports(final_state, graph, ticker, save=None, show=None, html=None):
-    """Save the report tree and show it; ``save``/``show``/``html`` answer the questions when given.
+def _offer_reports(final_state, graph, ticker, save=None, show=None, html=None, pdf=None):
+    """Save the report tree and show it; ``save``/``show``/``html``/``pdf`` answer the questions when given.
 
     A saved report includes the HTML page unless ``html`` is False. Someone
     answering the save question at the prompt is also asked about the page and
@@ -444,9 +446,11 @@ def _offer_reports(final_state, graph, ticker, save=None, show=None, html=None):
             ).strip())
         if html is None:
             html = _yes("Also save it as an HTML page?") if asked else True
+        if pdf is None:
+            pdf = html      # the PDF is the HTML page printed
         saved = False
         try:
-            report_file = graph.save_reports(final_state, ticker, save_path, html=html)
+            report_file = graph.save_reports(final_state, ticker, save_path, html=html, pdf=pdf)
             saved = True
             console.print(f"\n[green]✓ Report saved to:[/green] {save_path.resolve()}")
             console.print(f"  [dim]Complete report:[/dim] {report_file.name}")
@@ -455,6 +459,14 @@ def _offer_reports(final_state, graph, ticker, save=None, show=None, html=None):
         if saved and html:
             page = (save_path / "complete_report.html").resolve()
             console.print(f"  [dim]HTML report:[/dim] {page.name}")
+            if pdf:
+                from tradingagents.reporting import last_pdf_note
+
+                note = last_pdf_note()
+                if note is None:
+                    console.print(f"  [dim]PDF report:[/dim] {page.with_suffix('.pdf').name}")
+                else:
+                    console.print(f"  [yellow]PDF report not written:[/yellow] {escape(note)}")
             if asked:
                 _open_page(page)
 

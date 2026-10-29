@@ -180,11 +180,14 @@ export NVIDIA_API_KEY=...          # NVIDIA NIM
 export FRED_API_KEY=...            # FRED macro data (free, optional)
 export ALPHA_VANTAGE_API_KEY=...   # Alpha Vantage
 export TYPESAFE_API_KEY=...        # Jev social-post screening (optional)
+export TCBS_TOKEN=...              # TCBS Vietnamese market data (or `tradingagents login tcbs`)
 ```
 
 For Azure OpenAI, copy `.env.enterprise.example` to `.env.enterprise` and fill in your credentials.
 
 To run on your ChatGPT Plus or Pro plan instead of an API key, choose "Subscription" in the CLI's provider menu, or set `llm_provider: "chatgpt"`. Sign in once with `tradingagents login chatgpt`: it prints an address to open in your browser, which returns to this machine on `127.0.0.1`. When the browser runs on another machine, or TradingAgents runs in Docker (`docker compose run --rm tradingagents login chatgpt`), paste the address the browser ends up on. The sign-in is kept in `~/.tradingagents/chatgpt-auth.json`, and `tradingagents logout chatgpt` revokes it. Runs count toward your plan's usage limits, and the plan does not accept `temperature` or `max_tokens`.
+
+To run on your Anthropic sign-in instead of `ANTHROPIC_API_KEY`, choose "Claude (Anthropic sign-in)" under "Subscription", or set `llm_provider: "claude"`. Sign in once with `tradingagents login claude`: it runs `ant auth login` from the [Anthropic CLI](https://github.com/anthropics/anthropic-cli) (`brew install anthropics/tap/ant`), which opens the browser and keeps the sign-in under `~/.config/anthropic/`; `ANTHROPIC_PROFILE` picks a named profile, and `tradingagents logout claude` signs out. The sign-in is bound to a Console organization and workspace and bills it at API rates: Anthropic publishes no way for a program like this one to draw on a Claude Pro or Max plan.
 
 For AWS Bedrock, install the extra with `pip install ".[bedrock]"`, set `llm_provider: "bedrock"`, configure AWS credentials (environment variables, `~/.aws/credentials`, or an IAM role) and `AWS_DEFAULT_REGION`, and use a Bedrock model ID, e.g. `us.anthropic.claude-opus-5-5`.
 
@@ -312,6 +315,54 @@ SEC_EDGAR_USER_AGENT="Your Name your@email.com"
 
 It covers companies that file with the SEC, including foreign companies listed in the US. Anything else, such as Hong Kong or A-share listings, falls through to the next vendor in the chain. EDGAR's machine-readable filings begin in 2009, and a fourth quarter is reported as unavailable rather than derived, because filers publish it only inside the annual figure.
 
+### Vietnamese listings from TCBS
+
+Prices for HOSE, HNX and UPCOM listings can come from the [TCBS iFlash Open API](https://developers.tcbs.com.vn/docs/v1.0.0/introduction/): daily candles for the price data and indicators, and, for a run dated today, the session's quote with its ceiling, floor and reference prices, foreign buying and selling, the remaining foreign room and the listed share count. TCBS serves no financial statements and no news, so those come from Yahoo Finance, which lists Vietnamese companies under a `.VN` suffix. Write the ticker as `FPT` or `FPT.VN`; TCBS reads either.
+
+Sign in once with the API key generated on TCInvest and a Smart OTP from the app:
+
+```bash
+tradingagents login tcbs
+```
+
+The token is kept in `~/.tradingagents/tcbs-auth.json`, or set `TCBS_TOKEN` instead. `TCBS_API_KEY` in `.env` saves typing the key; the OTP is asked for every time, since TCBS issues no token without it. TCBS is first in the default price and indicator chains and answers only for Vietnamese codes; any other symbol passes straight to Yahoo without a request. Put it in the fundamentals chain (`"fundamental_data": "tcbs,yfinance"`) to read the TCBS quote there instead of Yahoo's ratios. Decisions on `.VN` tickers are scored against the VN30 ETF (`E1VFVN30.VN`), since Yahoo carries no VN-Index.
+
+Statements, ratios and company profiles for Vietnamese listings come from [vnstock](https://vnstocks.com), which reads VCI and KBS. It is not on PyPI, and its licence covers personal research, so each person installs it for themselves:
+
+```bash
+pip install --extra-index-url https://vnstocks.com/api/packages vnstock
+```
+
+The guest tier serves prices and the company overview; the statements need a free Community account (`VNSTOCK_API_KEY`, from vnstocks.com/account#api-key). vnstock dates a statement by the period it covers, so a run dated in the past is served only the periods whose filing deadline under Circular 96/2020 (20-30 days after a quarter, 45 after a half year, 90 after a year end) had passed by its date. Without vnstock installed, or without the key, the chain moves on to Yahoo.
+
+Company news for a Vietnamese listing comes from the Vietnamese financial press through the RSS feeds CafeF, Vietstock, VnEconomy, VnExpress, Thanh Niên and Tuổi Trẻ publish (18 section feeds, read in parallel once per call). CafeF's page for the listing (its articles and the company's own disclosures, reaching a few months back) is read first, page by page to the window's start; from the section feeds an article counts when it names the ticker or the company's Vietnamese name or short name, read from vnstock's company overview when it is installed and from a built-in list otherwise. The block also carries the market's latest headlines. The feeds hold the latest few days, so a window further back is reported as unavailable rather than as silence; global news stays with Yahoo.
+
+Macro series for Viet Nam come from the World Bank's World Development Indicators, keyless and annual, under `vn_` aliases (`vn_cpi`, `vn_gdp_growth`, `vn_lending_rate`, `vn_usd_vnd`, `vn_current_account`, `vn_fdi`, ...) or `WB:<indicator id>`; FRED stays the source for the US and euro-area series that move foreign flows, so set `FRED_API_KEY` for those. A year's figure is served once the run is dated 1 July of the following year or later.
+
+For a Vietnamese listing the Sentiment Analyst reads the [F319 forum](https://newf319.com) (the community that moved from f319.com when it closed in June 2026) in place of StockTwits, which lists no `.VN` symbol, and skips Reddit. It reads the first pages of the market board, keeps the threads whose title names the ticker, and reads the latest page of each, pacing its requests and never using the forum's search, which its robots.txt disallows. A ticker written as `FPT.VN` always reads as Vietnamese; a bare `FPT` does when TCBS leads the price chain and is signed in.
+
+### Screening a basket first
+
+The agents analyse one listing per run, so a basket is narrowed first with numbers alone:
+
+```bash
+tradingagents screen VN30 --top 10            # the table; cached for the day
+tradingagents screen VN30 --horizon long      # ordered by value and growth instead of the combined score
+tradingagents screen VN30 --deep 3 --portfolio tcbs   # then the full analysis for the top three
+```
+
+Every listing gets two scores, each a percentile among the basket: **short** (20- and 60-day returns, price against its 50- and 200-day averages, an RSI band that favours 45 to 65 and penalises an overbought reading, volume against its 60-day norm, and the day's net foreign buying from TCBS) and **long** (P/E and P/B on trailing figures, return on equity, and the growth of parent-shareholder profit and revenue, quarter on a year earlier and trailing four quarters on the four before). `combined` averages the two. A horizon with too few known factors gets no score, so a listing with missing data cannot rank on noise. Prices and statements come from vnstock (Community tier), the quote and share counts from TCBS; a pass over VN30 takes about a minute and a half, paced under vnstock's quota.
+
+`tradingagents screen VN30 --as-of 2026-06-30` scores a past date as that day could have: bars up to it, statements filed by it under the same deadlines the vnstock vendor applies, and no day quote. `tradingagents screen-backtest VN30 --start 2025-01-01 --every 20 --top 5 --csv picks.csv` does that at every grid date and measures what the top and bottom picks of each horizon returned over the next 20 and 60 sessions against the VN30 ETF and the basket's mean, with no model run; the basket is read once and kept for the day. A horizon that sorts only noise shows no spread between its top and bottom. vnstock's Community tier serves the latest eight quarters, so the long horizon can be scored only about a year back, and the pass applies today's constituents to the past.
+
+### VN30 index futures
+
+A VN30 futures contract runs as its own asset type: `VN30F1M` or `VN30F2M` (the nearest and next monthly contracts), `VN30F1Q` or `VN30F2Q` (the quarterly ones), or a dated contract such as `VN30F2611`. The CLI detects it from the symbol, or pass `--asset-type futures`. Prices and indicators come from vnstock in index points (one point is 100,000 VND per contract), with the contract's snapshot for a run dated today: the dated contract an alias resolves to, its expiry (the third Thursday of the contract month, on which HNX cash-settles it against the VN30 index), the basis to the index, open interest, foreign flows and the order book. The Fundamentals Analyst is skipped, the Sentiment Analyst reads the F319 derivatives threads, and the agents are told a Sell rating means a short. Decisions settle on vnstock's closes against the VN30 ETF. `tradingagents portfolio` and `--portfolio tcbs` include the TCBS derivative sub-account: its cash and margin, and open positions as signed contract counts.
+
+### PDF report
+
+A saved report is also printed to `complete_report.pdf`, from the HTML page, when a renderer is on the machine: WeasyPrint (`pip install weasyprint`) or a Chromium-family browser (Google Chrome, Chromium, Microsoft Edge, Brave) found on the PATH, in its usual place, or named by `TRADINGAGENTS_BROWSER`. Without one the run says so and keeps the HTML and Markdown reports. `--no-pdf` skips it; `--pdf` without `--html` has nothing to print.
+
 ### Current holdings
 
 By default the agents do not know what you hold, so their guidance is written for a reader who applies it to their own position. Pass a portfolio to have the trader, the risk analysts and the portfolio manager work against your actual book.
@@ -327,7 +378,7 @@ portfolio = PortfolioContext.model_validate({
 _, decision = ta.propagate("NVDA", "2026-09-01", portfolio=portfolio)
 ```
 
-The CLI takes the same content as a JSON file: `tradingagents --portfolio my_book.json`.
+The CLI takes the same content as a JSON file: `tradingagents --portfolio my_book.json`. With a TCBS sign-in, `tradingagents --portfolio tcbs` reads the book from your TCBS account instead: the stock sub-accounts' holdings (quantity and average price, in VND) and cash, summed across sub-accounts, so a run on `FPT.VN` knows whether you already hold FPT. `tradingagents portfolio` prints that book with market values and profit or loss, and `--ticker FPT.VN` says whether the ticker is held.
 
 An empty `positions` list means a flat book, which is different from passing nothing. A run without a portfolio is never treated as flat.
 

@@ -1,3 +1,4 @@
+import os
 import sys
 from enum import StrEnum
 from typing import Annotated
@@ -11,8 +12,17 @@ from cli.prompts import filter_analysts_for_asset_type, parse_analysts
 from cli.run import run_analysis
 from tradingagents.backtest import iter_grid, run_backtest, summarize
 from tradingagents.default_config import DEFAULT_CONFIG
-from tradingagents.llm_clients.openai_client import SIGNED_IN_PROVIDERS
+from tradingagents.llm_clients.signed_in import SIGNED_IN_PROVIDERS
 from tradingagents.portfolio import load_portfolio
+
+
+def _load_book(portfolio: str):
+    """The book a run works against: a JSON file, or ``tcbs`` for the TCBS account's holdings."""
+    if portfolio.strip().lower() == "tcbs":
+        from tradingagents.dataflows.vendors import tcbs
+
+        return tcbs.portfolio()
+    return load_portfolio(portfolio)
 
 # prompt_toolkit's win32 output module is importable only on Windows (it asserts
 # the platform at import time), so gate on the platform rather than catching the
@@ -51,7 +61,7 @@ def analyze(
         None,
         "--portfolio",
         help="JSON file with current holdings and cash, so the trader, risk and "
-        "portfolio agents size against your actual position.",
+        "portfolio agents size against your actual position; 'tcbs' reads your TCBS account.",
     ),
     ticker: str = typer.Option(None, "--ticker", help="Ticker to analyze, e.g. NVDA or 0700.HK; skips the prompt"),
     date: str = typer.Option(None, "--date", help="Analysis date, YYYY-MM-DD; skips the prompt"),
@@ -68,6 +78,11 @@ def analyze(
         None, "--html/--no-html",
         help="Save the report as one HTML page too, complete_report.html, without asking (default: yes)",
     ),
+    pdf: bool | None = typer.Option(
+        None, "--pdf/--no-pdf",
+        help="Print the HTML page to complete_report.pdf too (default: with the HTML page; needs Chrome, "
+             "Chromium, Edge or WeasyPrint)",
+    ),
 ):
     """Run an analysis. This is what a bare `tradingagents` does.
 
@@ -83,13 +98,14 @@ def analyze(
     portfolio_context = None
     if portfolio:
         try:
-            portfolio_context = load_portfolio(portfolio)
+            portfolio_context = _load_book(portfolio)
         except ValueError as exc:
             console.print(f"[red]{exc}[/red]")
             raise typer.Exit(code=1) from None
 
     try:
-        flags = {"ticker": ticker, "date": date, "analysts": analysts, "save": save, "show": show, "html": html}
+        flags = {"ticker": ticker, "date": date, "analysts": analysts, "save": save, "show": show, "html": html,
+                 "pdf": pdf}
         run_analysis(checkpoint=checkpoint, portfolio=portfolio_context, flags=flags)
     except _NO_CONSOLE_ERRORS:
         # A terminal with no console buffer cannot host the interactive prompts.
@@ -113,9 +129,9 @@ def backtest(
     analysts: str = typer.Option(
         None, "--analysts", help="Comma-separated analysts to run: market, sentiment, news, fundamentals; omit for all the asset type allows"
     ),
-    asset_type: str = typer.Option("stock", "--asset-type", help="stock or crypto"),
+    asset_type: str = typer.Option("stock", "--asset-type", help="stock, crypto or futures (VN30F1M, VN30F2611)"),
     portfolio: str = typer.Option(
-        None, "--portfolio", help="JSON file with holdings and cash, held constant across the grid"
+        None, "--portfolio", help="JSON file with holdings and cash, or 'tcbs', held constant across the grid"
     ),
     run_id: str = typer.Option(
         None, "--run-id", help="Continue an earlier sweep: its cells are skipped and its log reused"
@@ -125,7 +141,7 @@ def backtest(
 
     try:
         dates = iter_grid(start, end, every)
-        book = load_portfolio(portfolio) if portfolio else None
+        book = _load_book(portfolio) if portfolio else None
         kind = AssetType(asset_type.strip().lower())
         # The analysts are named and checked as for an analysis; without a
         # choice, every analyst the asset type allows runs.
@@ -160,13 +176,309 @@ def backtest(
         console.print(f"[yellow]unsettled:[/yellow] {ticker}: {reason}")
 
 
-# The plans `login` and `logout` take: the providers signed in to, not keyed.
-Plan = StrEnum("Plan", {name: name for name in SIGNED_IN_PROVIDERS})
+@app.command()
+def screen(
+    basket: Annotated[str, typer.Argument(help="VN30")] = "VN30",
+    horizon: Annotated[str, typer.Option("--horizon", help="short, long or both: which score orders the table")] = "both",
+    top: Annotated[int, typer.Option("--top", help="How many listings to show")] = 10,
+    deep: Annotated[int, typer.Option("--deep", help="Run the full analysis for the top N (needs the TRADINGAGENTS_* "
+                                                   "settings a run without prompts needs)")] = 0,
+    refresh: Annotated[bool, typer.Option("--refresh", help="Read everything again instead of today's cache")] = False,
+    portfolio: Annotated[str | None, typer.Option("--portfolio", help="Book for the deep runs: a JSON file or 'tcbs'")] = None,
+    as_of: Annotated[str | None, typer.Option("--as-of", help="Score as of this date (YYYY-MM-DD): bars up to it, "
+                                                                "statements filed by it, no day quote")] = None,
+):
+    """Score a basket by momentum and flow (short) and by value and growth (long), with
+    numbers alone, to pick the listings worth a full run. Prices and statements from vnstock,
+    the day's quote from TCBS when signed in; cached per day."""
+    from rich.console import Console
+    from rich.table import Table
+
+    from tradingagents import screen as screening
+
+    order = horizon.strip().lower()
+    if order not in ("short", "long", "both"):
+        console.print("[red]--horizon is short, long or both[/red]")
+        raise typer.Exit(code=1)
+    key = "combined" if order == "both" else order
+    try:
+        with console.status(f"Reading {basket.upper()}...") as status:
+            rows = screening.run_screen(basket, as_of=as_of, refresh=refresh,
+                                        progress=lambda code: status.update(f"Reading {basket.upper()}: {code}"))
+    except (ValueError, Exception) as exc:  # noqa: BLE001 — one line, not a traceback, for a failed pass
+        console.print(f"[red]{escape(str(exc))}[/red]")
+        raise typer.Exit(code=1) from None
+    rows = sorted(rows, key=lambda r: (r.get(key) is None, -(r.get(key) or 0)))
+    table = Table(title=f"{basket.upper()} screen as of {rows[0].get('as_of', '')}, ordered by {order} "
+                        f"(scores are percentiles among the basket)")
+    for column, justify in (("#", "right"), ("Symbol", "left"), ("Price", "right"), ("Short", "right"),
+                            ("Long", "right"), ("Combined", "right"), ("Why", "left")):
+        table.add_column(column, justify=justify)
+
+    def pct(value):
+        return "" if value is None else f"{value * 100:.0f}"
+
+    for index, row in enumerate(rows[:top], start=1):
+        table.add_row(str(index), f"{row['symbol']}.VN", "" if row.get("price_vnd") is None else f"{row['price_vnd']:,.0f}",
+                      pct(row.get("short")), pct(row.get("long")), pct(row.get("combined")), screening.reasons(row))
+    Console(file=console.file, width=max(console.width, 150), force_terminal=console.is_terminal).print(table)
+    console.print("A score is a percentile among the basket, not a forecast; the deep run is the analysis.")
+    if deep <= 0:
+        return
+    from datetime import date as _date
+
+    book = _load_book(portfolio) if portfolio else None
+    for row in rows[:deep]:
+        ticker = f"{row['symbol']}.VN"
+        console.print(f"\n[bold]Deep run: {ticker}[/bold]")
+        run_analysis(checkpoint=None, portfolio=book, flags={
+            "ticker": ticker, "date": as_of or _date.today().isoformat(), "analysts": None, "save": True,
+            "show": False, "html": True, "pdf": True})
+
+
+@app.command(name="screen-backtest")
+def screen_backtest(
+    basket: Annotated[str, typer.Argument(help="VN30")] = "VN30",
+    start: Annotated[str, typer.Option("--start", help="First grid date, YYYY-MM-DD")] = "2025-01-01",
+    end: Annotated[str | None, typer.Option("--end", help="Last grid date, YYYY-MM-DD (default: yesterday)")] = None,
+    every: Annotated[int, typer.Option("--every", help="Days between grid dates")] = 20,
+    top: Annotated[int, typer.Option("--top", help="How many picks per horizon and date")] = 5,
+    csv: Annotated[str | None, typer.Option("--csv", help="Write every pick with its returns to this CSV")] = None,
+):
+    """Score the basket at each grid date as that day could have, and measure what the
+    top and bottom picks returned over the next 20 and 60 sessions against the VN30 ETF
+    and the basket's mean. No model runs; the basket is read once."""
+    from rich.console import Console
+    from rich.table import Table
+
+    from tradingagents import screen_backtest as sb
+
+    try:
+        with console.status(f"Reading {basket.upper()}...") as status:
+            result = sb.run(basket, start, end, every, top,
+                            progress=lambda code: status.update(f"Reading {basket.upper()}: {code}"))
+    except Exception as exc:  # noqa: BLE001 — one line for a failed pass
+        console.print(f"[red]{escape(str(exc))}[/red]")
+        raise typer.Exit(code=1) from None
+    table = Table(title=f"{result.basket} screen backtest: {len(result.dates)} dates from {result.start} to {result.end} "
+                        f"every {result.every} days, top and bottom {result.top} per horizon")
+    for column in ("Horizon", "Group", "Hold", "Picks", "Mean return", "Mean alpha vs ETF", "Beat basket"):
+        table.add_column(column, justify="right" if column not in ("Horizon", "Group") else "left")
+
+    def pct(value):
+        return "" if value != value else f"{value * 100:+.2f}%"
+
+    for horizon in sb.HORIZONS:
+        for group in ("top", "bottom"):
+            for holding in sb.HOLDINGS:
+                cell = result.cells.get((horizon, group, holding))
+                if cell is None:
+                    continue
+                table.add_row(horizon, group, f"{holding}d", str(cell.count), pct(cell.mean_return), pct(cell.mean_alpha),
+                              "" if cell.beat_basket_rate != cell.beat_basket_rate else f"{cell.beat_basket_rate * 100:.0f}%")
+    Console(file=console.file, width=max(console.width, 110), force_terminal=console.is_terminal).print(table)
+    console.print("Basket mean return over the dates: " + ", ".join(
+        f"{h}d {pct(v)}" for h, v in result.basket_mean.items()))
+    for note in result.notes:
+        console.print(f"[yellow]{escape(note)}[/yellow]")
+    console.print("A spread between top and bottom is what a useful horizon shows; a few dates prove little.")
+    if csv:
+        sb.picks_frame(result).to_csv(csv, index=False)
+        console.print(f"Picks written to {csv}")
 
 
 @app.command()
-def login(plan: Annotated[Plan, typer.Argument(help="The plan to sign in with")]):
-    """Sign in with your ChatGPT Plus or Pro plan, for the chatgpt provider."""
+def portfolio(
+    ticker: Annotated[str | None, typer.Option("--ticker", help="Say whether this ticker is held")] = None,
+):
+    """Show the TCBS account's stock holdings and cash (needs `login tcbs`); pass `--portfolio tcbs`
+    to a run to have the trader and risk agents size against it."""
+    from datetime import datetime
+
+    from rich.console import Console
+    from rich.table import Table
+
+    from tradingagents.dataflows.errors import VendorError
+    from tradingagents.dataflows.vendors import tcbs
+
+    try:
+        data = tcbs.book()
+    except VendorError as exc:
+        console.print(f"[red]{escape(str(exc))}[/red]")
+        raise typer.Exit(code=1) from None
+
+    def vnd(value):
+        return "" if value is None else f"{value:,.0f}"
+
+    total_value = total_cost = 0.0
+    for account in data["accounts"]:
+        title = f"{account['accountType']} {account['accountNo']}"
+        if account["error"]:
+            console.print(f"[yellow]{escape(title)}: {escape(account['error'])}[/yellow]")
+            continue
+        table = Table(title=f"TCBS {title} ({escape(account['accountName'] or '')})")
+        for column, justify in (("Symbol", "left"), ("Quantity", "right"), ("Avg price", "right"),
+                                ("Cost", "right"), ("Market value", "right"), ("P/L", "right"), ("P/L %", "right"),
+                                ("Note", "left")):
+            table.add_column(column, justify=justify)
+        for h in account["holdings"]:
+            notes = []
+            if not h["stock"]:
+                notes.append(f"security type {h['secType']}, not a stock")
+            if h["settling"]:
+                notes.append(f"{h['settling']:,.0f} settling")
+            if h["mortgaged"]:
+                notes.append(f"{h['mortgaged']:,.0f} pledged")
+            cost = h["avgPrice"] * h["quantity"] if h["avgPrice"] is not None else None
+            value = h["marketValue"]
+            pl = value - cost if cost is not None and value is not None else None
+            colour = "green" if pl and pl > 0 else "red" if pl and pl < 0 else "white"
+            pct = f"[{colour}]{pl / cost * 100:+.1f}%[/{colour}]" if pl is not None and cost else ""
+            table.add_row(h["symbol"], vnd(h["quantity"]), vnd(h["avgPrice"]), vnd(cost), vnd(value),
+                          f"[{colour}]{vnd(pl)}[/{colour}]", pct, "; ".join(notes))
+            if h["stock"]:
+                total_value += value or 0.0
+                total_cost += cost or 0.0
+        # The columns need about 120 cells; a narrower terminal scrolls sideways rather than truncating.
+        Console(file=console.file, width=max(console.width, 125), force_terminal=console.is_terminal).print(table)
+        console.print(f"Cash: {vnd(account['cash'])} VND\n")
+    if total_cost:
+        pl_all = total_value - total_cost
+        console.print(f"All stock: cost {vnd(total_cost)} VND, market value {vnd(total_value)} VND, "
+                      f"P/L {pl_all:+,.0f} VND ({pl_all / total_cost * 100:+.1f}%)")
+    derivatives = data.get("derivatives")
+    if isinstance(derivatives, dict) and derivatives.get("error"):
+        console.print(f"[yellow]Derivatives account: {escape(derivatives['error'])}[/yellow]")
+    elif derivatives:
+        console.print(f"Derivatives account {derivatives['accountNo']}: cash {vnd(derivatives['cash'])} VND, "
+                      f"available {vnd(derivatives['available'])}, initial margin {vnd(derivatives['initial_margin'])}, "
+                      f"variation margin {vnd(derivatives['variation_margin'])}, margin required "
+                      f"{vnd(derivatives['margin_required'])}")
+        for p in derivatives["positions"]:
+            side = "long" if p["net"] > 0 else "short"
+            console.print(f"  {p['symbol']}: {side} {abs(p['net']):,.0f} contract(s) at {p['avgPrice']:,.1f}, "
+                          f"last {p['lastPrice']:,.1f}, unrealized {vnd(p['unrealized'])} VND, expiry {p['expiry']}")
+        if not derivatives["positions"]:
+            console.print("  no open futures position")
+    if ticker:
+        held = tcbs.portfolio().position_in(ticker)
+        console.print(f"{ticker.upper()}: " + (f"held, {held.quantity:,.0f} shares at {vnd(held.average_price)} VND average"
+                                              if held else "not held"))
+    expires = data.get("token_expires_at")
+    if isinstance(expires, (int, float)):
+        console.print(f"[dim]TCBS sign-in valid until {datetime.fromtimestamp(expires):%Y-%m-%d %H:%M}[/dim]")
+
+
+@app.command()
+def tickers(
+    basket: Annotated[str, typer.Argument(help="HOSE, VN30, HNX, HNX30, UPCOM, VN100, MIDCAP, ...")] = "VN30",
+    plain: Annotated[bool, typer.Option("--plain", help="One symbol per line, for scripts")] = False,
+):
+    """List the Vietnamese tickers in a TCBS basket with today's quote (needs `login tcbs`)."""
+    from rich.table import Table
+
+    from tradingagents.dataflows.errors import VendorError
+    from tradingagents.dataflows.vendors import tcbs
+
+    try:
+        rows = tcbs.list_symbols(basket)
+    except (VendorError, ValueError) as exc:
+        console.print(f"[red]{escape(str(exc))}[/red]")
+        raise typer.Exit(code=1) from None
+    if plain:
+        for row in rows:
+            print(f"{row['symbol']}.VN")
+        return
+    table = Table(title=f"TCBS {basket.upper()}: {len(rows)} tickers (prices in VND)")
+    for column, justify in (("Ticker", "left"), ("Last", "right"), ("Change %", "right"),
+                            ("Volume", "right"), ("Ceiling", "right"), ("Floor", "right")):
+        table.add_column(column, justify=justify)
+
+    def num(value, digits=0):
+        return "" if value is None else f"{value:,.{digits}f}"
+
+    for row in rows:
+        pct = row["change_percent"]
+        colour = "green" if pct and pct > 0 else "red" if pct and pct < 0 else "yellow"
+        table.add_row(f"{row['symbol']}.VN", num(row["price"]), f"[{colour}]{num(pct, 2)}[/{colour}]",
+                      num(row["volume"]), num(row["ceiling"]), num(row["floor"]))
+    console.print(table)
+    console.print("Use the ticker with its .VN suffix, e.g. `tradingagents --ticker FPT.VN --date YYYY-MM-DD`.")
+
+
+@app.command(name="docgraph-sync")
+def docgraph_sync(
+    url: Annotated[str | None, typer.Option("--url", help="DocGraph server; default TRADINGAGENTS_DOCGRAPH_URL")] = None,
+    replace: Annotated[bool, typer.Option("--replace", help="Re-index runs already in DocGraph")] = False,
+):
+    """Index every saved analysis under results_dir into DocGraph, for later runs to recall."""
+    from tradingagents.memory.docgraph import DocgraphMemory
+
+    config = {**DEFAULT_CONFIG, "docgraph_url": url or DEFAULT_CONFIG.get("docgraph_url")}
+    memory = DocgraphMemory(config)
+    if not memory.enabled:
+        console.print("[red]Set --url or TRADINGAGENTS_DOCGRAPH_URL (e.g. http://127.0.0.1:8088).[/red]")
+        raise typer.Exit(code=1)
+    try:
+        published, skipped = memory.sync_logs(config["results_dir"], replace=replace)
+    except Exception as exc:
+        console.print(f"[red]DocGraph at {escape(memory.url)} failed: {escape(str(exc))}[/red]")
+        raise typer.Exit(code=1) from None
+    console.print(f"Indexed {published} analyses into DocGraph folder '{memory.folder}', skipped {skipped}.")
+
+
+# The plans `login` and `logout` take: the providers signed in to, not keyed,
+# and the data vendors that sign in with a token (TCBS).
+Plan = StrEnum("Plan", {name: name for name in (*SIGNED_IN_PROVIDERS, "tcbs")})
+
+
+def _login_tcbs() -> None:
+    """Exchange a TCInvest API key and a Smart OTP for the JWT the TCBS vendor sends."""
+    from tradingagents.dataflows.errors import VendorError
+    from tradingagents.dataflows.vendors import tcbs
+
+    console.print("Sign in to TCBS iFlash Open API. The API key is generated on TCInvest; "
+                  "the OTP is the Smart OTP (iOTP) from the TCInvest app.")
+    api_key = os.environ.get("TCBS_API_KEY") or ""
+    if api_key:
+        console.print("Using the API key from TCBS_API_KEY.")
+    else:
+        api_key = typer.prompt("TCBS API key", hide_input=True)
+    otp = typer.prompt("Smart OTP")
+    try:
+        record = tcbs.sign_in(api_key, otp)
+    except VendorError as exc:
+        console.print(f"[red]{escape(str(exc))}[/red]")
+        raise typer.Exit(code=1) from None
+    expires = record.get("api_key_expires")
+    console.print("[green]Signed in to TCBS.[/green]"
+                  + (f" The API key expires {escape(expires)}." if expires else ""))
+    console.print(f"Token kept in {tcbs.AUTH_FILE}; run `tradingagents login tcbs` again when TCBS refuses it.")
+
+
+def _login_claude() -> None:
+    """Sign in to Anthropic through the Anthropic CLI (`ant auth login`)."""
+    from tradingagents.llm_clients import claude_auth
+
+    try:
+        who = claude_auth.sign_in(say=lambda line: console.print(line, markup=False, highlight=False))
+    except claude_auth.ClaudeAuthError as exc:
+        console.print(f"[red]{escape(str(exc))}[/red]")
+        raise typer.Exit(code=1) from None
+    console.print(f"[green]Signed in to Anthropic ({escape(who)}).[/green]")
+    console.print("Runs on this sign-in bill the organization it belongs to at API rates.")
+
+
+@app.command()
+def login(plan: Annotated[Plan, typer.Argument(help="The plan, sign-in or data vendor to sign in to")]):
+    """Sign in with your ChatGPT Plus or Pro plan (chatgpt), your Anthropic account (claude),
+    or to the TCBS data API (tcbs)."""
+    if plan == "tcbs":
+        _login_tcbs()
+        return
+    if plan == "claude":
+        _login_claude()
+        return
     from tradingagents.llm_clients import chatgpt_auth
 
     try:
@@ -180,8 +492,25 @@ def login(plan: Annotated[Plan, typer.Argument(help="The plan to sign in with")]
 
 
 @app.command()
-def logout(plan: Annotated[Plan, typer.Argument(help="The plan to sign out of")]):
-    """Sign out of your ChatGPT plan: revoke this machine's access and forget it."""
+def logout(plan: Annotated[Plan, typer.Argument(help="The plan or data vendor to sign out of")]):
+    """Sign out of your ChatGPT plan (revoke this machine's access and forget it), or forget the TCBS token."""
+    if plan == "tcbs":
+        from tradingagents.dataflows.vendors import tcbs
+
+        console.print("Signed out of TCBS." if tcbs.sign_out() else "Not signed in to TCBS.")
+        return
+    if plan == "claude":
+        from tradingagents.llm_clients import claude_auth
+
+        outcome = claude_auth.sign_out()
+        if outcome == "revoked":
+            console.print("Signed out of Anthropic.")
+        elif outcome == "kept":
+            console.print(f"[yellow]The `ant` command is not available to sign out; "
+                          f"{escape(claude_auth.INSTALL_HINT)}[/yellow]")
+        else:
+            console.print("Not signed in to Anthropic.")
+        return
     from tradingagents.llm_clients import chatgpt_auth
 
     outcome = chatgpt_auth.sign_out()

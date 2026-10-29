@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
-from tradingagents.agents.context import get_instrument_context_from_state, get_language_instruction
+from tradingagents.agents.context import (
+    get_instrument_context_from_state,
+    get_language_instruction,
+    get_recalled_analyses_from_state,
+)
 from tradingagents.agents.schemas import ResearchPlan, render_research_plan
 from tradingagents.agents.structured import (
     NO_EXTERNAL_TOOLS,
@@ -19,8 +23,9 @@ def create_research_manager(llm):
         history = state["investment_debate_state"].get("history", "")
 
         investment_debate_state = state["investment_debate_state"]
+        recalled = get_recalled_analyses_from_state(state)
 
-        prompt = f"""As the Research Manager and debate facilitator, your role is to critically evaluate this round of debate and deliver a clear, actionable investment plan for the trader.
+        prompt = f"""As the Research Manager chairing the investment committee, decide which thesis survives the debate and turn it into a plan the trader can execute. The reader needs the thesis, what it assumes and what could break it, not a recap of who said what.
 
 {instrument_context}
 
@@ -37,6 +42,7 @@ The debate always contains conflicting arguments; deciding which side is stronge
 
 ---
 
+{recalled}
 **Debate History:**
 {history}
 
@@ -45,7 +51,9 @@ The debate always contains conflicting arguments; deciding which side is stronge
 Write these sections, in this order, starting with the recommendation on its own line:
 
 - **Recommendation**: exactly one of Buy / Overweight / Hold / Underweight / Sell
-- **Rationale**: which arguments decided it
+- **Rationale**: the winning thesis in at most about 150 words: what the price does not yet reflect, why now, the payoff, and the decisive evidence with its numbers
+- **Key Assumptions**: three to five testable assumptions, one line each: the metric, the level that confirms or breaks it, and when it will be known
+- **Key Risks**: three to five risks, one line each: what could go wrong, its rough impact, and the early signal
 - **Strategic Actions**: concrete steps for the trader, sized against a standard allocation
 
 {NO_EXTERNAL_TOOLS}""" + get_language_instruction()

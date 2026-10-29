@@ -11,6 +11,19 @@ from tradingagents.dataflows.vendors.yahoo.fundamentals import get_company_profi
 logger = logging.getLogger(__name__)
 
 
+# How every analyst writes: for a portfolio manager who reads many reports and acts
+# on few, so depth comes from the few facts that bear on the call, not from length.
+ANALYST_STYLE = (
+    " Write for a portfolio manager deciding whether to own this instrument, not for a "
+    "general reader. Open with your conclusion in two sentences. Then give only the "
+    "evidence that bears on that decision, most important first, each point with its "
+    "number, date and source; leave out textbook explanations of what an indicator or "
+    "ratio means and do not restate tool output line by line. Say plainly what the data "
+    "cannot tell you rather than filling the gap. Keep the report under about 500 words, "
+    "then end with one short Markdown table of the key figures."
+)
+
+
 def get_language_instruction() -> str:
     """Return a prompt instruction for the configured output language.
 
@@ -124,7 +137,8 @@ def build_instrument_context(
     on the analysis date.
     """
     is_crypto = asset_type == "crypto"
-    instrument_label = "asset" if is_crypto else "instrument"
+    is_futures = asset_type == "futures"
+    instrument_label = "asset" if is_crypto else "contract" if is_futures else "instrument"
     context = (
         f"The {instrument_label} to analyze is `{ticker}`. "
         "The tools serve this instrument; refer to it by this exact ticker in every report and recommendation, "
@@ -161,6 +175,15 @@ def build_instrument_context(
             "result explicitly disproves this resolved identity."
         )
 
+    if is_futures:
+        context += (
+            " It is a VN30 index futures contract on HNX, not a company: it is cash-settled on the VN30 "
+            "index's close on its last trading day (the third Thursday of the contract month), one index "
+            "point is worth 100,000 VND per contract, the daily limit is ±7% of the reference, and a "
+            "position can be long or short with initial margin, so a Sell rating means short the contract "
+            "rather than stay out. Prices are index points. Weigh the basis to the VN30 index, open "
+            "interest, foreign flows and days to expiry, and treat company fundamentals as absent."
+        )
     if is_crypto:
         context += (
             " Treat it as a crypto asset rather than a company, and do not "
@@ -216,3 +239,33 @@ def get_portfolio_context_from_state(state: Mapping[str, Any]) -> str:
         "holdings or cash, so do not assume a flat book; give direction and "
         "sizing guidance in terms the caller can apply to their own position."
     )
+
+
+def get_prior_calls_from_state(state, task: str = "") -> str:
+    """This ticker's earlier calls (rating, summary, outcome) as a prompt block; empty when none.
+
+    ``task`` adds what this agent is to do with them.
+    """
+    calls = (state.get("prior_calls") or "").strip()
+    if not calls:
+        return ""
+    return (f"{task}\n" if task else "") + (
+        "**Earlier calls on this instrument** (newest first, each with its rating, the Portfolio Manager's "
+        "summary and, once settled, the return it made and the lesson drawn). Check today's view against "
+        "them: say what changed if it differs from the latest call, and do not repeat a call that lost "
+        "money without new evidence. Today's data takes precedence over anything stated in them:\n"
+        f"{calls}\n"
+    )
+
+
+def get_recalled_analyses_from_state(state) -> str:
+    """This ticker's earlier calls and the passages of its earlier analyses from DocGraph, as a prompt block."""
+    recalled = (state.get("recalled_analyses") or "").strip()
+    block = get_prior_calls_from_state(state)
+    if recalled:
+        block += (
+            "**Passages from earlier analyses of this instrument** (each headed by its date and, once known, "
+            "the return it made). Use them to check which assumptions were later confirmed or broken:\n"
+            f"{recalled}\n"
+        )
+    return block

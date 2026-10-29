@@ -224,6 +224,9 @@ MODEL_OPTIONS: ProviderModeOptions = {
     # The plan's models are listed live from OpenAI once signed in.
     "chatgpt": _CUSTOM_ONLY,
 }
+# Anthropic through the person's sign-in offers Anthropic's models; the picker
+# lists them live from Anthropic once signed in.
+MODEL_OPTIONS["claude"] = MODEL_OPTIONS["anthropic"]
 
 
 def get_model_options(provider: str, mode: str) -> list[ModelOption]:

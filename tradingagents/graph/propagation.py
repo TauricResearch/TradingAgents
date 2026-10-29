@@ -34,6 +34,8 @@ class Propagator:
             "instrument_context": instrument_context,
             "trade_date": str(trade_date),
             "past_context": past_context,
+            "prior_calls": "",
+            "recalled_analyses": "",
             "memory_note": "",
             "portfolio_context": portfolio_context,
             "investment_debate_state": InvestDebateState(

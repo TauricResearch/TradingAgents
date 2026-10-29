@@ -1,7 +1,13 @@
 import re
+from functools import cached_property
 from typing import Any
 
+import anthropic
 from langchain_anthropic import ChatAnthropic
+from langchain_anthropic._client_utils import (
+    _get_default_async_httpx_client,
+    _get_default_httpx_client,
+)
 
 from .base_client import BaseLLMClient, normalize_content
 from .validators import validate_model
@@ -50,11 +56,54 @@ class NormalizedChatAnthropic(ChatAnthropic):
         return normalize_content(super().invoke(input, config, **kwargs))
 
 
-class AnthropicClient(BaseLLMClient):
-    """Client for Anthropic Claude models."""
+class SignedInChatAnthropic(NormalizedChatAnthropic):
+    """ChatAnthropic that sends the person's Anthropic sign-in, never an API key.
 
-    def __init__(self, model: str, base_url: str | None = None, **kwargs):
+    The SDK clients are built here from the profile ``ant auth login`` left (see
+    ``claude_auth``): the SDK refreshes the token and sends it as a bearer
+    credential with the OAuth beta header. ``ANTHROPIC_API_KEY`` is not read.
+    """
+
+    def _signed_in_params(self) -> dict[str, Any]:
+        from .claude_auth import client_kwargs
+
+        params = {k: v for k, v in self._client_params.items() if k != "api_key"}
+        signed = client_kwargs(self.anthropic_api_url)
+        params["base_url"] = signed["base_url"]
+        params["credentials"] = signed["credentials"]
+        params["default_headers"] = {**signed["default_headers"], **params["default_headers"]}
+        return params
+
+    def _http_params(self, params: dict[str, Any]) -> dict[str, Any]:
+        http_params: dict[str, Any] = {"base_url": params["base_url"]}
+        if "timeout" in params:
+            http_params["timeout"] = params["timeout"]
+        if self.anthropic_proxy:
+            http_params["anthropic_proxy"] = self.anthropic_proxy
+        return http_params
+
+    @cached_property
+    def _client(self) -> anthropic.Client:
+        params = self._signed_in_params()
+        return anthropic.Client(**params, http_client=_get_default_httpx_client(**self._http_params(params)))
+
+    @cached_property
+    def _async_client(self) -> anthropic.AsyncClient:
+        params = self._signed_in_params()
+        return anthropic.AsyncClient(**params,
+                                     http_client=_get_default_async_httpx_client(**self._http_params(params)))
+
+
+class AnthropicClient(BaseLLMClient):
+    """Client for Anthropic Claude models.
+
+    ``signed_in`` runs on the person's Anthropic sign-in (the ``claude`` provider)
+    instead of ``ANTHROPIC_API_KEY``.
+    """
+
+    def __init__(self, model: str, base_url: str | None = None, signed_in: bool = False, **kwargs):
         super().__init__(model, base_url, **kwargs)
+        self.signed_in = signed_in
 
     def get_llm(self) -> Any:
         """Return configured ChatAnthropic instance."""
@@ -71,7 +120,18 @@ class AnthropicClient(BaseLLMClient):
                 continue
             llm_kwargs[key] = self.kwargs[key]
 
-        return NormalizedChatAnthropic(**llm_kwargs)
+        if not self.signed_in:
+            return NormalizedChatAnthropic(**llm_kwargs)
+        if "api_key" in llm_kwargs:
+            raise ValueError("Provider 'claude' uses your Anthropic sign-in, not an api_key.")
+        from .claude_auth import credentials_file
+
+        profile = credentials_file()  # no sign-in stops the run now, not at its first model call
+        # The profile's endpoint fills in when the run names none; ChatAnthropic
+        # would otherwise take its own default for api.anthropic.com.
+        if "base_url" not in llm_kwargs and profile.resolved_base_url:
+            llm_kwargs["base_url"] = profile.resolved_base_url
+        return SignedInChatAnthropic(**llm_kwargs)
 
     def validate_model(self) -> bool:
         """Validate model for Anthropic."""

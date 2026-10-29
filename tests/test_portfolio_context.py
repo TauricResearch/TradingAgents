@@ -79,11 +79,13 @@ def _bare_graph(tmp_path):
     from tradingagents.graph.propagation import Propagator
     from tradingagents.graph.trading_graph import TradingAgentsGraph
     from tradingagents.memory import TradingMemoryLog
+    from tradingagents.memory.docgraph import DocgraphMemory
 
     graph = object.__new__(TradingAgentsGraph)
     graph.config = {"memory_log_path": str(tmp_path / "m.md"), "max_debate_rounds": 1,
                     "max_risk_discuss_rounds": 1}
     graph.memory_log = TradingMemoryLog(graph.config)
+    graph.docgraph = DocgraphMemory(graph.config)
     graph.propagator = Propagator()
     graph.selected_analysts = ["market"]
     graph.settle_pending = lambda t: None

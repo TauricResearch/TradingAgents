@@ -25,6 +25,7 @@ _ENV_OVERRIDES = {
     "TRADINGAGENTS_TEMPERATURE":          "temperature",
     "TRADINGAGENTS_LLM_MAX_RETRIES":      "llm_max_retries",
     "TRADINGAGENTS_MAX_TOKENS":           "max_tokens",
+    "TRADINGAGENTS_DOCGRAPH_URL":         "docgraph_url",
     # Provider-specific reasoning/thinking knobs (None = each provider's own
     # default). Settable here for non-interactive runs; the CLI also offers an
     # interactive choice, which is skipped when the matching var is set.
@@ -84,10 +85,23 @@ def build_default_config() -> dict:
         "results_dir": os.getenv("TRADINGAGENTS_RESULTS_DIR") or os.path.join(_TRADINGAGENTS_HOME, "logs"),
         "data_cache_dir": os.getenv("TRADINGAGENTS_CACHE_DIR") or os.path.join(_TRADINGAGENTS_HOME, "cache"),
         "memory_log_path": os.getenv("TRADINGAGENTS_MEMORY_LOG_PATH") or os.path.join(_TRADINGAGENTS_HOME, "memory", "trading_memory.md"),
+        # One flat folder holding a copy of every saved run's complete report, named
+        # <ticker>_<date>_<time>, for a folder watcher (DocGraph) to index. None turns it off.
+        "final_reports_dir": os.getenv("TRADINGAGENTS_FINAL_REPORTS_DIR") or os.path.join(_TRADINGAGENTS_HOME, "final_reports"),
         # Optional cap on the number of resolved memory log entries. When set,
         # the oldest resolved entries are pruned once this limit is exceeded.
         # Pending entries are never pruned. None disables rotation entirely.
         "memory_log_max_entries": None,
+        # DocGraph server (e.g. http://127.0.0.1:8088) that keeps every run's full
+        # analysis; the next run of a ticker reads the closest passages of its
+        # earlier analyses, with their outcomes. None turns it off.
+        "docgraph_url": None,
+        "docgraph_folder": "tradingagents",
+        # Passages of past analyses handed to the Research and Portfolio Managers.
+        "docgraph_top_k": 6,
+        # Earlier analysis dates of the ticker whose rating, summary and outcome every
+        # debate reads, from its reports in final_reports_dir.
+        "docgraph_track_record": 5,
         # LLM settings
         "llm_provider": "openai",
         "deep_think_llm": "gpt-6-sol",
@@ -155,14 +169,22 @@ def build_default_config() -> dict:
         # The configured value is the exact vendor chain — requests are NOT silently
         # routed to vendors you didn't choose. For ordered fallback, list several,
         # e.g. "yfinance,alpha_vantage". "default" uses all available vendors.
+        # TCBS and vnstock serve Vietnamese listings (FPT, FPT.VN): TCBS once
+        # signed in (`tradingagents login tcbs`), vnstock once installed (and
+        # keyed, for statements). Every other symbol they report as no data
+        # without a request, so the chain moves on to SEC EDGAR and Yahoo.
         "data_vendors": {
-            "core_stock_apis": "yfinance",       # Options: alpha_vantage, yfinance
-            "technical_indicators": "yfinance",  # Options: alpha_vantage, yfinance
+            "core_stock_apis": "tcbs,vnstock,yfinance",       # Options: alpha_vantage, tcbs, vnstock, yfinance
+            "technical_indicators": "tcbs,vnstock,yfinance",  # Options: alpha_vantage, tcbs, vnstock, yfinance
             # Statements come from SEC EDGAR as filed (US filers), then Yahoo; the
         # overview and insider tools, which SEC EDGAR does not serve, from Yahoo.
-        "fundamental_data": "sec_edgar,yfinance",  # Options: sec_edgar, alpha_vantage, yfinance
-            "news_data": "yfinance",             # Options: alpha_vantage, yfinance
-            "macro_data": "fred",                # Options: fred (needs FRED_API_KEY)
+        "fundamental_data": "sec_edgar,vnstock,yfinance",  # Options: sec_edgar, alpha_vantage, tcbs, vnstock, yfinance
+            # The Vietnamese press (RSS) for a Vietnamese listing's company news;
+            # every other symbol passes to Yahoo. Global news stays with Yahoo.
+            "news_data": "vnnews,yfinance",      # Options: alpha_vantage, vnnews, yfinance
+            # FRED for the US and euro area (needs FRED_API_KEY); the World Bank,
+            # keyless and annual, for Viet Nam's `vn_*` aliases.
+            "macro_data": "fred,worldbank",      # Options: fred, worldbank
             "prediction_markets": "polymarket",  # Options: polymarket (keyless)
         },
         # Tool-level configuration (takes precedence over category-level)
@@ -198,6 +220,7 @@ def build_default_config() -> dict:
             ".TO":  "^GSPTSE",     # Toronto (TSX Composite)
             ".AX":  "^AXJO",       # Australia (ASX 200)
             ".SS":  "000001.SS",   # Shanghai (SSE Composite)
+            ".VN":  "E1VFVN30.VN", # Vietnam (VN30 ETF; Yahoo carries no VN-Index)
             ".SZ":  "399001.SZ",   # Shenzhen (SZSE Component)
             ".SA":  "^BVSP",       # B3 Brazil (Ibovespa)
             "":     "SPY",         # default for US-listed tickers (no suffix)

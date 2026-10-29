@@ -94,6 +94,17 @@ def test_the_state_log_names_each_field_as_the_state_does(tmp_path):
 
 
 @pytest.mark.unit
+def test_the_state_log_keeps_what_the_agents_were_told_about_earlier_runs(tmp_path):
+    state = dict(_state("NVDA"), prior_calls="[2026-08-30 | rated Hold | x]", recalled_analyses="passage")
+    _bare_graph(tmp_path)._log_state("2026-09-01", state)
+
+    logged = json.loads(next(tmp_path.rglob("full_states_log*.json")).read_text(encoding="utf-8"))
+    assert logged["prior_calls"] == "[2026-08-30 | rated Hold | x]"
+    assert logged["recalled_analyses"] == "passage"
+    assert logged["past_context"] == ""
+
+
+@pytest.mark.unit
 def test_the_live_display_does_not_scroll_the_terminal():
     """A layout taller than the window makes rich redraw by scrolling, which
     reads as flicker; the alternate screen holds it in place (#784). The final

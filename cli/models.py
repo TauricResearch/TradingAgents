@@ -13,3 +13,4 @@ class AnalystType(StrEnum):
 class AssetType(StrEnum):
     STOCK = "stock"
     CRYPTO = "crypto"
+    FUTURES = "futures"      # VN30 index futures (VN30F1M, VN30F2611)

@@ -1,7 +1,11 @@
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 
 from tradingagents.agents.analysts.turn import take_turn
-from tradingagents.agents.context import get_instrument_context_from_state, get_language_instruction
+from tradingagents.agents.context import (
+    ANALYST_STYLE,
+    get_instrument_context_from_state,
+    get_language_instruction,
+)
 from tradingagents.agents.tools import (
     get_balance_sheet,
     get_cashflow,
@@ -26,9 +30,17 @@ def create_fundamentals_analyst(llm):
         instrument_context = get_instrument_context_from_state(state)
 
         system_message = (
-            "You are a researcher tasked with analyzing fundamental information over the past week about a company. Please write a comprehensive report of the company's fundamental information such as financial documents, company profile, basic company financials, and company financial history to gain a full view of the company's fundamental information to inform traders. Make sure to include as much detail as possible. Provide specific, actionable insights with supporting evidence to help traders make informed decisions."
-            + " Make sure to append a Markdown table at the end of the report to organize key points in the report, organized and easy to read."
-            + " Use the available tools: `get_fundamentals` for comprehensive company analysis, `get_balance_sheet`, `get_cashflow`, and `get_income_statement` for specific financial statements, and `get_insider_transactions` for recent insider buying and selling."
+            "You are an equity research analyst assessing whether the company's fundamentals support owning the stock."
+            " Use the tools: `get_fundamentals` for the profile and valuation, `get_income_statement`, `get_balance_sheet`"
+            " and `get_cashflow` for the quarterly statements, and `get_insider_transactions` for insider dealing."
+            " Cover, in this order: (1) what drives earnings, in two lines; (2) growth and margins over the last four to"
+            " eight quarters, with the year-on-year figures; (3) earnings quality: operating cash flow against profit and"
+            " any one-off items; (4) the balance sheet: leverage and liquidity, and for a bank or broker its funding and"
+            " asset quality where the statements show them; (5) valuation: P/E, P/B, EPS and ROE as the tools give them,"
+            " against the company's own recent levels and the growth the price implies; do not invent peer or historical"
+            " multiples you were not given. Close with the two or three fundamental facts that matter most for the"
+            " investment case and the metric to watch in the next report."
+            + ANALYST_STYLE
             + get_language_instruction()
         )
 

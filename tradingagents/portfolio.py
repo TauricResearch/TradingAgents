@@ -19,6 +19,19 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field, ValidationError
 
+# Yahoo's suffixes for Vietnamese listings; a broker's book names the bare code.
+_VN_SUFFIXES = (".VN", ".HM", ".HN")
+
+
+def _comparable(ticker: str) -> str:
+    """A ticker as it compares across a book and a run: upper-cased, a Vietnamese
+    exchange suffix dropped (``FPT.VN`` is the ``FPT`` a TCBS account holds)."""
+    symbol = ticker.strip().upper()
+    for suffix in _VN_SUFFIXES:
+        if symbol.endswith(suffix):
+            return symbol[: -len(suffix)]
+    return symbol
+
 
 class Position(BaseModel):
     ticker: str = Field(description="Instrument symbol, e.g. AAPL")
@@ -32,7 +45,8 @@ class PortfolioContext(BaseModel):
     positions: list[Position] = Field(default_factory=list)
 
     def position_in(self, ticker: str) -> Position | None:
-        return next((p for p in self.positions if p.ticker.upper() == ticker.strip().upper()), None)
+        wanted = _comparable(ticker)
+        return next((p for p in self.positions if _comparable(p.ticker) == wanted), None)
 
     def render(self, ticker: str) -> str:
         """The portfolio block for the decision agents, led by the analyzed instrument."""

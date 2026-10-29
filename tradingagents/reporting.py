@@ -10,6 +10,7 @@ from datetime import datetime
 from pathlib import Path
 
 from tradingagents.agents.rating import run_rating
+from tradingagents.dataflows.symbols import safe_ticker_component
 
 
 def analyst_names(keys) -> list[str]:
@@ -90,31 +91,73 @@ def _report_parts(final_state: dict) -> list[tuple[str, str, list[tuple[str, str
 
 
 def write_report_tree(final_state: dict, ticker: str, save_path, settings: dict | None = None,
-                      html: bool = True) -> Path:
+                      html: bool = True, pdf: bool = True) -> Path:
     """Save a completed run's reports to ``save_path``; return the complete-report path.
 
     ``settings`` (``TradingAgentsGraph.run_settings()``) adds what produced the run
     to the report's header. ``html`` also writes ``complete_report.html``, one
-    self-contained page of the same report (#1419).
+    self-contained page of the same report (#1419); ``pdf`` prints that page to
+    ``complete_report.pdf`` when a renderer is there (see ``report_pdf``). Why a
+    PDF was not written is left in ``pdf_report_note`` on the result's path via
+    ``last_pdf_note()``.
     """
     save_path = Path(save_path)
     save_path.mkdir(parents=True, exist_ok=True)
     parts = _report_parts(final_state)
-    sections = []
-    for heading, folder, written in parts:
+    for _heading, folder, written in parts:
         (save_path / folder).mkdir(exist_ok=True)
         for _agent, filename, text in written:
             (save_path / folder / filename).write_text(text, encoding="utf-8")
-        content = "\n\n".join(f"### {agent}\n{text}" for agent, _filename, text in written)
-        sections.append(f"## {heading}\n\n{content}")
 
     (save_path / "complete_report.md").write_text(
-        _header(ticker, final_state, settings) + "\n\n".join(sections), encoding="utf-8"
+        complete_report_markdown(final_state, ticker, settings, parts), encoding="utf-8"
     )
+    global _last_pdf_note
+    _last_pdf_note = None
     if html:
         from tradingagents.report_html import render_report
 
-        (save_path / "complete_report.html").write_text(
-            render_report(ticker, final_state, settings, parts), encoding="utf-8"
-        )
+        page = save_path / "complete_report.html"
+        page.write_text(render_report(ticker, final_state, settings, parts), encoding="utf-8")
+        if pdf:
+            from tradingagents.report_pdf import render_pdf
+
+            _written, _last_pdf_note = render_pdf(page)
+    elif pdf:
+        _last_pdf_note = "the PDF is printed from the HTML page, which was not written"
     return save_path / "complete_report.md"
+
+
+def complete_report_markdown(final_state: dict, ticker: str, settings: dict | None = None, parts=None) -> str:
+    """The consolidated report: the header, then every section with its agents' reports."""
+    sections = []
+    for heading, _folder, written in _report_parts(final_state) if parts is None else parts:
+        content = "\n\n".join(f"### {agent}\n{text}" for agent, _filename, text in written)
+        sections.append(f"## {heading}\n\n{content}")
+    return _header(ticker, final_state, settings) + "\n\n".join(sections)
+
+
+def save_final_report(final_state: dict, ticker: str, dest_dir, settings: dict | None = None,
+                      generated: datetime | None = None) -> Path | None:
+    """Write the run's complete report into ``dest_dir`` as <ticker>_<YYYY-MM-DD>_<HH-MM-SS>.md.
+
+    One flat folder of every run's final report, for a folder watcher (DocGraph)
+    to index and for later runs of the ticker to read back. It only adds: a name
+    already there is never overwritten. Returns the file written, or None.
+    """
+    dest_dir = Path(dest_dir).expanduser()
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    stamp = (generated or datetime.now()).strftime("%Y-%m-%d_%H-%M-%S")
+    dest = dest_dir / f"{safe_ticker_component(ticker)}_{stamp}.md"
+    if dest.exists():
+        return None
+    dest.write_text(complete_report_markdown(final_state, ticker, settings), encoding="utf-8")
+    return dest
+
+
+_last_pdf_note: str | None = None
+
+
+def last_pdf_note() -> str | None:
+    """Why the last ``write_report_tree`` wrote no PDF, or None when it did or was not asked to."""
+    return _last_pdf_note

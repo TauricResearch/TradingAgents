@@ -8,6 +8,7 @@ from tradingagents.agents.context import (
     get_instrument_context_from_state,
     get_language_instruction,
     get_portfolio_context_from_state,
+    get_prior_calls_from_state,
 )
 from tradingagents.agents.schemas import TraderProposal, render_trader_proposal
 from tradingagents.agents.structured import (
@@ -31,6 +32,12 @@ def create_trader(llm):
         # only offer it (and the grounding instruction) when it has content.
         market_report = (state["market_report"] or "").strip()
         portfolio_context = get_portfolio_context_from_state(state)
+        prior_calls = get_prior_calls_from_state(state)
+        prior_section = (
+            f"{prior_calls}Where an earlier call set entry or stop levels, keep them unless today's data "
+            "moved them, and say why when you change them.\n\n"
+            if prior_calls else ""
+        )
 
         if market_report:
             grounding = (
@@ -68,6 +75,7 @@ def create_trader(llm):
                     f"{instrument_context}\n\n"
                     f"{report_section}"
                     f"{portfolio_context}\n\n"
+                    f"{prior_section}"
                     f"Proposed Investment Plan:\n{investment_plan}\n\n"
                     "Make an informed, strategic trading decision.\n\n"
                     "## Output\n\n"
@@ -76,7 +84,8 @@ def create_trader(llm):
                     "- **Action**: exactly one of Buy / Hold / Sell. A research "
                     "recommendation of Overweight is a Buy and Underweight is a Sell, "
                     "sized by how strong the case is; conflict alone is not a Hold.\n"
-                    "- **Reasoning**: why, against the plan and the price structure\n"
+                    "- **Reasoning**: two to four sentences: the setup, the nearest target level, "
+                    "and the reward-to-risk from the entry and stop\n"
                     "- **Entry Price**, **Stop Loss**, **Position Sizing**: when you can state them"
                 ),
             },

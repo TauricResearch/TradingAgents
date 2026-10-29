@@ -14,6 +14,7 @@ import pytest
 import cli.run as cli_run
 from tradingagents.graph.trading_graph import TradingAgentsGraph
 from tradingagents.memory import TradingMemoryLog
+from tradingagents.memory.docgraph import DocgraphMemory
 
 
 def _bare_graph(tmp_path):
@@ -21,6 +22,7 @@ def _bare_graph(tmp_path):
     graph = object.__new__(TradingAgentsGraph)
     graph.config = {"memory_log_path": str(tmp_path / "trading_memory.md")}
     graph.memory_log = TradingMemoryLog(graph.config)
+    graph.docgraph = DocgraphMemory(graph.config)
     graph._log_state = lambda *a: None   # these tests are about the memory log
     return graph
 
@@ -178,6 +180,7 @@ def test_recording_a_run_writes_its_state_log(tmp_path):
                     "output_language": "English", "data_vendors": {}, "tool_vendors": {}}
     graph.selected_analysts = ("market",)
     graph.memory_log = TradingMemoryLog({"memory_log_path": str(tmp_path / "m.md")})
+    graph.docgraph = DocgraphMemory(graph.config)
     state = {"company_of_interest": "NVDA", "trade_date": "2026-09-23", "market_report": "M",
              "sentiment_report": "", "news_report": "", "fundamentals_report": "",
              "investment_debate_state": {"bull_history": "", "bear_history": "", "history": "",

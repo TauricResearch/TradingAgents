@@ -2,12 +2,13 @@
 programmatic API alike (#1037)."""
 
 import re
+from datetime import datetime
 from types import SimpleNamespace
 
 import pytest
 
 from tradingagents.graph.trading_graph import TradingAgentsGraph
-from tradingagents.reporting import write_report_tree
+from tradingagents.reporting import save_final_report, write_report_tree
 
 
 def _state():
@@ -43,10 +44,28 @@ def test_write_report_tree_creates_files(tmp_path):
 
 @pytest.mark.unit
 def test_save_reports_explicit_path(tmp_path):
-    graph = SimpleNamespace(run_settings=lambda: SETTINGS)
+    graph = SimpleNamespace(run_settings=lambda: SETTINGS, config={})
     out = TradingAgentsGraph.save_reports(graph, _state(), "AAPL", save_path=tmp_path)
     assert (tmp_path / "complete_report.md").exists()
     assert out == tmp_path / "complete_report.md"
+
+
+@pytest.mark.unit
+def test_save_final_report_names_by_ticker_and_time_and_never_overwrites(tmp_path):
+    state = dict(_state(), trade_date="2026-10-29")
+    when = datetime(2026, 10, 29, 10, 13, 2)
+    (tmp_path / "FPT.VN_2026-10-29_10-13-02.md").write_text("earlier")
+
+    assert save_final_report(state, "FPT.VN", tmp_path, generated=when) is None
+    assert (tmp_path / "FPT.VN_2026-10-29_10-13-02.md").read_text() == "earlier"
+
+    out = save_final_report(state, "FPT.VN", tmp_path, settings=SETTINGS, generated=datetime(2026, 10, 29, 10, 14))
+    assert out.name == "FPT.VN_2026-10-29_10-14-00.md"
+    text = out.read_text()
+    assert "- Analysis date: 2026-10-29" in text and "## V. Portfolio Manager Decision" in text
+    tree = write_report_tree(state, "FPT.VN", tmp_path / "tree", settings=SETTINGS, html=False).read_text()
+    undated = lambda t: re.sub(r"- Generated: .*", "", t)  # noqa: E731
+    assert undated(text) == undated(tree)  # the same report the tree holds
 
 
 @pytest.mark.unit

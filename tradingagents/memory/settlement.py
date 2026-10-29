@@ -2,13 +2,32 @@
 it against its benchmark and record a reflection on it in the memory log."""
 
 import logging
+import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
+import pandas as pd
+
 from tradingagents.dataflows.symbols import normalize_symbol
-from tradingagents.dataflows.vendors.yahoo.market import get_closes
+from tradingagents.dataflows.vendors.yahoo.market import get_closes as _yahoo_closes
 
 logger = logging.getLogger(__name__)
+
+
+def _is_vn30_future(ticker: str) -> bool:
+    return re.fullmatch(r"VN30F(?:\d{4}|[12][MQ])", ticker.strip().upper()) is not None
+
+
+def get_closes(ticker: str, start_date: str, end_date: str):
+    """Daily closes from ``start_date`` up to, not including, ``end_date``: Yahoo's, or
+    vnstock's for a VN30 future, which Yahoo does not list."""
+    if _is_vn30_future(ticker):
+        from tradingagents.dataflows.vendors.vnstock_source import fetch_bars
+
+        end = (datetime.strptime(end_date, "%Y-%m-%d") - timedelta(days=1)).strftime("%Y-%m-%d")
+        bars = fetch_bars(ticker.strip().upper(), start_date, end, "futures")
+        return bars.set_index("Date")["Close"] if not bars.empty else bars.get("Close", pd.Series(dtype=float))
+    return _yahoo_closes(ticker, start_date, end_date)
 
 
 def resolve_benchmark(ticker: str, config: dict) -> str:
@@ -29,6 +48,8 @@ def resolve_benchmark(ticker: str, config: dict) -> str:
         return normalize_symbol(explicit)
     benchmark_map = config.get("benchmark_map", {})
     ticker_upper = normalize_symbol(ticker)
+    if _is_vn30_future(ticker_upper):      # the VN30 itself, through its ETF on Yahoo
+        return benchmark_map.get(".VN", "E1VFVN30.VN")
     for suffix, benchmark in benchmark_map.items():
         if suffix and ticker_upper.endswith(suffix.upper()):
             return benchmark

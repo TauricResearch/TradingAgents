@@ -26,6 +26,22 @@ from tradingagents.dataflows.vendors.sec_edgar import (
     get_cashflow as get_sec_edgar_cashflow,
     get_income_statement as get_sec_edgar_income_statement,
 )
+from tradingagents.dataflows.vendors.tcbs import (
+    get_fundamentals as get_tcbs_fundamentals,
+    get_indicators as get_tcbs_indicators,
+    get_stock_data as get_tcbs_stock_data,
+)
+from tradingagents.dataflows.vendors.vnnews import get_news as get_vnnews_news
+from tradingagents.dataflows.vendors.vnstock_source import (
+    get_balance_sheet as get_vnstock_balance_sheet,
+    get_cashflow as get_vnstock_cashflow,
+    get_fundamentals as get_vnstock_fundamentals,
+    get_income_statement as get_vnstock_income_statement,
+    get_indicators as get_vnstock_indicators,
+    get_insider_transactions as get_vnstock_insider_transactions,
+    get_stock_data as get_vnstock_stock_data,
+)
+from tradingagents.dataflows.vendors.worldbank import get_macro_data as get_worldbank_macro_data
 from tradingagents.dataflows.vendors.yahoo.fundamentals import (
     get_balance_sheet as get_yfinance_balance_sheet,
     get_cashflow as get_yfinance_cashflow,
@@ -98,36 +114,46 @@ VENDOR_METHODS = {
     # core_stock_apis
     "get_stock_data": {
         "alpha_vantage": get_alpha_vantage_stock,
+        "tcbs": get_tcbs_stock_data,
+        "vnstock": get_vnstock_stock_data,
         "yfinance": get_YFin_data_online,
     },
     # technical_indicators
     "get_indicators": {
         "alpha_vantage": get_alpha_vantage_indicator,
+        "tcbs": get_tcbs_indicators,
+        "vnstock": get_vnstock_indicators,
         "yfinance": get_stock_stats_indicators_window,
     },
     # fundamental_data
     "get_fundamentals": {
         "alpha_vantage": get_alpha_vantage_fundamentals,
+        "tcbs": get_tcbs_fundamentals,
+        "vnstock": get_vnstock_fundamentals,
         "yfinance": get_yfinance_fundamentals,
     },
     "get_balance_sheet": {
         "alpha_vantage": get_alpha_vantage_balance_sheet,
         "sec_edgar": get_sec_edgar_balance_sheet,
+        "vnstock": get_vnstock_balance_sheet,
         "yfinance": get_yfinance_balance_sheet,
     },
     "get_cashflow": {
         "alpha_vantage": get_alpha_vantage_cashflow,
         "sec_edgar": get_sec_edgar_cashflow,
+        "vnstock": get_vnstock_cashflow,
         "yfinance": get_yfinance_cashflow,
     },
     "get_income_statement": {
         "alpha_vantage": get_alpha_vantage_income_statement,
         "sec_edgar": get_sec_edgar_income_statement,
+        "vnstock": get_vnstock_income_statement,
         "yfinance": get_yfinance_income_statement,
     },
     # news_data
     "get_news": {
         "alpha_vantage": get_alpha_vantage_news,
+        "vnnews": get_vnnews_news,
         "yfinance": get_news_yfinance,
     },
     "get_global_news": {
@@ -136,11 +162,13 @@ VENDOR_METHODS = {
     },
     "get_insider_transactions": {
         "alpha_vantage": get_alpha_vantage_insider_transactions,
+        "vnstock": get_vnstock_insider_transactions,
         "yfinance": get_yfinance_insider_transactions,
     },
     # macro_data
     "get_macro_indicators": {
         "fred": get_fred_macro_data,
+        "worldbank": get_worldbank_macro_data,
     },
     # prediction_markets
     "get_prediction_markets": {
@@ -266,6 +294,11 @@ def route_to_vendor(method: str, *args, **kwargs):
         return vendor_unavailable(method, last_unavailable)
     if failed is not None and last_no_data is not None:
         return vendor_unavailable(method, failed)
+    # A vendor that was never asked because it is not set up (no key, no sign-in)
+    # cannot be spoken for by another vendor's "no data" either: say what to set
+    # up rather than that the instrument has none.
+    if isinstance(first_error, VendorNotConfiguredError) and last_no_data is not None:
+        return vendor_unavailable(method, first_error)
 
     # Every vendor that answered reported "no data": the symbol is genuinely unavailable.
     # Return one explicit, instructive sentinel rather than a vendor-specific

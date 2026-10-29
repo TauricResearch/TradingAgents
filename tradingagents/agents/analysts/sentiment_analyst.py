@@ -4,8 +4,10 @@ The node fetches its sources before calling the model and puts them in the
 prompt, so the model reports on data it was given rather than inventing posts:
 
   1. News headlines: Yahoo Finance
-  2. StockTwits messages: the cashtag stream, with Bullish/Bearish tags
-  3. Reddit posts: r/wallstreetbets, r/stocks, r/investing, or crypto communities for a crypto pair
+  2. StockTwits messages: the cashtag stream, with Bullish/Bearish tags; for a
+     Vietnamese listing, posts from the F319 forum threads named for it instead
+  3. Reddit posts: r/wallstreetbets, r/stocks, r/investing, or crypto communities for a crypto pair;
+     skipped for a Vietnamese listing, which those communities do not cover
 
 Each source is trimmed to the analysis window. With a TypeSafe key, the social
 posts are screened by Jev first (see post_screen). These feeds serve recent items
@@ -18,6 +20,7 @@ reads the same across providers.
 """
 
 from datetime import datetime, timedelta
+from typing import NamedTuple
 
 from langchain_core.messages import AIMessage
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
@@ -31,6 +34,8 @@ from tradingagents.agents.structured import (
     invoke_structured_or_freetext,
 )
 from tradingagents.agents.tools import get_news
+from tradingagents.dataflows.errors import NoMarketDataError
+from tradingagents.dataflows.vendors.f319 import fetch_f319_posts
 from tradingagents.dataflows.vendors.reddit import (
     CRYPTO_SUBREDDITS,
     DEFAULT_SUBREDDITS,
@@ -38,6 +43,59 @@ from tradingagents.dataflows.vendors.reddit import (
     subreddits_for,
 )
 from tradingagents.dataflows.vendors.stocktwits import fetch_stocktwits_messages
+
+
+class SocialSource(NamedTuple):
+    """How the prompt names and reads the social source of a run."""
+
+    name: str
+    heading: str
+    description: str
+    reading: str
+
+
+STOCKTWITS = SocialSource(
+    "StockTwits",
+    "StockTwits messages — retail-trader social platform indexed by cashtag",
+    "Fast-moving signal. Each message carries a user-labeled sentiment tag (Bullish / Bearish / no-label) "
+    "plus the message body.",
+    "**Read the StockTwits Bullish/Bearish ratio as a leading retail-sentiment signal.** A 70/30 "
+    "bullish/bearish split is moderately bullish; ≥90/10 may indicate over-extension and contrarian risk; "
+    "50/50 is uncertainty. Sample size matters — base rates on the actual message count, not percentages alone.",
+)
+
+F319 = SocialSource(
+    "F319",
+    "F319 forum posts — Vietnamese retail-investor forum (newf319.com), from the threads named for the ticker",
+    "Fast-moving retail chatter, mostly in Vietnamese. Posts carry no sentiment tag (every post reads "
+    "no-label), so read each post's stance from its text; a thread's title often states its author's thesis.",
+    "**Read the tone of the F319 posts as a retail-sentiment signal.** Count the posts that argue for buying, "
+    "holding or selling and weigh them by substance, not by repetition from one author; a thread with one "
+    "loud promoter is not a crowd. Sample size matters — base rates on the actual post count.",
+)
+
+REDDIT_SKIPPED_VN = ("<reddit skipped: r/wallstreetbets, r/stocks and r/investing do not cover Vietnamese "
+                     "listings; this says nothing about discussion elsewhere>")
+
+
+def is_vietnamese_listing(ticker: str) -> bool:
+    """Whether the ticker is spelled as a Vietnamese listing: ``FPT.VN``, or a bare code
+    TCBS could hold. A bare code is also what US tickers look like (``AMD``), so
+    ``_ticker_names_vietnam`` settles it from the run's configured data vendors."""
+    from tradingagents.dataflows.vendors.tcbs import vn_symbol
+
+    try:
+        return vn_symbol(ticker)[1] == "stock"
+    except NoMarketDataError:
+        return False
+
+
+def _ticker_names_vietnam(ticker: str) -> bool:
+    """``FPT.VN`` names Viet Nam itself; a bare code does when TCBS or vnstock lists it
+    (see ``tcbs.listing_code``)."""
+    from tradingagents.dataflows.vendors import tcbs
+
+    return tcbs.listing_code(ticker) is not None
 
 
 def _seven_days_back(trade_date: str) -> str:
@@ -67,13 +125,21 @@ def create_sentiment_analyst(llm):
         # Pass the analysis window so a historical run trims social posts to it
         # instead of leaking today's chatter into a backtest (#1220).
         screen = jev_screen(ticker)
-        stocktwits_block = fetch_stocktwits_messages(
-            ticker, limit=30, start_date=start_date, end_date=end_date, screen=screen
-        )
         subreddits = subreddits_for(ticker)
-        reddit_block = fetch_reddit_posts(
-            ticker, subreddits, start_date=start_date, end_date=end_date, screen=screen
-        )
+        if is_vietnamese_listing(ticker) and _ticker_names_vietnam(ticker):
+            social = F319
+            stocktwits_block = fetch_f319_posts(
+                ticker, limit=30, start_date=start_date, end_date=end_date, screen=screen
+            )
+            reddit_block = REDDIT_SKIPPED_VN
+        else:
+            social = STOCKTWITS
+            stocktwits_block = fetch_stocktwits_messages(
+                ticker, limit=30, start_date=start_date, end_date=end_date, screen=screen
+            )
+            reddit_block = fetch_reddit_posts(
+                ticker, subreddits, start_date=start_date, end_date=end_date, screen=screen
+            )
 
         system_message = _build_system_message(
             ticker=ticker,
@@ -83,6 +149,7 @@ def create_sentiment_analyst(llm):
             stocktwits_block=stocktwits_block,
             reddit_block=reddit_block,
             subreddits=subreddits,
+            social=social,
         )
 
         prompt = ChatPromptTemplate.from_messages(
@@ -136,6 +203,7 @@ def _build_system_message(
     stocktwits_block: str,
     reddit_block: str,
     subreddits: tuple[str, ...] = DEFAULT_SUBREDDITS,
+    social: SocialSource = STOCKTWITS,
 ) -> str:
     """Assemble the sentiment-analyst system message with structured data blocks."""
     if subreddits == DEFAULT_SUBREDDITS:
@@ -155,8 +223,8 @@ Institutional framing. Fact-driven, slower-moving signal.
 {news_block}
 <end_of_news>
 
-### StockTwits messages — retail-trader social platform indexed by cashtag
-Fast-moving signal. Each message carries a user-labeled sentiment tag (Bullish / Bearish / no-label) plus the message body.
+### {social.heading}
+{social.description}
 
 <start_of_stocktwits>
 {stocktwits_block}
@@ -171,17 +239,17 @@ Community discussion, without vote or comment counts. Subreddit character matter
 
 ## How to analyze this data (best practices)
 
-1. **Read the StockTwits Bullish/Bearish ratio as a leading retail-sentiment signal.** A 70/30 bullish/bearish split is moderately bullish; ≥90/10 may indicate over-extension and contrarian risk; 50/50 is uncertainty. Sample size matters — base rates on the actual message count, not percentages alone. A block headed "Screened by Jev" has had off-topic posts removed; its stance count is a classifier's read of every on-topic post fetched, labelled or not, of which the posts listed are a sample. Read it alongside the user tags.
+1. {social.reading} A block headed "Screened by Jev" has had off-topic posts removed; its stance count is a classifier's read of every on-topic post fetched, labelled or not, of which the posts listed are a sample. Read it alongside the user tags.
 
-2. **Look for cross-source divergences.** If news framing is bearish but StockTwits is overwhelmingly bullish, that mismatch is itself a signal — it can mean retail is leaning into a thesis the news flow hasn't caught up to (or vice versa, that retail is chasing while institutions are cautious).
+2. **Look for cross-source divergences.** If news framing is bearish but {social.name} is overwhelmingly bullish, that mismatch is itself a signal — it can mean retail is leaning into a thesis the news flow hasn't caught up to (or vice versa, that retail is chasing while institutions are cautious).
 
 3. **Read Reddit posts for substance.** The feed carries no vote or comment counts, so judge a post by its body excerpt, not its title alone, and do not infer engagement.
 
-4. **Distinguish opinion from event.** A news headline ("Nvidia announces $500M Corning deal") is an event; a StockTwits post ("buying NVDA, this is going to moon") is opinion. Both are inputs but should be weighted differently in your conclusions.
+4. **Distinguish opinion from event.** A news headline ("Nvidia announces $500M Corning deal") is an event; a {social.name} post ("buying NVDA, this is going to moon") is opinion. Both are inputs but should be weighted differently in your conclusions.
 
 5. **Identify recurring narrative themes.** What topic keeps coming up across sources? That's the dominant narrative driving current sentiment.
 
-6. **Be honest about data limits.** If StockTwits returned only a handful of messages, or one or more sources returned an "<unavailable>" placeholder, the sentiment read is less robust — flag this explicitly in the `confidence` field and the narrative. If the sources are silent on a given subreddit, say so.
+6. **Be honest about data limits.** If {social.name} returned only a handful of messages, or one or more sources returned an "<unavailable>" placeholder, the sentiment read is less robust — flag this explicitly in the `confidence` field and the narrative. If the sources are silent on a given subreddit, say so.
 
 7. **Identify catalysts and risks** that emerge across sources — news of upcoming earnings, product launches, competitive threats, macro headlines, etc.
 
