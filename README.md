@@ -324,7 +324,7 @@ cp .env.example .env
 
 ### Interactive Web UI Dashboard
 
-If you prefer a rich graphical interface in your browser rather than the terminal CLI (avoiding terminal character cropping, column truncation, or cramped buffers), launch the live Web Dashboard:
+If you prefer a rich institutional interface in your browser rather than the terminal CLI (avoiding terminal character cropping, column truncation, or cramped buffers), launch the live Web Dashboard:
 
 ```powershell
 # Windows PowerShell
@@ -337,12 +337,116 @@ tradingagents ui
 python -m cli.main ui
 ```
 
-This starts a local web dashboard at `http://127.0.0.1:8080` and automatically opens your browser:
-- **Interactive Forms:** Select any ticker (`VEDPOWER`, `RELIANCE.NS`, `122639`, `NIFTYBEES`, `NVDA`, `BTC-USD`), analysis date, depth, and analysts.
-- **One-Click Host Toggle:** Switch between **Google Colab Hosted LLM** and **Local Ollama** instantly.
-- **Real-Time Progress Pipeline:** Visually monitor each step: Analysts $\to$ Bull/Bear Debate $\to$ Trader $\to$ Risk Management $\to$ Portfolio Manager.
-- **Uncropped Live Stream:** Full real-time message text and tool calls without terminal window bounds.
-- **Full Formatted Report Viewer:** Directly read and interact with the complete HTML report (`complete_report.html`) in full fidelity with table of contents and rating badges.
+This starts the production web server at `http://127.0.0.1:8080` and automatically opens your browser.
+
+#### The 5 Operational Dashboard Views
+
+1. **📈 Secondary Ticker Analysis (`#view-ticker`)**:
+   - **5-Stage Visual Progress Pipeline:** Visually tracks execution from Analysts $\to$ Bull/Bear Debate $\to$ Trader $\to$ Risk Committee $\to$ Portfolio Manager.
+   - **One-Click Host Toggle:** Switch between **Google Colab Hosted LLM** (`OLLAMA_NUM_PARALLEL=4`) and **Local Ollama** (`localhost:11434`) seamlessly.
+   - **Uncropped Live Stream:** Full real-time thought stream and tool execution logs without terminal truncation.
+   - **In-Page Report Actions:** Direct 1-click **Read Report**, **Download HTML**, and **Download Markdown**.
+2. **🪙 Mutual Fund Intelligence (`#view-mf`)**:
+   - Search across 2,000+ registered Indian mutual fund schemes via `/api/mf/search`.
+   - Real-time NAV, NAV date, and CAGR returns across 1M, 6M, 1Y, 3Y, 5Y horizons.
+   - Metadata breakdown: Fund House, ISIN, Category, Total Expense Ratio (TER), and Exit Load.
+   - **1-Click 12-Agent Swarm:** Instant deep multi-agent committee investigation on underlying fund holdings.
+3. **📊 ETF Screener & Comparator (`#view-etf`)**:
+   - Live orderflow turnover (`trdVal`) scraped directly from NSE India, ranking active ETFs.
+   - Valuation spread tracking: CMP vs. NAV premium/discount percentage.
+   - Technical health metrics: 52-Week High/Low range visual bar, 50 DMA, 200 DMA, and 14-day RSI.
+   - Dynamic peer discovery clustering alternatives across Gold, Silver, Banking, IT, Auto, and CPSE/PSU.
+4. **🚀 Indian IPO (DRHP) Intelligence (`#view-ipo`)**:
+   - Categorized live auto-discovered dropdown (🔥 Open for Bidding, 📅 Upcoming, 📋 Listed Benchmarks).
+   - **Secondary Market Listing Detector:** Checks whether an IPO is already actively trading on NSE/BSE (e.g. Swiggy, NTPC Green) and provides a 1-click router to Stock Analysis.
+   - **The 4 Action Verdicts:** `DUAL CHAMPION`, `FLIP ONLY`, `LONG-TERM SLEEPER`, or `COMPLETE AVOID`.
+   - **10 Visual Pillars:** Live GMP meter, Fresh Growth vs. OFS Dilution bar, Objects of the Issue (CapEx vs. Debt Prepayment), Trailing Restated Financials, and Listed Peer Valuation.
+5. **💼 Multi-Asset Portfolio Health Engine (`#view-portfolio`)**:
+   - Interactive holdings grid with CSV import and export capabilities.
+   - Real-time valuation: Invested Capital, Current Market Value, and Unrealized P&L.
+   - Herfindahl-Hirschman Index (HHI) concentration skew rating for idiosyncratic risk detection.
+   - AI-driven rebalancing recommendations (BUY / HOLD / SELL) and downloadable HTML portfolio reports.
+
+---
+
+### System Architecture & Reasoning Pipelines
+
+Tradex Agent coordinates specialized LLM agent swarms built on top of **LangGraph**:
+
+```mermaid
+flowchart TD
+    subgraph INGESTION["1. Data Ingestion & Live Scrapers (Truth-in-Reporting)"]
+        D1["Secondary Equities<br>(Screener.in, Moneycontrol, TV, yfinance)"]
+        D2["Indian Mutual Funds<br>(AMFI India live directory & historical NAV)"]
+        D3["ETFs<br>(NSE India live trdVal orderflow)"]
+        D4["Indian IPOs & DRHP<br>(IPOWatch feed & 10 Prospectus Tables)"]
+        D5["Macro & Social Sentiment<br>(FRED, Google News RSS, DuckDuckGo, Reddit)"]
+    end
+
+    subgraph LLM_TIERS["2. Dual-Tier LLM Architecture (16k Context Window)"]
+        HOST["Host Switch: Local Ollama vs. Google Colab (Cloudflare Tunnel)"]
+        Q_TIER["Quick Think Tier (Ollama/Qwen3:8b)<br>Fast Tool Execution & Analyst Reports"]
+        D_TIER["Deep Think Tier (DeepSeek-R1 / Qwen3:30b)<br>Structured Debate, Risk Management & Sizing"]
+    end
+
+    subgraph SWARMS["3. Multi-Agent Reasoning Swarms"]
+        direction TB
+        subgraph SWARM_EQ["12-Agent Secondary Equity Swarm (LangGraph)"]
+            A1["Parallel Analysts (Market, News, Fundamentals, Sentiment)"]
+            A2["Bull vs. Bear Researchers (Structured Debate)"]
+            A3["Research Manager (Synthesis)"]
+            A4["Trader (Order Proposal & Target/SL)"]
+            A5["Risk Committee (Market, Volatility, Liquidity)"]
+            A6["Portfolio Manager (Final Decision & Execution Verdict)"]
+            A1 --> A2 --> A3 --> A4 --> A5 --> A6
+        end
+
+        subgraph SWARM_IPO["3-Agent IPO Investment Committee"]
+            I1["Prospectus Auditor (Tables 0-9 Restated Financials & Balance Sheet)"]
+            I2["Devil's Advocate Debate (GMP vs. OFS Dilution Risk)"]
+            I3["Lead Portfolio Manager (4 Action Verdicts / Already Listed Route)"]
+            I1 --> I2 --> I3
+        end
+    end
+
+    subgraph PRESENTATION["4. Presentation Layer"]
+        CLI["Typer & Rich CLI (tradingagents run)"]
+        WEB["Institutional Web UI (cli/web_app.py - http://localhost:8080)"]
+        API["FastAPI REST & SSE Server (/api/...)"]
+    end
+
+    INGESTION --> LLM_TIERS
+    LLM_TIERS --> SWARMS
+    SWARMS --> PRESENTATION
+```
+
+#### Truth-in-Reporting Mandate (Zero Dummy Data)
+- **Zero Mock Data:** The engine never populates mock or simulated placeholder numbers.
+- **Truthful Disclosures:** If an IPO has not yet filed its objects of issue or financial statements, the system explicitly states `"Disclosed in RHP / TBA"` with zero simulated numbers.
+- **No Static Fallback Dictionaries:** All static registries (e.g. `_FALLBACK_SEED_IPOS`) have been eliminated in favor of real-time market feeds and exchange verification.
+
+---
+
+### Complete Backend REST API Reference
+
+The Web UI server in [`cli/web_app.py`](cli/web_app.py) runs on port `8080` (or `PORT` env var) and exposes the following production endpoints:
+
+| Endpoint | Method | Parameters / Body | Description |
+| :--- | :---: | :--- | :--- |
+| `/` | `GET` | None | Serves the full single-page institutional terminal HTML/CSS/JS. |
+| `/api/config` | `GET` | None | Returns current LLM host mode (`colab` vs `local`), tunnel URL, and active models. |
+| `/api/config` | `POST` | `{"host_mode": "colab"\|"local"}` | Switches active LLM host mode at runtime without restarting server. |
+| `/api/analyze` | `GET` | `ticker`, `date`, `analysts`, `depth` | **Server-Sent Events (SSE)** streaming live 12-agent thought logs and final report. |
+| `/api/mf/search` | `GET` | `q` (search query, min 2 chars) | Searches 2,000+ Indian mutual funds by scheme name or AMC. |
+| `/api/mf/details` | `GET` | `code` (AMFI scheme code, e.g. `122639`) | Returns real-time NAV, 1M–5Y CAGR returns, TER, exit load, and peer alternatives. |
+| `/api/etf` | `GET` | None | Returns all active NSE ETFs ranked by live orderflow turnover (`trdVal`). |
+| `/api/etf/details` | `GET` | `ticker` (e.g. `NIFTYBEES`) | Returns live turnover, CMP vs. NAV premium/discount %, 50/200 DMA, RSI, and peers. |
+| `/api/ipo/directory` | `GET` | None | Returns live auto-discovered Indian IPOs (Mainboard & SME) with GMP & status. |
+| `/api/ipo/details` | `GET` | `symbol` or `company_name` | Deep-parses prospectus tables (implied cap, objects, financials, peers, listing check). |
+| `/api/ipo/analyze` | `POST` | `{"symbol": "..."}` | Runs the 3-Agent IPO Investment Committee with streaming SSE progress logs. |
+| `/api/portfolio/analyze` | `POST` | `{"holdings": [{"ticker": "...", "shares": ..., "buy_price": ...}]}` | Computes live market valuation, P&L, HHI concentration index, and rebalancing plan. |
+| `/api/reports/view` | `GET` | `path` | Renders a generated HTML report securely inside the dashboard viewer. |
+| `/api/reports/download`| `GET` | `path`, `format` (`html` or `md`) | Triggers instant browser file download of analysis report. |
 
 ---
 
