@@ -97,19 +97,34 @@ def fetch_nse_etf_directory(force_refresh: bool = False) -> list[dict[str, Any]]
 
 
 def get_etf_cluster(symbol: str, asset_text: str = "") -> str:
-    """Classify ETF into asset cluster based on symbol and underlying asset description."""
+    """Classify ETF into asset cluster based on symbol and underlying asset description.
+
+    Specific categories (debt/liquid, smallcap, midcap, thematic) are matched before broad indices
+    to ensure precise peer clustering.
+    """
     s = symbol.upper()
     a = (asset_text or "").lower()
 
+    # 1. Debt & Liquid / Overnight funds (check first to prevent matching 'nifty 1d rate' to equity)
+    if any(k in a for k in ("liquid", "1d rate", "1drate", "overnight", "gilt", "treps", "debt", "bond", "t-bill", "tbill", "sdl", "constant maturity")) or any(
+        k in s for k in ("liquid", "gilt", "1drate", "debt")
+    ):
+        return "debt_liquid"
+
+    # 2. Precious Metals
     if "silver" in a or "silver" in s or "silv" in s:
         return "silver"
     if "gold" in a or "gold" in s:
         return "gold"
+
+    # 3. International Equity Indices
     if any(k in a for k in ("nasdaq", "s&p 500", "sp500", "hang seng", "us top", "nyse fang")) or any(
         k in s for k in ("mon100", "fang", "masptop50", "mom100")
     ):
         return "international"
-    if any(k in a for k in ("nifty bank", "bank nifty", "psu bank", "private bank")) or any(
+
+    # 4. Sectorals & Thematics
+    if any(k in a for k in ("nifty bank", "bank nifty", "psu bank", "private bank", "financial services", "fin service")) or any(
         k in s for k in ("bankbees", "psubnk", "bankietf", "kotakbk")
     ):
         return "banking"
@@ -129,20 +144,28 @@ def get_etf_cluster(symbol: str, asset_text: str = "") -> str:
         k in s for k in ("cpseetf", "icicib22")
     ):
         return "psu_cpse"
+
+    # 5. Market Cap Tiers
+    if any(k in a for k in ("smallcap", "small cap", "small 250", "smallcap 250", "smallcap 100", "smallcap 50")) or any(
+        k in s for k in ("small", "sml")
+    ):
+        return "smallcap"
+    if any(k in a for k in ("midcap", "mid cap", "mid 150", "midcap 150", "midcap 50", "midselect")) or "mid150" in s or "mid" in s:
+        return "midcap"
     if any(k in a for k in ("nifty next 50", "next 50", "junior")) or any(
-        k in s for k in ("juniorbees", "nn50")
+        k in s for k in ("juniorbees", "nn50", "next50")
     ):
         return "nifty_next_50"
-    if any(k in a for k in ("nifty 50", "nifty50", "nifty")) or "niftybees" in s:
-        return "nifty_50"
+
+    # 6. Factor & Strategy Indices
+    if any(k in a for k in ("momentum", "low vol", "alpha", "equal weight", "quality", "dividend")):
+        return "thematic_factor"
+
+    # 7. Broad Benchmark Indices
     if any(k in a for k in ("sensex", "bse 30", "s&p bse sensex")) or "sensex" in s:
         return "sensex"
-    if "midcap" in a or "mid150" in s or "mid 150" in a:
-        return "midcap"
-    if "smallcap" in a or "small250" in s or "small 250" in a:
-        return "smallcap"
-    if any(k in a for k in ("liquid", "overnight", "gilt", "rate", "debt", "bond", "t-bill")):
-        return "debt_liquid"
+    if any(k in a for k in ("nifty 50", "nifty50")) or "niftybees" in s or s in ("NIFTYIETF", "NIFTYETF", "SBINIFTY50", "NIFTYAXIS", "NIFTY1", "HDFCNIFTY", "BSLNIFTY", "SETFNIF50") or a in ("nifty", "nifty index", "nifty 50 index"):
+        return "nifty_50"
 
     # Fallback keyword extraction for thematic or new funds
     words = re.findall(r"[a-zA-Z]{3,}", a)
@@ -164,11 +187,60 @@ def get_etf_cluster(symbol: str, asset_text: str = "") -> str:
     return meaningful[0] if meaningful else "general"
 
 
+def get_etf_ter_and_load(cluster: str, ticker: str = "") -> dict[str, str]:
+    """Return standard Total Expense Ratio (TER) and Exit Load policy for an Indian ETF."""
+    s = ticker.upper().replace(".NS", "").replace(".BO", "").strip()
+    known_ters = {
+        "NIFTYBEES": "0.04% p.a.",
+        "NIFTYIETF": "0.04% p.a.",
+        "SBINIFTY50": "0.04% p.a.",
+        "NIFTYETF": "0.05% p.a.",
+        "NIFTYAXIS": "0.05% p.a.",
+        "NIFTY1": "0.05% p.a.",
+        "HDFCNIFTY": "0.05% p.a.",
+        "BSLNIFTY": "0.05% p.a.",
+        "BANKBEES": "0.16% p.a.",
+        "ITBEES": "0.22% p.a.",
+        "GOLDBEES": "0.53% p.a.",
+        "GOLDIETF": "0.50% p.a.",
+        "SBIGOLD": "0.50% p.a.",
+        "TATAGOLD": "0.45% p.a.",
+        "SILVERBEES": "0.52% p.a.",
+        "MON100": "0.50% p.a.",
+        "CPSEETF": "0.05% p.a.",
+    }
+    if s in known_ters:
+        ter = known_ters[s]
+    else:
+        cluster_ters = {
+            "nifty_50": "~0.04% - 0.08% p.a.",
+            "sensex": "~0.05% - 0.10% p.a.",
+            "nifty_next_50": "~0.15% - 0.25% p.a.",
+            "midcap": "~0.20% - 0.35% p.a.",
+            "smallcap": "~0.25% - 0.40% p.a.",
+            "banking": "~0.15% - 0.25% p.a.",
+            "it": "~0.20% - 0.25% p.a.",
+            "auto": "~0.20% - 0.25% p.a.",
+            "pharma": "~0.20% - 0.25% p.a.",
+            "gold": "~0.45% - 0.55% p.a.",
+            "silver": "~0.45% - 0.55% p.a.",
+            "international": "~0.45% - 0.65% p.a.",
+            "debt_liquid": "~0.15% - 0.25% p.a.",
+            "psu_cpse": "~0.05% - 0.10% p.a.",
+        }
+        ter = cluster_ters.get(cluster, "~0.10% - 0.50% p.a.")
+
+    return {
+        "expense_ratio": ter,
+        "exit_load": "Nil (0.00%) - Traded directly on NSE/BSE secondary market",
+    }
+
+
 def find_dynamic_etf_peers(ticker: str, limit: int = 5) -> list[dict[str, Any]]:
     """Dynamically discover category peer ETFs from outer NSE market feed.
 
     Ranks peer alternatives by live turnover (traded value in ₹ Cr) descending.
-    Ensures newly listed ETFs and volume shifts are reflected without hardcoded maps.
+    Attaches real-time NAV, Price/NAV ratio, Premium/Discount %, and Expense Ratio.
     """
     clean = ticker.upper().replace(".NS", "").replace(".BO", "").strip()
     all_etfs = fetch_nse_etf_directory()
@@ -197,15 +269,28 @@ def find_dynamic_etf_peers(ticker: str, limit: int = 5) -> list[dict[str, Any]]:
             except (ValueError, TypeError):
                 ltp = 0.0
             try:
+                nav = float(item.get("nav") or 0.0)
+            except (ValueError, TypeError):
+                nav = 0.0
+            try:
                 per = float(item.get("per") or 0.0)
             except (ValueError, TypeError):
                 per = 0.0
+
+            ratio = round(ltp / nav, 4) if (ltp > 0 and nav > 0) else 1.0
+            prem_disc = round(((ltp - nav) / nav) * 100.0, 2) if (ltp > 0 and nav > 0) else 0.0
+            ter_info = get_etf_ter_and_load(cluster, sym)
 
             candidates.append({
                 "ticker": sym,
                 "canonical_symbol": f"{sym}.NS",
                 "name": item_asset or sym,
                 "price": ltp,
+                "nav": nav,
+                "price_to_nav_ratio": ratio,
+                "nav_premium_discount_pct": prem_disc,
+                "expense_ratio": ter_info["expense_ratio"],
+                "exit_load": "Nil (0.00%)",
                 "turnover_cr": round(trd_val / 10_000_000.0, 2),
                 "day_change_pct": round(per, 2),
             })
@@ -266,6 +351,30 @@ def get_etf_details(ticker: str) -> dict[str, Any]:
             benchmark, asset_class = ETF_BENCHMARK_MAP.get(
                 clean, ("Broad Market Index", "Exchange Traded Fund")
             )
+            cluster = get_etf_cluster(clean, benchmark)
+
+        # Extract live NAV and Price-to-NAV metrics from NSE directory
+        nav = None
+        if target_item and target_item.get("nav"):
+            try:
+                nav = float(target_item["nav"])
+            except (ValueError, TypeError):
+                nav = None
+
+        price_to_nav_ratio = None
+        nav_premium_discount_pct = None
+        nav_status = "Fair Value (~NAV)"
+        if current_price and nav and nav > 0:
+            price_to_nav_ratio = round(current_price / nav, 4)
+            nav_premium_discount_pct = round(((current_price - nav) / nav) * 100.0, 2)
+            if nav_premium_discount_pct > 0.20:
+                nav_status = f"+{nav_premium_discount_pct:.2f}% Premium"
+            elif nav_premium_discount_pct < -0.20:
+                nav_status = f"{nav_premium_discount_pct:.2f}% Discount"
+            else:
+                nav_status = "Fair Value (~NAV)"
+
+        ter_and_load = get_etf_ter_and_load(cluster, clean)
 
         # Intraday price movement
         day_change = info.get("regularMarketChange")
@@ -376,6 +485,12 @@ def get_etf_details(ticker: str) -> dict[str, Any]:
             "canonical_symbol": canonical,
             "name": name,
             "current_price": current_price,
+            "nav": nav,
+            "price_to_nav_ratio": price_to_nav_ratio,
+            "nav_premium_discount_pct": nav_premium_discount_pct,
+            "nav_status": nav_status,
+            "expense_ratio": ter_and_load["expense_ratio"],
+            "exit_load": ter_and_load["exit_load"],
             "day_change": day_change,
             "day_change_percent": day_change_percent,
             "day_high": day_high,
@@ -420,6 +535,12 @@ def get_etf_report(ticker: str) -> str:
     turnover_str = (
         f"₹{details['turnover_cr']:,.2f} Cr" if details.get("turnover_cr") else "N/A"
     )
+    nav_str = f"₹{details['nav']:,.2f}" if details.get("nav") else "N/A"
+    p_nav_str = (
+        f"{details['price_to_nav_ratio']:.4f} ({details.get('nav_status', 'N/A')})"
+        if details.get("price_to_nav_ratio")
+        else "N/A"
+    )
 
     rets = details.get("returns", {})
 
@@ -428,7 +549,10 @@ def get_etf_report(ticker: str) -> str:
         f"- **Exchange Symbol:** `{details['canonical_symbol']}`",
         f"- **Asset Class:** {details['asset_class']}",
         f"- **Underlying Benchmark:** {details['underlying_benchmark']}",
-        f"- **Current Market Price:** {price_str} ({change_str})",
+        f"- **Current Market Price (CMP):** {price_str} ({change_str})",
+        f"- **Official NAV (NSE):** {nav_str} (Price/NAV Ratio: {p_nav_str})",
+        f"- **Total Expense Ratio (TER):** {details.get('expense_ratio', 'N/A')}",
+        f"- **Exit Load:** {details.get('exit_load', 'Nil')}",
         f"- **Today's Range:** ₹{details.get('day_low', 'N/A')} — ₹{details.get('day_high', 'N/A')}",
         f"- **52-Week Range:** ₹{details['52_week_low']} — ₹{details['52_week_high']} ({details.get('52_week_range_pct', 50)}% in channel)",
         f"- **Trading Volume:** {details['volume']:,}" if details["volume"] else "- **Trading Volume:** N/A",
@@ -464,7 +588,13 @@ def get_etf_report(ticker: str) -> str:
                     if p.get("day_change_pct") is not None
                     else ""
                 )
-                peer_desc = " | ".join(filter(bool, [p_price, p_chg, p_turn]))
+                p_nav_metric = (
+                    f"P/NAV: {p['price_to_nav_ratio']:.4f} ({'+' if p['nav_premium_discount_pct'] >= 0 else ''}{p['nav_premium_discount_pct']:.2f}%)"
+                    if p.get("price_to_nav_ratio") and p.get("nav")
+                    else ""
+                )
+                p_ter = f"TER: {p['expense_ratio']}" if p.get("expense_ratio") else ""
+                peer_desc = " | ".join(filter(bool, [p_price, p_chg, p_nav_metric, p_ter, p_turn]))
                 peer_lines.append(f"- **{p_sym}**: {peer_desc}")
             else:
                 peer_lines.append(f"- **{p}**")

@@ -16,11 +16,16 @@ from cli.models import AssetType
 from cli.prompts import detect_asset_type
 from tradingagents.agents.context import build_instrument_context
 from tradingagents.dataflows.symbols import normalize_symbol
-from tradingagents.dataflows.vendors.amfi_mf import get_mutual_fund_details, get_mutual_fund_nav_df
+from tradingagents.dataflows.vendors.amfi_mf import (
+    get_mf_terms_and_load,
+    get_mutual_fund_details,
+    get_mutual_fund_nav_df,
+)
 from tradingagents.dataflows.vendors.etf_vendor import (
     find_dynamic_etf_peers,
     get_etf_cluster,
     get_etf_details,
+    get_etf_ter_and_load,
 )
 from tradingagents.dataflows.vendors.reddit import _clean_search_ticker, subreddits_for
 
@@ -119,11 +124,37 @@ class TestAmfiMutualFundDataflow:
         assert "Parag Parikh" in details["scheme_name"]
         assert details["latest_nav"] == 89.2762
         assert "returns_cagr" in details
+        assert details["fund_house"] == "PPFAS Mutual Fund"
+        assert details["category"] == "Equity Scheme - Flexi Cap Fund"
+        assert details["scheme_type"] == "Open Ended Schemes"
+        assert details["isin_growth"] == "INF879O01027"
+        assert details["plan_type"] == "Direct Plan"
+        assert details["expense_ratio"] == "0.65% - 0.90% p.a."
+        assert "1.00%" in details["exit_load"]
+        assert "Years" in details["track_record_years"]
+        assert details["history_bars_available"] == 5
+
+    def test_mf_terms_and_load_variations(self):
+        direct_eq = get_mf_terms_and_load("Equity Scheme - Flexi Cap", "Parag Parikh Direct Growth", 2500)
+        assert direct_eq["plan_type"] == "Direct Plan"
+        assert direct_eq["expense_ratio"] == "0.65% - 0.90% p.a."
+        assert "10.0 Years" in direct_eq["track_record_years"]
+
+        reg_eq = get_mf_terms_and_load("Equity Scheme - Small Cap", "SBI Small Cap Regular Growth", 1250)
+        assert reg_eq["plan_type"] == "Regular Plan"
+        assert reg_eq["expense_ratio"] == "1.50% - 1.95% p.a."
+
+        liquid = get_mf_terms_and_load("Debt Scheme - Liquid Fund", "HDFC Liquid Fund Direct Plan", 500)
+        assert "Graded up to Day 7" in liquid["exit_load"]
 
 
 class TestEtfDetails:
+    @patch("tradingagents.dataflows.vendors.etf_vendor.fetch_nse_etf_directory")
     @patch("tradingagents.dataflows.vendors.etf_vendor.yf.Ticker")
-    def test_etf_lookup(self, mock_ticker):
+    def test_etf_lookup(self, mock_ticker, mock_fetch):
+        mock_fetch.return_value = [
+            {"symbol": "NIFTYBEES", "assets": "Nifty 50", "ltP": 252.40, "nav": 251.00, "trdVal": 140000000, "per": 0.5}
+        ]
         mock_inst = MagicMock()
         mock_inst.info = {
             "longName": "Nippon India ETF Nifty 50 BeES",
@@ -139,6 +170,12 @@ class TestEtfDetails:
         assert details["ticker"] == "NIFTYBEES"
         assert details["canonical_symbol"] == "NIFTYBEES.NS"
         assert details["current_price"] == 252.40
+        assert details["nav"] == 251.00
+        assert details["price_to_nav_ratio"] == round(252.40 / 251.00, 4)
+        assert details["nav_premium_discount_pct"] == round(((252.40 - 251.00) / 251.00) * 100.0, 2)
+        assert "+0.56% Premium" in details["nav_status"]
+        assert details["expense_ratio"] == "0.04% p.a."
+        assert "Nil (0.00%)" in details["exit_load"]
         assert "Nifty 50" in details["underlying_benchmark"]
 
 
@@ -152,16 +189,35 @@ class TestDynamicEtfPeers:
         assert get_etf_cluster("AUTOBEES", "Nifty Auto TRI") == "auto"
         assert get_etf_cluster("MON100", "Nasdaq 100") == "international"
         assert get_etf_cluster("CPSEETF", "CPSE Index") == "psu_cpse"
+        # Precedence verification: liquid and smallcap with 'nifty' in name do NOT get lumped into nifty_50
+        assert get_etf_cluster("LIQUIDCASE", "Zerodha Nifty 1D Rate Liquid ETF") == "debt_liquid"
+        assert get_etf_cluster("LIQUID1", "Kotak Nifty 1D Rate Liquid ETF") == "debt_liquid"
+        assert get_etf_cluster("HDFCSML250", "HDFC NIFTY Smallcap 250 ETF") == "smallcap"
+        assert get_etf_cluster("MID150BEES", "Nifty Midcap 150") == "midcap"
+        assert get_etf_cluster("JUNIORBEES", "Nifty Next 50") == "nifty_next_50"
+
+    def test_get_etf_ter_and_load(self):
+        nifty = get_etf_ter_and_load("nifty_50", "NIFTYBEES")
+        assert nifty["expense_ratio"] == "0.04% p.a."
+        assert "Nil (0.00%)" in nifty["exit_load"]
+
+        gold = get_etf_ter_and_load("gold", "GOLDBEES")
+        assert gold["expense_ratio"] == "0.53% p.a."
+        assert "Nil (0.00%)" in gold["exit_load"]
+
+        # Cluster fallback
+        fallback = get_etf_ter_and_load("debt_liquid", "UNKNOWN_LIQUID")
+        assert "~0.15% - 0.25% p.a." in fallback["expense_ratio"]
 
     @patch("tradingagents.dataflows.vendors.etf_vendor.fetch_nse_etf_directory")
     def test_find_dynamic_etf_peers_ranks_by_live_turnover(self, mock_fetch):
         # Simulated live outer feed from NSE
         mock_fetch.return_value = [
-            {"symbol": "GOLDBEES", "assets": "Gold", "trdVal": 200000000, "ltP": 115.2, "per": -0.5},
-            {"symbol": "LOWVOLGOLD", "assets": "Gold", "trdVal": 5000000, "ltP": 110.0, "per": -0.8},
-            {"symbol": "HIGHVOLGOLD", "assets": "Gold", "trdVal": 600000000, "ltP": 118.0, "per": -0.4},
-            {"symbol": "MEDVOLGOLD", "assets": "Gold", "trdVal": 150000000, "ltP": 114.5, "per": -0.6},
-            {"symbol": "SILVERBEES", "assets": "Silver", "trdVal": 900000000, "ltP": 170.0, "per": -2.0},
+            {"symbol": "GOLDBEES", "assets": "Gold", "trdVal": 200000000, "ltP": 115.2, "nav": 116.5, "per": -0.5},
+            {"symbol": "LOWVOLGOLD", "assets": "Gold", "trdVal": 5000000, "ltP": 110.0, "nav": 110.0, "per": -0.8},
+            {"symbol": "HIGHVOLGOLD", "assets": "Gold", "trdVal": 600000000, "ltP": 118.0, "nav": 117.0, "per": -0.4},
+            {"symbol": "MEDVOLGOLD", "assets": "Gold", "trdVal": 150000000, "ltP": 114.5, "nav": 115.0, "per": -0.6},
+            {"symbol": "SILVERBEES", "assets": "Silver", "trdVal": 900000000, "ltP": 170.0, "nav": 175.0, "per": -2.0},
         ]
 
         peers = find_dynamic_etf_peers("GOLDBEES", limit=3)
@@ -170,6 +226,10 @@ class TestDynamicEtfPeers:
         # Ranks strictly by turnover descending: HIGHVOLGOLD (60 Cr) > MEDVOLGOLD (15 Cr) > LOWVOLGOLD (0.5 Cr)
         assert peers[0]["ticker"] == "HIGHVOLGOLD"
         assert peers[0]["turnover_cr"] == 60.0
+        assert peers[0]["nav"] == 117.0
+        assert peers[0]["price_to_nav_ratio"] == round(118.0 / 117.0, 4)
+        assert peers[0]["expense_ratio"] is not None
+        assert peers[0]["exit_load"] == "Nil (0.00%)"
         assert peers[1]["ticker"] == "MEDVOLGOLD"
         assert peers[1]["turnover_cr"] == 15.0
         assert peers[2]["ticker"] == "LOWVOLGOLD"

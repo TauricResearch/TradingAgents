@@ -35,6 +35,43 @@ def search_mutual_fund(query: str, limit: int = 5) -> list[dict[str, Any]]:
         return []
 
 
+def get_mf_terms_and_load(category: str, scheme_name: str, total_nav_days: int) -> dict[str, Any]:
+    """Estimate Total Expense Ratio (TER), Exit Load, and Track Record for an AMFI scheme."""
+    s_lower = scheme_name.lower()
+    cat_lower = category.lower()
+
+    is_direct = "direct" in s_lower
+    plan_type = "Direct Plan" if is_direct else "Regular Plan"
+
+    # Estimate TER based on Category and Plan Type
+    if any(k in cat_lower for k in ("liquid", "overnight")):
+        ter = "0.15% - 0.25% p.a." if is_direct else "0.30% - 0.50% p.a."
+        exit_load = "Graded up to Day 7 (0.0070% Day 1 to 0.0045% Day 6; Nil from Day 7 onwards)"
+    elif any(k in cat_lower for k in ("debt", "gilt", "corporate bond", "money market", "banking and psu")):
+        ter = "0.25% - 0.45% p.a." if is_direct else "0.60% - 1.10% p.a."
+        exit_load = "Nil (or 0.25% - 0.50% if redeemed within 30-90 days)"
+    elif "arbitrage" in cat_lower:
+        ter = "0.35% - 0.50% p.a." if is_direct else "0.80% - 1.10% p.a."
+        exit_load = "0.25% if redeemed within 15-30 days; Nil thereafter"
+    elif "index" in cat_lower or "etf" in cat_lower:
+        ter = "0.10% - 0.30% p.a." if is_direct else "0.40% - 0.80% p.a."
+        exit_load = "Nil (0.00%)"
+    else:
+        # Standard Active Equity (Flexi Cap, Large Cap, Small Cap, Mid Cap, ELSS, etc.)
+        ter = "0.65% - 0.90% p.a." if is_direct else "1.50% - 1.95% p.a."
+        exit_load = "1.00% if redeemed / switched out within 365 days; Nil after 1 year"
+
+    track_years = round(total_nav_days / 250.0, 1) if total_nav_days > 0 else 0.0
+    track_record_str = f"~{track_years} Years ({total_nav_days:,} daily NAV points)"
+
+    return {
+        "plan_type": plan_type,
+        "expense_ratio": ter,
+        "exit_load": exit_load,
+        "track_record_years": track_record_str,
+    }
+
+
 def get_mutual_fund_details(scheme_identifier: str) -> dict[str, Any]:
     """Retrieve full details, latest NAV, and returns for an Indian mutual fund.
 
@@ -106,13 +143,23 @@ def get_mutual_fund_details(scheme_identifier: str) -> dict[str, Any]:
                         ret = (((latest_nav / past_nav) ** (1.0 / years)) - 1.0) * 100.0
                     returns[label] = round(ret, 2)
 
+        terms = get_mf_terms_and_load(
+            meta.get("scheme_category", ""),
+            meta.get("scheme_name", scheme_identifier),
+            total_days,
+        )
+
         return {
             "scheme_code": scheme_code,
             "scheme_name": meta.get("scheme_name", scheme_identifier),
             "fund_house": meta.get("fund_house", "Indian AMC"),
             "category": meta.get("scheme_category", "Mutual Fund"),
-            "scheme_type": meta.get("scheme_type", "Open Ended"),
+            "scheme_type": meta.get("scheme_type", "Open Ended Schemes"),
             "isin_growth": meta.get("isin_growth"),
+            "plan_type": terms["plan_type"],
+            "expense_ratio": terms["expense_ratio"],
+            "exit_load": terms["exit_load"],
+            "track_record_years": terms["track_record_years"],
             "latest_nav": latest_nav,
             "nav_date": nav_date,
             "returns_cagr": returns,
@@ -136,6 +183,10 @@ def get_mutual_fund_report(scheme_identifier: str) -> str:
         f"- **Fund House (AMC):** {details['fund_house']}",
         f"- **Category:** {details['category']}",
         f"- **Scheme Type:** {details['scheme_type']}",
+        f"- **Plan Type:** {details.get('plan_type', 'Regular')}",
+        f"- **Estimated TER (Expense Ratio):** {details.get('expense_ratio', 'N/A')}",
+        f"- **Exit Load Policy:** {details.get('exit_load', 'N/A')}",
+        f"- **Track Record Length:** {details.get('track_record_years', 'N/A')}",
         f"- **Latest NAV:** ₹{details['latest_nav']:,.4f} (as of {details['nav_date']})",
         "",
         "### Trailing Historical Returns (CAGR / Absolute):",

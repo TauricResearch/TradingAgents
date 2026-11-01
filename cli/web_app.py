@@ -775,6 +775,10 @@ class WebDashboardHandler(BaseHTTPRequestHandler):
                             "fund_house": details.get("fund_house"),
                             "scheme_type": details.get("scheme_type"),
                             "isin_growth": details.get("isin_growth"),
+                            "plan_type": details.get("plan_type"),
+                            "expense_ratio": details.get("expense_ratio"),
+                            "exit_load": details.get("exit_load"),
+                            "track_record_years": details.get("track_record_years"),
                         }
                 print(
                     f"📊 [API /api/mf/details] Code='{code}' -> NAV=₹{details.get('latest_nav')} ({details.get('scheme_name')})",
@@ -1273,8 +1277,14 @@ DASHBOARD_HTML = """<!doctype html>
       <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-6">
         <div class="flex flex-wrap items-center justify-between border-b border-slate-800 pb-4 gap-4">
           <div>
-            <h3 id="mf-scheme-name" class="text-lg font-bold text-white">Scheme Name</h3>
-            <p id="mf-meta" class="text-xs text-slate-400 mt-0.5">Fund House • Scheme Category</p>
+            <div class="flex flex-wrap items-center gap-2">
+              <h3 id="mf-scheme-name" class="text-lg font-bold text-white">Scheme Name</h3>
+              <span id="mf-plan-badge" class="px-2 py-0.5 rounded text-[11px] bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">Plan Type</span>
+              <span id="mf-type-badge" class="px-2 py-0.5 rounded text-[11px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">Open Ended</span>
+              <span id="mf-code-badge" class="px-2 py-0.5 rounded text-[11px] bg-slate-800 text-slate-300 font-mono border border-slate-700">Code: --</span>
+              <span id="mf-isin-badge" class="px-2 py-0.5 rounded text-[11px] bg-slate-800 text-slate-300 font-mono border border-slate-700">ISIN: --</span>
+            </div>
+            <p id="mf-meta" class="text-xs text-slate-400 mt-1">Fund House • Scheme Category</p>
           </div>
           <div class="flex items-center gap-4">
             <button onclick="launchMFAnalysis()" class="px-4 py-2 rounded-xl bg-gradient-to-r from-teal-500 to-emerald-500 hover:from-teal-400 hover:to-emerald-400 text-slate-950 font-bold text-xs flex items-center gap-2 shadow-lg shadow-teal-500/20 transition cursor-pointer">
@@ -1285,6 +1295,36 @@ DASHBOARD_HTML = """<!doctype html>
               <div id="mf-nav" class="text-2xl font-bold text-emerald-400">₹0.00</div>
               <div id="mf-nav-date" class="text-[10px] text-slate-500">As of Date</div>
             </div>
+          </div>
+        </div>
+
+        <!-- Fund Cost, Terms & Track Record Row -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div class="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-1">
+            <div class="text-xs text-slate-400 flex items-center justify-between">
+              <span>Total Expense Ratio (TER)</span>
+              <i class="fa-solid fa-receipt text-cyan-400"></i>
+            </div>
+            <div id="mf-expense-ratio" class="text-base font-bold text-cyan-300">--</div>
+            <div class="text-[11px] text-slate-500">Annual fund management cost</div>
+          </div>
+
+          <div class="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-1">
+            <div class="text-xs text-slate-400 flex items-center justify-between">
+              <span>Exit Load Policy</span>
+              <i class="fa-solid fa-door-open text-amber-400"></i>
+            </div>
+            <div id="mf-exit-load" class="text-xs font-semibold text-slate-200 mt-1">--</div>
+            <div class="text-[11px] text-slate-500">Redemption lock-in / penalty</div>
+          </div>
+
+          <div class="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-1">
+            <div class="text-xs text-slate-400 flex items-center justify-between">
+              <span>Historical Track Record</span>
+              <i class="fa-solid fa-chart-line text-emerald-400"></i>
+            </div>
+            <div id="mf-track-record" class="text-base font-bold text-emerald-300">--</div>
+            <div id="mf-history-bars" class="text-[11px] text-slate-500">Historical NAV observations</div>
           </div>
         </div>
 
@@ -1367,6 +1407,7 @@ DASHBOARD_HTML = """<!doctype html>
             <h3 id="etf-name" class="text-xl font-bold text-white">ETF Name</h3>
             <span id="etf-badge" class="px-2 py-0.5 rounded text-[11px] bg-teal-500/20 text-teal-300 border border-teal-500/30">Asset Class</span>
             <span id="etf-symbol-badge" class="px-2 py-0.5 rounded text-[11px] bg-slate-800 text-slate-300 font-mono border border-slate-700">TICKER.NS</span>
+            <span id="etf-exchange-badge" class="px-2 py-0.5 rounded text-[11px] bg-slate-800 text-slate-400 border border-slate-700">NSE India</span>
           </div>
           <p id="etf-benchmark" class="text-xs text-slate-400 mt-1">Underlying: Benchmark Index • NSE India</p>
         </div>
@@ -1375,12 +1416,57 @@ DASHBOARD_HTML = """<!doctype html>
             <i class="fa-solid fa-robot"></i> Run 12-Agent Analysis
           </button>
           <div class="text-right">
-            <div class="text-xs text-slate-400">Current Market Price</div>
+            <div class="text-xs text-slate-400">Current Market Price (CMP)</div>
             <div class="flex items-baseline justify-end gap-2">
               <div id="etf-price" class="text-2xl font-bold text-white">₹0.00</div>
               <span id="etf-change" class="text-xs font-semibold text-slate-400">--</span>
             </div>
           </div>
+        </div>
+      </div>
+
+      <!-- Price vs Official NAV, Valuation Status & TER Row -->
+      <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <div class="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-1">
+          <div class="text-xs text-slate-400 flex items-center justify-between">
+            <span>Market Price vs NAV</span>
+            <i class="fa-solid fa-scale-balanced text-teal-400"></i>
+          </div>
+          <div class="flex items-baseline justify-between mt-1">
+            <span class="text-xs text-slate-400">CMP: <strong id="etf-cmp-display" class="text-white text-sm">₹0.00</strong></span>
+            <span class="text-xs text-slate-400">NAV: <strong id="etf-nav-display" class="text-teal-300 text-sm">₹0.00</strong></span>
+          </div>
+          <div class="text-[11px] text-slate-500">Live official NAV from NSE</div>
+        </div>
+
+        <div class="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-1">
+          <div class="text-xs text-slate-400 flex items-center justify-between">
+            <span>Price / NAV Ratio</span>
+            <i class="fa-solid fa-calculator text-cyan-400"></i>
+          </div>
+          <div class="flex items-baseline gap-2 mt-1">
+            <div id="etf-p-nav-ratio" class="text-base font-bold text-white">1.0000</div>
+            <span id="etf-nav-status" class="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">Fair Value</span>
+          </div>
+          <div class="text-[11px] text-slate-500">&lt;1.00 = Discount | &gt;1.00 = Premium</div>
+        </div>
+
+        <div class="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-1">
+          <div class="text-xs text-slate-400 flex items-center justify-between">
+            <span>Expense Ratio (TER)</span>
+            <i class="fa-solid fa-receipt text-amber-400"></i>
+          </div>
+          <div id="etf-expense-ratio" class="text-base font-bold text-amber-300 mt-1">--</div>
+          <div class="text-[11px] text-slate-500">Annual management fee</div>
+        </div>
+
+        <div class="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-1">
+          <div class="text-xs text-slate-400 flex items-center justify-between">
+            <span>Exit Load</span>
+            <i class="fa-solid fa-door-open text-emerald-400"></i>
+          </div>
+          <div id="etf-exit-load" class="text-xs font-semibold text-slate-200 mt-1">Nil (0.00%)</div>
+          <div class="text-[11px] text-slate-500">Traded on NSE/BSE exchange</div>
         </div>
       </div>
 
@@ -1971,6 +2057,40 @@ DASHBOARD_HTML = """<!doctype html>
         document.getElementById('mf-nav').innerText = `₹${parseFloat(nav || 0).toFixed(2)}`;
         document.getElementById('mf-nav-date').innerText = `As of ${navDate}`;
 
+        const codeVal = data.scheme_code || meta.scheme_code || q;
+        const isinVal = data.isin_growth || meta.isin_growth;
+        const typeVal = data.scheme_type || meta.scheme_type || 'Open Ended Schemes';
+        const planVal = data.plan_type || meta.plan_type || (schemeName.toLowerCase().includes('direct') ? 'Direct Plan' : 'Regular Plan');
+        const expVal = data.expense_ratio || meta.expense_ratio || (planVal === 'Direct Plan' ? '0.65% - 0.90% p.a.' : '1.50% - 1.95% p.a.');
+        const exitVal = data.exit_load || meta.exit_load || '1.00% if redeemed within 365 days; Nil after 1 year';
+        const totalBars = data.history_bars_available || 0;
+        const trackVal = data.track_record_years || (totalBars > 0 ? `~${(totalBars / 250).toFixed(1)} Years` : '5+ Years');
+
+        const codeBadge = document.getElementById('mf-code-badge');
+        if (codeBadge) codeBadge.innerText = `Code: ${codeVal}`;
+        const isinBadge = document.getElementById('mf-isin-badge');
+        if (isinBadge) {
+          isinBadge.innerText = isinVal ? `ISIN: ${isinVal}` : 'ISIN: Regular/Growth';
+        }
+        const typeBadge = document.getElementById('mf-type-badge');
+        if (typeBadge) typeBadge.innerText = typeVal;
+        const planBadge = document.getElementById('mf-plan-badge');
+        if (planBadge) {
+          planBadge.innerText = planVal;
+          planBadge.className = planVal.includes('Direct')
+            ? "px-2 py-0.5 rounded text-[11px] bg-teal-500/20 text-teal-300 border border-teal-500/30"
+            : "px-2 py-0.5 rounded text-[11px] bg-cyan-500/20 text-cyan-300 border border-cyan-500/30";
+        }
+
+        const expEl = document.getElementById('mf-expense-ratio');
+        if (expEl) expEl.innerText = expVal;
+        const exitEl = document.getElementById('mf-exit-load');
+        if (exitEl) exitEl.innerText = exitVal;
+        const trackEl = document.getElementById('mf-track-record');
+        if (trackEl) trackEl.innerText = trackVal;
+        const histEl = document.getElementById('mf-history-bars');
+        if (histEl) histEl.innerText = totalBars > 0 ? `${totalBars.toLocaleString()} daily NAV observations` : 'AMFI historical series';
+
         setReturn('mf-ret-1m', ret['1M']);
         setReturn('mf-ret-6m', ret['6M']);
         setReturn('mf-ret-1y', ret['1Y']);
@@ -2036,8 +2156,47 @@ DASHBOARD_HTML = """<!doctype html>
         document.getElementById('etf-badge').innerText = data.asset_class || 'Exchange Traded Fund';
         const symBadge = document.getElementById('etf-symbol-badge');
         if (symBadge) symBadge.innerText = data.canonical_symbol || `${ticker}.NS`;
+        const exchBadge = document.getElementById('etf-exchange-badge');
+        if (exchBadge) exchBadge.innerText = data.exchange || 'NSE / BSE India';
         document.getElementById('etf-benchmark').innerText = `Underlying: ${data.underlying_benchmark || 'Broad Market Index'} • ${data.exchange || 'NSE / BSE India'}`;
         document.getElementById('etf-price').innerText = `₹${parseFloat(data.current_price || 0).toFixed(2)}`;
+
+        // Price vs Official NAV and TER
+        const currP = parseFloat(data.current_price || 0);
+        const navP = parseFloat(data.nav || 0);
+        const cmpDisplay = document.getElementById('etf-cmp-display');
+        if (cmpDisplay) cmpDisplay.innerText = `₹${currP.toFixed(2)}`;
+        const navDisplay = document.getElementById('etf-nav-display');
+        if (navDisplay) navDisplay.innerText = navP > 0 ? `₹${navP.toFixed(2)}` : 'N/A';
+
+        const pNavRatio = parseFloat(data.price_to_nav_ratio || 1.0);
+        const ratioEl = document.getElementById('etf-p-nav-ratio');
+        if (ratioEl) ratioEl.innerText = (data.price_to_nav_ratio && navP > 0) ? pNavRatio.toFixed(4) : '--';
+
+        const navStatusEl = document.getElementById('etf-nav-status');
+        if (navStatusEl) {
+          const premPct = parseFloat(data.nav_premium_discount_pct || 0);
+          if (data.price_to_nav_ratio && navP > 0) {
+            if (premPct > 0.20) {
+              navStatusEl.innerText = `+${premPct.toFixed(2)}% Premium`;
+              navStatusEl.className = "px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30";
+            } else if (premPct < -0.20) {
+              navStatusEl.innerText = `${premPct.toFixed(2)}% Discount`;
+              navStatusEl.className = "px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30";
+            } else {
+              navStatusEl.innerText = "Fair Value (~NAV)";
+              navStatusEl.className = "px-2 py-0.5 rounded text-[10px] font-semibold bg-teal-500/20 text-teal-300 border border-teal-500/30";
+            }
+          } else {
+            navStatusEl.innerText = data.nav_status || "Fair Value";
+            navStatusEl.className = "px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-800 text-slate-300 border border-slate-700";
+          }
+        }
+
+        const expEl = document.getElementById('etf-expense-ratio');
+        if (expEl) expEl.innerText = data.expense_ratio || '0.04% - 0.08% p.a.';
+        const exitEl = document.getElementById('etf-exit-load');
+        if (exitEl) exitEl.innerText = data.exit_load || 'Nil (0.00%)';
 
         // Day change (+/-)
         const dayChg = parseFloat(data.day_change || 0);
@@ -2139,9 +2298,29 @@ DASHBOARD_HTML = """<!doctype html>
             peers.forEach(p => {
               const sym = p.ticker || '';
               const ltp = parseFloat(p.price || 0).toFixed(2);
+              const navVal = parseFloat(p.nav || 0);
+              const ratio = parseFloat(p.price_to_nav_ratio || 1.0);
+              const pDisc = parseFloat(p.nav_premium_discount_pct || 0);
               const tVal = parseFloat(p.turnover_cr || 0).toFixed(2);
               const chg = parseFloat(p.day_change_pct || 0);
               const chgColor = chg >= 0 ? 'text-emerald-400' : 'text-rose-400';
+              const ter = p.expense_ratio || '0.05%';
+
+              let discBadgeClass = "bg-slate-800 text-slate-300 border-slate-700";
+              let discText = "Fair Value";
+              if (navVal > 0) {
+                if (pDisc > 0.20) {
+                  discBadgeClass = "bg-amber-500/20 text-amber-300 border-amber-500/30";
+                  discText = `+${pDisc.toFixed(2)}% Prem`;
+                } else if (pDisc < -0.20) {
+                  discBadgeClass = "bg-emerald-500/20 text-emerald-300 border-emerald-500/30";
+                  discText = `${pDisc.toFixed(2)}% Disc`;
+                } else {
+                  discBadgeClass = "bg-teal-500/20 text-teal-300 border-teal-500/30";
+                  discText = "~NAV Fair";
+                }
+              }
+
               const card = document.createElement('div');
               card.className = "p-3 rounded-xl bg-slate-950 border border-slate-800 hover:border-teal-500/50 transition flex flex-col justify-between space-y-2 cursor-pointer group";
               card.onclick = () => setETF(sym);
@@ -2153,9 +2332,19 @@ DASHBOARD_HTML = """<!doctype html>
                   </div>
                   <div class="text-[10px] text-slate-400 line-clamp-1 mt-0.5">${p.name || sym}</div>
                 </div>
-                <div class="pt-2 border-t border-slate-900 flex items-center justify-between text-[11px]">
-                  <span class="text-slate-200 font-semibold">₹${ltp}</span>
-                  <span class="text-teal-400 font-mono text-[10px]">₹${tVal} Cr</span>
+                <div class="space-y-1.5 pt-1 border-t border-slate-900">
+                  <div class="flex items-center justify-between text-[11px]">
+                    <span class="text-slate-200 font-semibold">₹${ltp}</span>
+                    <span class="text-[10px] px-1.5 py-0.5 rounded border font-mono ${discBadgeClass}">${discText}</span>
+                  </div>
+                  <div class="flex items-center justify-between text-[10px] text-slate-500 font-mono">
+                    <span>P/NAV: <strong class="text-slate-300 font-normal">${navVal > 0 ? ratio.toFixed(4) : '--'}</strong></span>
+                    <span>TER: <strong class="text-amber-300/80 font-normal">${ter.replace(' p.a.', '')}</strong></span>
+                  </div>
+                </div>
+                <div class="pt-1 border-t border-slate-900/60 flex items-center justify-between text-[10px] text-slate-400">
+                  <span>Turnover</span>
+                  <span class="text-teal-400 font-mono font-semibold">₹${tVal} Cr</span>
                 </div>
               `;
               peersList.appendChild(card);
