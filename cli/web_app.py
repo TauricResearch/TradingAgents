@@ -1713,31 +1713,30 @@ DASHBOARD_HTML = """<!doctype html>
         </div>
       </div>
 
-      <!-- Search & Presets -->
-      <div class="grid grid-cols-1 md:grid-cols-12 gap-4">
-        <div class="md:col-span-6 relative">
-          <label class="block text-xs font-medium text-slate-300 mb-1.5">Search IPO Company or DRHP Symbol</label>
-          <div class="flex gap-2">
-            <input type="text" id="ipo-query" value="BLSPOLYMER" placeholder="e.g. BLS Polymer, Jio Platforms, Ather, Swiggy, NTPC Green..." class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:border-purple-500 focus:outline-none uppercase">
-            <button onclick="fetchIPODetails()" class="px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-semibold text-xs flex items-center gap-2 transition cursor-pointer">
-              <i class="fa-solid fa-magnifying-glass"></i> Inspect DRHP
-            </button>
-          </div>
-        </div>
-        <div class="md:col-span-6">
-          <label class="block text-xs font-medium text-slate-300 mb-1.5 flex items-center justify-between">
+      <!-- Live IPO Selection Dropdown -->
+      <div class="p-4 rounded-2xl bg-slate-950/80 border border-slate-800 space-y-2">
+        <label class="block text-xs font-medium text-slate-300 flex items-center justify-between">
+          <span class="flex items-center gap-1.5">
+            <i class="fa-solid fa-layer-group text-purple-400"></i>
             <span>Live Active & Upcoming Indian IPOs (Auto-Discovered)</span>
-            <button onclick="loadIPODirectory(true)" class="text-[10px] text-purple-400 hover:text-purple-300 flex items-center gap-1 cursor-pointer">
-              <i class="fa-solid fa-rotate"></i> Live Refresh
-            </button>
-          </label>
-          <div id="ipo-presets-container" class="flex flex-wrap gap-1.5">
-            <button onclick="loadIPO('BLS Polymers')" class="px-2.5 py-1 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-emerald-800/80 transition">BLS Polymer (Closed • GMP ₹70)</button>
-            <button onclick="loadIPO('Bombay Coated')" class="px-2.5 py-1 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-teal-300 border border-teal-800/80 transition">Bombay Coated (Open • GMP ₹7)</button>
-            <button onclick="loadIPO('Maxwell Engineering')" class="px-2.5 py-1 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-purple-300 border border-purple-800/80 transition">Maxwell Eng (Open • GMP ₹70)</button>
-            <button onclick="loadIPO('HGS (India)')" class="px-2.5 py-1 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-cyan-800/80 transition">HGS India (Open • GMP ₹30)</button>
-            <button onclick="loadIPO('JPL')" class="px-2.5 py-1 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-blue-300 border border-blue-800/80 transition">Jio Platforms (Listed)</button>
+          </span>
+          <button id="ipo-refresh-btn" onclick="loadIPODirectory(true)" class="text-[10px] text-purple-400 hover:text-purple-300 flex items-center gap-1 cursor-pointer transition" title="Refresh live feed from IPOWatch & NSE">
+            <i class="fa-solid fa-rotate"></i> Live Refresh
+          </button>
+        </label>
+        <div class="flex flex-col sm:flex-row gap-2">
+          <div class="relative flex-1">
+            <select id="ipo-dropdown-select" onchange="if(this.value) loadIPO(this.value)" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs md:text-sm text-white focus:border-purple-500 focus:outline-none cursor-pointer appearance-none pr-10">
+              <option value="">-- Loading Live Active & Upcoming Indian IPOs... --</option>
+            </select>
+            <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center px-3.5 text-slate-400">
+              <i class="fa-solid fa-chevron-down text-xs"></i>
+            </div>
           </div>
+          <button onclick="fetchIPODetails()" class="px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-semibold text-xs flex items-center justify-center gap-2 transition cursor-pointer shrink-0">
+            <i class="fa-solid fa-magnifying-glass"></i> Inspect DRHP
+          </button>
+          <input type="hidden" id="ipo-query" value="">
         </div>
       </div>
     </div>
@@ -2804,34 +2803,97 @@ DASHBOARD_HTML = """<!doctype html>
     // IPO CLIENT LOGIC
     // ==========================================
     async function loadIPODirectory(forceRefresh = false) {
+      const refreshBtn = document.getElementById('ipo-refresh-btn');
+      if (refreshBtn) refreshBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Refreshing...';
       try {
         const res = await fetch('/api/ipo/directory');
         const ipos = await res.json();
         if (!Array.isArray(ipos) || ipos.length === 0) return;
-        const container = document.getElementById('ipo-presets-container');
-        if (!container) return;
-        container.innerHTML = '';
-        ipos.slice(0, 10).forEach(item => {
-          const btn = document.createElement('button');
-          btn.onclick = () => loadIPO(item.name || item.symbol);
-          const gmpStr = item.gmp && item.gmp > 0 ? `+₹${item.gmp}` : 'GMP ₹0';
-          const stBadge = item.status || 'Active';
-          let colorClass = 'text-purple-300 border-purple-800/80';
-          if (stBadge === 'Open') colorClass = 'text-emerald-300 border-emerald-800/80';
-          else if (item.is_listed) colorClass = 'text-blue-300 border-blue-800/80';
-          else if (item.gmp > 20) colorClass = 'text-teal-300 border-teal-800/80';
+        const select = document.getElementById('ipo-dropdown-select');
+        if (!select) return;
 
-          btn.className = `px-2.5 py-1 rounded text-[11px] bg-slate-800 hover:bg-slate-700 ${colorClass} border transition cursor-pointer`;
-          btn.innerText = `${item.name.replace(' Limited', '').replace(' Ltd', '')} (${stBadge} • ${gmpStr})`;
-          container.appendChild(btn);
+        const currentVal = select.value || (document.getElementById('ipo-query') ? document.getElementById('ipo-query').value.trim() : '');
+        select.innerHTML = '<option value="">-- Select Active or Upcoming IPO to Inspect --</option>';
+
+        const openGroup = document.createElement('optgroup');
+        openGroup.label = '🔥 Open for Bidding';
+        const upcomingGroup = document.createElement('optgroup');
+        upcomingGroup.label = '📅 Upcoming IPOs';
+        const closedGroup = document.createElement('optgroup');
+        closedGroup.label = '📋 Recently Closed / Listed Benchmarks';
+
+        let hasMatch = false;
+
+        ipos.forEach(item => {
+          const opt = document.createElement('option');
+          const val = item.name || item.symbol;
+          opt.value = val;
+          const cleanName = (item.name || item.symbol || '').replace(' Limited', '').replace(' Ltd', '');
+          const gmpStr = item.gmp && item.gmp > 0 ? `+₹${item.gmp}` : (item.gmp === 0 ? 'GMP ₹0' : 'GMP TBA');
+          const st = item.status || 'Active';
+          const type = (item.category || '').toLowerCase() === 'sme' ? 'SME' : 'Mainboard';
+          const bandStr = item.price_band_str ? ` (${item.price_band_str})` : (item.cut_off_price ? ` (₹${item.cut_off_price})` : '');
+
+          opt.innerText = `${cleanName} [${type}] — ${st} • ${gmpStr}${bandStr}`;
+
+          if (currentVal && (val.toLowerCase() === currentVal.toLowerCase() || (item.symbol && item.symbol.toLowerCase() === currentVal.toLowerCase()))) {
+            opt.selected = true;
+            hasMatch = true;
+          }
+
+          if (st === 'Open') {
+            openGroup.appendChild(opt);
+          } else if (st === 'Upcoming') {
+            upcomingGroup.appendChild(opt);
+          } else {
+            closedGroup.appendChild(opt);
+          }
         });
+
+        if (openGroup.children.length > 0) select.appendChild(openGroup);
+        if (upcomingGroup.children.length > 0) select.appendChild(upcomingGroup);
+        if (closedGroup.children.length > 0) select.appendChild(closedGroup);
+
+        if (!hasMatch && currentVal) {
+          for (let i = 0; i < select.options.length; i++) {
+            if (select.options[i].value && (select.options[i].value.toLowerCase().includes(currentVal.toLowerCase()) ||
+                currentVal.toLowerCase().includes(select.options[i].value.toLowerCase()))) {
+              select.selectedIndex = i;
+              hasMatch = true;
+              break;
+            }
+          }
+        }
+
+        if (!hasMatch && select.options.length > 1) {
+          select.selectedIndex = 1;
+        }
+
+        const hiddenInput = document.getElementById('ipo-query');
+        if (hiddenInput && select.value) {
+          hiddenInput.value = select.value;
+        }
       } catch (e) {
         console.warn('Failed to load live IPO directory:', e);
+      } finally {
+        if (refreshBtn) refreshBtn.innerHTML = '<i class="fa-solid fa-rotate"></i> Live Refresh';
       }
     }
 
     function loadIPO(symbol) {
-      document.getElementById('ipo-query').value = symbol;
+      if (!symbol) return;
+      const hiddenInput = document.getElementById('ipo-query');
+      if (hiddenInput) hiddenInput.value = symbol;
+      const select = document.getElementById('ipo-dropdown-select');
+      if (select) {
+        for (let i = 0; i < select.options.length; i++) {
+          if (select.options[i].value && (select.options[i].value.toLowerCase() === symbol.toLowerCase() ||
+              select.options[i].innerText.toLowerCase().includes(symbol.toLowerCase()))) {
+            select.selectedIndex = i;
+            break;
+          }
+        }
+      }
       fetchIPODetails();
     }
 
@@ -2854,7 +2916,9 @@ DASHBOARD_HTML = """<!doctype html>
     }
 
     function launchIPOAnalysis() {
-      const q = document.getElementById('ipo-query').value.trim();
+      const select = document.getElementById('ipo-dropdown-select');
+      const hiddenInput = document.getElementById('ipo-query');
+      const q = (select && select.value) ? select.value.trim() : (hiddenInput ? hiddenInput.value.trim() : '');
       if (!q) return;
       switchNav('ticker');
       document.getElementById('ticker-input').value = q;
@@ -2864,8 +2928,25 @@ DASHBOARD_HTML = """<!doctype html>
     }
 
     async function fetchIPODetails() {
-      const q = (document.getElementById('ipo-query') ? document.getElementById('ipo-query').value.trim() : '') || 'JPL';
+      const select = document.getElementById('ipo-dropdown-select');
+      const hiddenInput = document.getElementById('ipo-query');
+      let q = (select && select.value) ? select.value.trim() : (hiddenInput ? hiddenInput.value.trim() : '');
+      if (!q && select && select.options.length > 1) {
+        select.selectedIndex = 1;
+        q = select.value.trim();
+      }
       if (!q) return;
+      if (hiddenInput) hiddenInput.value = q;
+
+      if (select) {
+        for (let i = 0; i < select.options.length; i++) {
+          if (select.options[i].value && (select.options[i].value.toLowerCase() === q.toLowerCase() ||
+              select.options[i].innerText.toLowerCase().includes(q.toLowerCase()))) {
+            select.selectedIndex = i;
+            break;
+          }
+        }
+      }
 
       console.log('🚀 [IPO Client] Fetching IPO details for:', q);
       const resDiv = document.getElementById('ipo-results');
@@ -2955,8 +3036,8 @@ DASHBOARD_HTML = """<!doctype html>
         document.getElementById('ipo-sector').innerText = data.sector || 'IPO';
         document.getElementById('ipo-exchange').innerText = data.exchange || 'NSE / BSE';
         document.getElementById('ipo-dates').innerText = data.dates_summary || (data.issue_period ? `Issue Period: ${data.issue_period}` : '');
-        document.getElementById('ipo-band').innerText = data.price_band_str || `₹${data.min_price} — ₹${data.cut_off_price}`;
-        document.getElementById('ipo-lot').innerText = data.lot_size ? `Lot: ${data.lot_size} Shares (Min ₹${parseFloat(data.min_investment || 0).toLocaleString('en-IN')})` : '--';
+        document.getElementById('ipo-band').innerText = data.price_band_str || (data.cut_off_price ? `₹${data.cut_off_price}` : 'Disclosed in RHP / TBA');
+        document.getElementById('ipo-lot').innerText = data.lot_size ? `Lot: ${data.lot_size} Shares (Min ₹${parseFloat(data.min_investment || 0).toLocaleString('en-IN')})` : 'Lot Size: Disclosed in RHP / TBA';
 
         // 4 Action Verdict & Execution Plan Banner
         const vb = document.getElementById('ipo-verdict-badge');
@@ -2964,8 +3045,8 @@ DASHBOARD_HTML = """<!doctype html>
           vb.innerHTML = `<i class="fa-solid fa-crown"></i> ${data.action_verdict || 'FLIP ONLY'}`;
           vb.className = `px-3.5 py-1.5 rounded-lg text-xs font-black border flex items-center gap-1.5 ${data.verdict_badge_class || 'bg-amber-500/20 text-amber-300 border-amber-500/40'}`;
         }
-        document.getElementById('ipo-bidding-rule').innerText = data.bidding_rule || `Bid at Cut-Off (₹${data.cut_off_price})`;
-        document.getElementById('ipo-exit-rule').innerText = data.exit_rule || `Target ₹${data.estimated_listing_price}+`;
+        document.getElementById('ipo-bidding-rule').innerText = data.bidding_rule || (data.cut_off_price ? `Bid at Cut-Off (₹${data.cut_off_price})` : 'Bidding details to be notified');
+        document.getElementById('ipo-exit-rule').innerText = data.exit_rule || 'Target listing day pop or secondary exit';
         document.getElementById('ipo-longterm-verdict').innerText = data.longterm_reasoning || 'Evaluated by 3-agent committee';
 
         // Row 1 Highlights
@@ -2977,7 +3058,7 @@ DASHBOARD_HTML = """<!doctype html>
           const gmpVal = parseFloat(data.gmp || 0);
           document.getElementById('ipo-gmp').innerText = `${gmpVal >= 0 ? '+' : ''}₹${gmpVal.toFixed(2)}`;
           document.getElementById('ipo-gain-pct').innerText = data.listing_gain_str || `(${data.listing_gain_pct}% Est. Gain)`;
-          document.getElementById('ipo-est-price').innerText = `₹${parseFloat(data.estimated_listing_price || 0).toFixed(2)}`;
+          document.getElementById('ipo-est-price').innerText = data.estimated_listing_price ? `₹${parseFloat(data.estimated_listing_price).toFixed(2)}` : '--';
         }
 
         document.getElementById('ipo-sub-total').innerText = data.subscription_total || '--';
@@ -2985,23 +3066,38 @@ DASHBOARD_HTML = """<!doctype html>
         document.getElementById('ipo-nii').innerText = data.subscription_nii || '--';
         document.getElementById('ipo-retail').innerText = data.subscription_retail || '--';
 
-        document.getElementById('ipo-size').innerText = `₹${parseFloat(data.issue_size_cr || 0).toLocaleString()} Cr`;
-        document.getElementById('ipo-ofs-flag').innerText = `Fresh: ₹${parseFloat(data.fresh_issue_cr || 0).toLocaleString()} Cr • OFS: ₹${parseFloat(data.ofs_cr || 0).toLocaleString()} Cr (${data.ofs_pct}%)`;
+        if (data.issue_size_cr !== null && data.issue_size_cr !== undefined && data.issue_size_cr > 0) {
+          document.getElementById('ipo-size').innerText = `₹${parseFloat(data.issue_size_cr).toLocaleString('en-IN', {maximumFractionDigits: 2})} Cr`;
+        } else {
+          document.getElementById('ipo-size').innerText = 'Disclosed in RHP / TBA';
+        }
 
         // Row 2 Dilution & Objects
-        document.getElementById('ipo-fresh-bar').style.width = `${data.fresh_pct}%`;
-        document.getElementById('ipo-ofs-bar').style.width = `${data.ofs_pct}%`;
-        document.getElementById('ipo-fresh-legend').innerText = `₹${parseFloat(data.fresh_issue_cr || 0).toLocaleString()} Cr (${data.fresh_pct}%)`;
-        document.getElementById('ipo-ofs-legend').innerText = `₹${parseFloat(data.ofs_cr || 0).toLocaleString()} Cr (${data.ofs_pct}%)`;
+        if (data.fresh_pct !== null && data.fresh_pct !== undefined) {
+          document.getElementById('ipo-ofs-flag').innerText = `Fresh: ₹${parseFloat(data.fresh_issue_cr || 0).toLocaleString('en-IN', {maximumFractionDigits: 2})} Cr • OFS: ₹${parseFloat(data.ofs_cr || 0).toLocaleString('en-IN', {maximumFractionDigits: 2})} Cr (${data.ofs_pct}%)`;
+          document.getElementById('ipo-fresh-bar').style.width = `${data.fresh_pct}%`;
+          document.getElementById('ipo-ofs-bar').style.width = `${data.ofs_pct}%`;
+          document.getElementById('ipo-fresh-legend').innerText = `₹${parseFloat(data.fresh_issue_cr || 0).toLocaleString('en-IN', {maximumFractionDigits: 2})} Cr (${data.fresh_pct}%)`;
+          document.getElementById('ipo-ofs-legend').innerText = `₹${parseFloat(data.ofs_cr || 0).toLocaleString('en-IN', {maximumFractionDigits: 2})} Cr (${data.ofs_pct}%)`;
+        } else {
+          document.getElementById('ipo-ofs-flag').innerText = 'Prospectus Allocation Split TBA';
+          document.getElementById('ipo-fresh-bar').style.width = '0%';
+          document.getElementById('ipo-ofs-bar').style.width = '0%';
+          document.getElementById('ipo-fresh-legend').innerText = 'Awaiting DRHP / RHP';
+          document.getElementById('ipo-ofs-legend').innerText = 'Awaiting DRHP / RHP';
+        }
 
         const ofsWarn = document.getElementById('ipo-ofs-warning');
         if (ofsWarn) {
           if (data.promoter_exit_flag) {
             ofsWarn.innerHTML = `<i class="fa-solid fa-triangle-exclamation"></i> ${data.ofs_pct}% Promoters Selling`;
             ofsWarn.className = "text-amber-400 font-semibold text-[11px]";
-          } else {
+          } else if (data.fresh_pct !== null && data.fresh_pct !== undefined) {
             ofsWarn.innerHTML = `<i class="fa-solid fa-circle-check"></i> ${data.fresh_pct}% Fresh Growth Capital`;
             ofsWarn.className = "text-emerald-400 font-semibold text-[11px]";
+          } else {
+            ofsWarn.innerHTML = '<i class="fa-solid fa-circle-info"></i> Awaiting RHP Allocation';
+            ofsWarn.className = "text-slate-400 font-semibold text-[11px]";
           }
         }
 
@@ -3009,34 +3105,43 @@ DASHBOARD_HTML = """<!doctype html>
         const objContainer = document.getElementById('ipo-objects-container');
         if (objContainer) {
           objContainer.innerHTML = '';
-          (data.objects_of_issue || []).forEach(obj => {
-            const card = document.createElement('div');
-            card.className = "p-2.5 rounded-lg bg-slate-950 border border-slate-800/80";
-            card.innerHTML = `
-              <div class="text-[10px] text-slate-500 uppercase font-bold">${obj.title}</div>
-              <div class="text-xs font-bold text-white mt-0.5">₹${parseFloat(obj.amount_cr || 0).toLocaleString()} Cr</div>
-              <div class="text-[10px] text-teal-400 mt-0.5">${obj.desc}</div>
-            `;
-            objContainer.appendChild(card);
-          });
+          if (data.objects_of_issue && data.objects_of_issue.length > 0) {
+            data.objects_of_issue.forEach(obj => {
+              const card = document.createElement('div');
+              card.className = "p-2.5 rounded-lg bg-slate-950 border border-slate-800/80";
+              const amtStr = (obj.amount_cr !== null && obj.amount_cr !== undefined && obj.amount_cr > 0) ? `₹${parseFloat(obj.amount_cr).toLocaleString('en-IN', {maximumFractionDigits: 2})} Cr` : 'General Corporate / TBA';
+              card.innerHTML = `
+                <div class="text-[10px] text-slate-500 uppercase font-bold">${obj.title}</div>
+                <div class="text-xs font-bold text-white mt-0.5">${amtStr}</div>
+                <div class="text-[10px] text-teal-400 mt-0.5">${obj.desc}</div>
+              `;
+              objContainer.appendChild(card);
+            });
+          } else {
+            objContainer.innerHTML = '<div class="col-span-2 p-3 rounded-lg bg-slate-950 border border-slate-800 text-xs text-slate-400 italic flex items-center gap-2"><i class="fa-solid fa-circle-info text-cyan-400"></i> Detailed objects of issue (use of proceeds) awaiting final prospectus disclosure.</div>';
+          }
         }
 
         // Row 3 QoQ Financials Table
         const finTbody = document.getElementById('ipo-financials-tbody');
         if (finTbody) {
           finTbody.innerHTML = '';
-          (data.qoq_financials || []).forEach(row => {
-            const tr = document.createElement('tr');
-            tr.innerHTML = `
-              <td class="py-2.5 px-3 font-semibold text-slate-200">${row.metric}</td>
-              <td class="py-2.5 px-3 font-mono text-white">${row.q1_fy25 || '--'}</td>
-              <td class="py-2.5 px-3 font-mono text-slate-300">${row.q4_fy24 || '--'}</td>
-              <td class="py-2.5 px-3 font-mono text-slate-300">${row.q3_fy24 || '--'}</td>
-              <td class="py-2.5 px-3 font-mono text-slate-300">${row.q2_fy24 || '--'}</td>
-              <td class="py-2.5 px-3 font-semibold ${row.trend_class || 'text-slate-300'}">${row.trend || '--'}</td>
-            `;
-            finTbody.appendChild(tr);
-          });
+          if (data.qoq_financials && data.qoq_financials.length > 0) {
+            data.qoq_financials.forEach(row => {
+              const tr = document.createElement('tr');
+              tr.innerHTML = `
+                <td class="py-2.5 px-3 font-semibold text-slate-200">${row.metric}</td>
+                <td class="py-2.5 px-3 font-mono text-white">${row.q1_fy25 || '--'}</td>
+                <td class="py-2.5 px-3 font-mono text-slate-300">${row.q4_fy24 || '--'}</td>
+                <td class="py-2.5 px-3 font-mono text-slate-300">${row.q3_fy24 || '--'}</td>
+                <td class="py-2.5 px-3 font-mono text-slate-300">${row.q2_fy24 || '--'}</td>
+                <td class="py-2.5 px-3 font-semibold ${row.trend_class || 'text-slate-300'}">${row.trend || '--'}</td>
+              `;
+              finTbody.appendChild(tr);
+            });
+          } else {
+            finTbody.innerHTML = '<tr><td colspan="6" class="py-4 text-center text-slate-500 italic">Detailed restated financial trajectory awaiting final DRHP/RHP prospectus disclosures</td></tr>';
+          }
         }
 
         // Row 4 Groww-style Pros & Cons
@@ -3066,37 +3171,46 @@ DASHBOARD_HTML = """<!doctype html>
         const peersTbody = document.getElementById('ipo-peers-tbody');
         if (peersTbody) {
           peersTbody.innerHTML = '';
-          (data.peers || []).forEach(p => {
-            const tr = document.createElement('tr');
-            if (p.is_ipo) {
-              tr.className = "bg-purple-950/20 font-semibold";
-              tr.innerHTML = `
-                <td class="py-2.5 px-3 text-purple-300 flex items-center gap-1.5">
-                  <i class="fa-solid fa-star text-amber-400 text-[10px]"></i> ${p.company}
-                </td>
-                <td class="py-2.5 px-3 font-mono text-white">${p.market_cap}</td>
-                <td class="py-2.5 px-3 font-mono text-slate-300">${p.pe}</td>
-                <td class="py-2.5 px-3 font-mono text-teal-300">${p.ps}</td>
-                <td class="py-2.5 px-3 font-mono text-slate-200">${p.market_share}</td>
-                <td class="py-2.5 px-3 font-mono text-slate-300">${p.ebitda_margin}</td>
-                <td class="py-2.5 px-3 text-purple-300 font-semibold">${p.verdict}</td>
-              `;
-            } else {
-              tr.innerHTML = `
-                <td class="py-2.5 px-3 font-semibold text-slate-200">${p.company}</td>
-                <td class="py-2.5 px-3 font-mono text-slate-300">${p.market_cap}</td>
-                <td class="py-2.5 px-3 font-mono text-slate-300">${p.pe}</td>
-                <td class="py-2.5 px-3 font-mono text-slate-300">${p.ps}</td>
-                <td class="py-2.5 px-3 font-mono text-slate-300">${p.market_share}</td>
-                <td class="py-2.5 px-3 font-mono text-slate-300">${p.ebitda_margin}</td>
-                <td class="py-2.5 px-3 text-emerald-400 font-semibold">${p.verdict}</td>
-              `;
-            }
-            peersTbody.appendChild(tr);
-          });
+          if (data.peers && data.peers.length > 0) {
+            data.peers.forEach(p => {
+              const tr = document.createElement('tr');
+              if (p.is_ipo) {
+                tr.className = "bg-purple-950/20 font-semibold";
+                tr.innerHTML = `
+                  <td class="py-2.5 px-3 text-purple-300 flex items-center gap-1.5">
+                    <i class="fa-solid fa-star text-amber-400 text-[10px]"></i> ${p.company}
+                  </td>
+                  <td class="py-2.5 px-3 font-mono text-white">${p.market_cap || '--'}</td>
+                  <td class="py-2.5 px-3 font-mono text-slate-300">${p.pe || '--'}</td>
+                  <td class="py-2.5 px-3 font-mono text-teal-300">${p.ps || '--'}</td>
+                  <td class="py-2.5 px-3 font-mono text-slate-200">${p.market_share || '--'}</td>
+                  <td class="py-2.5 px-3 font-mono text-slate-300">${p.ebitda_margin || '--'}</td>
+                  <td class="py-2.5 px-3 text-purple-300 font-semibold">${p.verdict || '--'}</td>
+                `;
+              } else {
+                tr.innerHTML = `
+                  <td class="py-2.5 px-3 font-semibold text-slate-200">${p.company}</td>
+                  <td class="py-2.5 px-3 font-mono text-slate-300">${p.market_cap || '--'}</td>
+                  <td class="py-2.5 px-3 font-mono text-slate-300">${p.pe || '--'}</td>
+                  <td class="py-2.5 px-3 font-mono text-slate-300">${p.ps || '--'}</td>
+                  <td class="py-2.5 px-3 font-mono text-slate-300">${p.market_share || '--'}</td>
+                  <td class="py-2.5 px-3 font-mono text-slate-300">${p.ebitda_margin || '--'}</td>
+                  <td class="py-2.5 px-3 text-emerald-400 font-semibold">${p.verdict || '--'}</td>
+                `;
+              }
+              peersTbody.appendChild(tr);
+            });
+          } else {
+            peersTbody.innerHTML = '<tr><td colspan="7" class="py-4 text-center text-slate-500 italic">No direct listed peers reported in prospectus filings</td></tr>';
+          }
         }
 
         if (resDiv) resDiv.classList.remove('hidden');
+      } catch (err) {
+        console.error('❌ [IPO Client] Network error:', err);
+        alert('Network error loading IPO details: ' + err.message);
+      }
+    }
       } catch (err) {
         console.error('❌ [IPO Client] Network error:', err);
         alert('Network error loading IPO details: ' + err.message);

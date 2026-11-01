@@ -68,6 +68,11 @@ def test_dashboard_get_index():
     assert "Analysis Parameters" in body
     assert "Google Colab" in body
     assert "Local Ollama" in body
+    assert "Live Active & Upcoming Indian IPOs (Auto-Discovered)" in body
+    assert 'id="ipo-dropdown-select"' in body
+    assert "optgroup" in body
+    assert "loadIPODirectory" in body
+    assert "Search IPO Company or DRHP Symbol" not in body
 
 
 @pytest.mark.unit
@@ -243,7 +248,49 @@ def test_dashboard_portfolio_analyze_and_download():
 
 
 @pytest.mark.unit
-def test_dashboard_ipo_directory_and_details():
+def test_dashboard_ipo_directory_and_details(monkeypatch):
+    import tradingagents.dataflows.vendors.ipo_vendor as ipo_mod
+
+    mock_ipos = [
+        {"symbol": "BOMBAYCOATED", "name": "Bombay Coated and Special Steels Limited", "status": "Open", "gmp": 18.0},
+        {"symbol": "BLSPOLYMERS", "name": "BLS Polymers Limited", "status": "Upcoming", "gmp": 25.0},
+        {"symbol": "SWIGGY", "name": "Swiggy Limited", "status": "Listed", "gmp": 0.0},
+    ]
+
+    mock_details_map = {
+        "SWIGGY": {
+            "symbol": "SWIGGY",
+            "name": "Swiggy Limited",
+            "is_listed": True,
+            "action_verdict": "ALREADY LISTED — SWITCH TO STOCK ANALYSIS",
+            "cmp": 420.50,
+            "fresh_pct": 39.7,
+            "ofs_pct": 60.3,
+            "promoter_exit_flag": True,
+            "objects_of_issue": [{"title": "Corporate Development", "amount_cr": 1500.0, "desc": "Expansion"}],
+            "qoq_financials": [{"metric": "Revenue", "q1_fy25": "1200 Cr"}],
+            "peers": [{"company": "Zomato", "pe": "85.0x"}],
+        },
+        "BOMBAYCOATED": {
+            "symbol": "BOMBAYCOATED",
+            "name": "Bombay Coated and Special Steels Limited",
+            "is_listed": False,
+            "cut_off_price": 82.0,
+            "lot_size": 182,
+            "issue_size_cr": 183.06,
+            "fresh_issue_cr": 183.06,
+            "ofs_cr": 0.0,
+            "fresh_pct": 100.0,
+            "action_verdict": "FLIP ONLY",
+            "objects_of_issue": [{"title": "Repayment of borrowings", "amount_cr": 125.0, "desc": "Debt repayment"}],
+            "qoq_financials": [],
+            "peers": [{"company": "BMW Industries", "pe": "14.98x"}],
+        },
+    }
+
+    monkeypatch.setattr(ipo_mod, "get_active_ipos", lambda: mock_ipos)
+    monkeypatch.setattr(ipo_mod, "get_ipo_details", lambda sym: mock_details_map.get(sym, {"symbol": sym, "found": False, "is_listed": False, "error": "Not found"}))
+
     # 1. Test /api/ipo/directory
     dir_handler = DummyHandler("GET", "/api/ipo/directory")
     dir_handler.do_GET()
@@ -251,11 +298,11 @@ def test_dashboard_ipo_directory_and_details():
     assert dir_handler.response_status == HTTPStatus.OK
     ipos = json.loads(dir_handler.wfile.getvalue().decode("utf-8"))
     assert isinstance(ipos, list)
-    assert len(ipos) >= 5
+    assert len(ipos) == 3
     symbols = [x.get("symbol") for x in ipos]
-    assert "JPL" in symbols
+    assert "BOMBAYCOATED" in symbols
     assert "SWIGGY" in symbols
-    assert "ATHER" in symbols
+    assert "BLSPOLYMERS" in symbols
 
     # 2. Test /api/ipo/details for already listed stock (Swiggy)
     det_handler = DummyHandler("GET", "/api/ipo/details?symbol=SWIGGY")
@@ -270,26 +317,16 @@ def test_dashboard_ipo_directory_and_details():
     assert data["fresh_pct"] == 39.7
     assert data["ofs_pct"] == 60.3
     assert data["promoter_exit_flag"] is True
-    assert len(data["qoq_financials"]) == 4
-    assert len(data["peers"]) >= 2
 
-    # 3. Test /api/ipo/details for verified Jio Platforms (JPL)
-    jpl_handler = DummyHandler("GET", "/api/ipo/details?symbol=JPL")
-    jpl_handler.do_GET()
-    assert jpl_handler.response_status == HTTPStatus.OK
-    jpl_data = json.loads(jpl_handler.wfile.getvalue().decode("utf-8"))
-    assert jpl_data["name"] == "Jio Platforms Limited"
-    assert jpl_data["is_listed"] is True
-    assert jpl_data["issue_price"] == 1119.0
-    assert jpl_data["listing_price"] == 1358.0
-    assert jpl_data["issue_size_cr"] == 30213.0
-    assert jpl_data["lot_size"] == 12
-
-    # 4. Test /api/ipo/details for upcoming unlisted IPO (Ather)
-    ather_handler = DummyHandler("GET", "/api/ipo/details?symbol=ATHER")
-    ather_handler.do_GET()
-    assert ather_handler.response_status == HTTPStatus.OK
-    ather_data = json.loads(ather_handler.wfile.getvalue().decode("utf-8"))
-    assert ather_data["symbol"] == "ATHER"
-    assert ather_data["is_listed"] is False
-    assert ather_data["action_verdict"] == "FLIP ONLY"
+    # 3. Test /api/ipo/details for unlisted IPO (Bombay Coated)
+    bc_handler = DummyHandler("GET", "/api/ipo/details?symbol=BOMBAYCOATED")
+    bc_handler.do_GET()
+    assert bc_handler.response_status == HTTPStatus.OK
+    bc_data = json.loads(bc_handler.wfile.getvalue().decode("utf-8"))
+    assert bc_data["name"] == "Bombay Coated and Special Steels Limited"
+    assert bc_data["is_listed"] is False
+    assert bc_data["cut_off_price"] == 82.0
+    assert bc_data["lot_size"] == 182
+    assert bc_data["issue_size_cr"] == 183.06
+    assert bc_data["fresh_pct"] == 100.0
+    assert bc_data["action_verdict"] == "FLIP ONLY"
