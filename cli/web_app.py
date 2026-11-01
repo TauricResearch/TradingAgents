@@ -332,6 +332,48 @@ def _run_pipeline_worker(params: dict[str, Any]) -> None:
         )
 
         callback_handler = WebLogCallbackHandler()
+
+        if asset_type == "ipo":
+            GLOBAL_STATE.add_message(
+                "System",
+                f"Starting optimized 3-agent IPO Investment Committee for {ticker} (Colab OLLAMA_NUM_PARALLEL=4)...",
+                "system",
+            )
+            from tradingagents.dataflows.vendors.ipo_vendor import run_fast_ipo_committee
+
+            GLOBAL_STATE.update_agent("market", "in_progress")
+            GLOBAL_STATE.update_agent("fundamentals", "in_progress")
+            GLOBAL_STATE.update_agent("researcher", "in_progress")
+
+            committee_result = run_fast_ipo_committee(
+                ticker,
+                config=config,
+                callback_handler=callback_handler,
+                message_callback=GLOBAL_STATE.add_message,
+            )
+
+            for k in GLOBAL_STATE.agent_statuses:
+                GLOBAL_STATE.update_agent(k, "completed")
+
+            decision = committee_result.get("verdict", "No decision reached")
+            duration = time.time() - start_time
+            gen_time = format_duration(duration)
+
+            with GLOBAL_STATE.lock:
+                GLOBAL_STATE.status = "completed"
+                GLOBAL_STATE.final_decision = decision
+                GLOBAL_STATE.generation_time = gen_time
+                GLOBAL_STATE.report_html = committee_result.get("report_html")
+                GLOBAL_STATE.report_md = committee_result.get("report_md")
+                GLOBAL_STATE.final_state = committee_result
+
+            GLOBAL_STATE.add_message(
+                "Pipeline",
+                f"IPO Committee Completed in {gen_time}! Final Action Verdict: {decision}",
+                "success",
+            )
+            return
+
         graph = TradingAgentsGraph(
             selected_analysts=analysts,
             config=config,
@@ -810,6 +852,37 @@ class WebDashboardHandler(BaseHTTPRequestHandler):
                 print(f"❌ [API /api/etf/details ERROR] Ticker='{ticker}': {exc}", flush=True)
                 self._send_json({"error": str(exc)}, status=HTTPStatus.INTERNAL_SERVER_ERROR)
 
+        elif path == "/api/ipo/directory":
+            try:
+                from tradingagents.dataflows.vendors.ipo_vendor import get_active_ipos
+
+                ipos = get_active_ipos()
+                self._send_json(ipos)
+            except Exception as exc:
+                self._send_json({"error": str(exc)}, status=HTTPStatus.INTERNAL_SERVER_ERROR)
+
+        elif path == "/api/ipo/details":
+            query = parse_qs(parsed.query)
+            symbol = (
+                query.get("symbol", [""])[0].strip()
+                or query.get("ticker", [""])[0].strip()
+                or query.get("code", [""])[0].strip()
+                or query.get("q", [""])[0].strip()
+                or "SWIGGY"
+            )
+            try:
+                from tradingagents.dataflows.vendors.ipo_vendor import get_ipo_details
+
+                details = get_ipo_details(symbol)
+                print(
+                    f"🚀 [API /api/ipo/details] Symbol='{symbol}' -> Name='{details.get('name')}', GMP=₹{details.get('gmp')}, Verdict='{details.get('action_verdict')}'",
+                    flush=True,
+                )
+                self._send_json(details)
+            except Exception as exc:
+                print(f"❌ [API /api/ipo/details ERROR] Symbol='{symbol}': {exc}", flush=True)
+                self._send_json({"error": str(exc)}, status=HTTPStatus.INTERNAL_SERVER_ERROR)
+
         elif path == "/api/portfolio/download":
             with GLOBAL_STATE.lock:
                 p_html = GLOBAL_STATE.portfolio_html
@@ -877,6 +950,29 @@ class WebDashboardHandler(BaseHTTPRequestHandler):
             worker = threading.Thread(target=_run_pipeline_worker, args=(params,), daemon=True)
             worker.start()
             self._send_json({"message": "Analysis started successfully."})
+
+        elif parsed.path == "/api/ipo/analyze":
+            with GLOBAL_STATE.lock:
+                if GLOBAL_STATE.status == "running":
+                    self._send_json(
+                        {"error": "An analysis run is already in progress."},
+                        status=HTTPStatus.CONFLICT,
+                    )
+                    return
+
+            length = int(self.headers.get("Content-Length", 0))
+            body = self.rfile.read(length) if length > 0 else b"{}"
+            try:
+                params = json.loads(body.decode("utf-8"))
+            except Exception:
+                params = {}
+
+            params["asset_type"] = "ipo"
+            sym = params.get("symbol") or params.get("ticker") or "SWIGGY"
+            params["ticker"] = sym
+            worker = threading.Thread(target=_run_pipeline_worker, args=(params,), daemon=True)
+            worker.start()
+            self._send_json({"message": f"IPO analysis started for {sym}."})
 
         elif parsed.path == "/api/portfolio/analyze":
             length = int(self.headers.get("Content-Length", 0))
@@ -984,6 +1080,9 @@ DASHBOARD_HTML = """<!doctype html>
       <button id="nav-btn-etf" onclick="switchNav('etf')" class="px-3.5 py-1.5 rounded-lg font-semibold text-slate-400 hover:text-white hover:bg-slate-800 border border-transparent flex items-center gap-1.5 transition">
         <i class="fa-solid fa-layer-group"></i> ETF Screener
       </button>
+      <button id="nav-btn-ipo" onclick="switchNav('ipo')" class="px-3.5 py-1.5 rounded-lg font-semibold text-slate-400 hover:text-white hover:bg-slate-800 border border-transparent flex items-center gap-1.5 transition">
+        <i class="fa-solid fa-rocket text-purple-400"></i> IPO Intelligence
+      </button>
       <button id="nav-btn-portfolio" onclick="switchNav('portfolio')" class="px-3.5 py-1.5 rounded-lg font-semibold text-slate-400 hover:text-white hover:bg-slate-800 border border-transparent flex items-center gap-1.5 transition">
         <i class="fa-solid fa-briefcase"></i> Portfolio Audit
       </button>
@@ -1030,6 +1129,7 @@ DASHBOARD_HTML = """<!doctype html>
             <button onclick="setTicker('GOLDBEES.NS', 'etf')" class="px-2 py-0.5 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-teal-300 border border-teal-800 transition">GOLDBEES (ETF)</button>
             <button onclick="setTicker('122639', 'mutual_fund')" class="px-2 py-0.5 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-800 transition">Parag Parikh (MF)</button>
             <button onclick="setTicker('120828', 'mutual_fund')" class="px-2 py-0.5 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-800 transition">Quant Small (MF)</button>
+            <button onclick="setTicker('SWIGGY', 'ipo')" class="px-2 py-0.5 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-purple-300 border border-purple-800 transition">Swiggy (IPO)</button>
           </div>
         </div>
 
@@ -1040,8 +1140,9 @@ DASHBOARD_HTML = """<!doctype html>
             <span id="asset-type-badge" class="text-[10px] text-teal-400 font-mono">Auto-Detect</span>
           </label>
           <select id="asset-type-select" onchange="updateAssetPresets()" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white focus:border-emerald-500 focus:outline-none">
-            <option value="auto">Auto-Detect (Equities, AMFI Funds, ETFs)</option>
+            <option value="auto">Auto-Detect (Equities, AMFI Funds, ETFs, IPOs)</option>
             <option value="stock">Equity Stock (NSE / BSE / US)</option>
+            <option value="ipo">Indian IPO (DRHP & 3-Agent Committee)</option>
             <option value="mutual_fund">Indian Mutual Fund (AMFI NAV & Schemes)</option>
             <option value="etf">Exchange Traded Fund (ETF)</option>
             <option value="crypto">Cryptocurrency</option>
@@ -1596,7 +1697,267 @@ DASHBOARD_HTML = """<!doctype html>
   </main>
 
   <!-- ========================================== -->
-  <!-- 4. VIEW: PORTFOLIO AUDIT                   -->
+  <!-- 4. VIEW: IPO INTELLIGENCE & 3-AGENT ENGINE  -->
+  <!-- ========================================== -->
+  <main id="view-ipo" class="view-panel hidden flex-1 max-w-7xl w-full mx-auto p-6 space-y-6">
+    <div class="bg-slate-900 border border-purple-500/30 rounded-2xl p-6 shadow-2xl space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 class="text-base font-bold text-white flex items-center gap-2">
+            <i class="fa-solid fa-rocket text-purple-400"></i> Indian IPO (DRHP) Intelligence & Multi-Agent Valuation Engine
+          </h2>
+          <p class="text-xs text-slate-400 mt-1">Prospectus DRHP restated financials, live GMP listing gains, Fresh vs. OFS capital flows, Groww-style pros/cons, and 3-agent committee</p>
+        </div>
+        <div class="flex items-center gap-2 text-xs text-emerald-400 font-mono bg-slate-950 px-3 py-1.5 rounded-lg border border-slate-800">
+          <i class="fa-solid fa-bolt text-amber-400"></i> Parallel 4x LLM (Colab OLLAMA_NUM_PARALLEL=4)
+        </div>
+      </div>
+
+      <!-- Search & Presets -->
+      <div class="grid grid-cols-1 md:grid-cols-12 gap-4">
+        <div class="md:col-span-6 relative">
+          <label class="block text-xs font-medium text-slate-300 mb-1.5">Search IPO Company or DRHP Symbol</label>
+          <div class="flex gap-2">
+            <input type="text" id="ipo-query" value="SWIGGY" placeholder="e.g. Swiggy, NTPC Green, Hyundai, Afcons..." class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:border-purple-500 focus:outline-none uppercase">
+            <button onclick="fetchIPODetails()" class="px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-semibold text-xs flex items-center gap-2 transition cursor-pointer">
+              <i class="fa-solid fa-magnifying-glass"></i> Inspect DRHP
+            </button>
+          </div>
+        </div>
+        <div class="md:col-span-6">
+          <label class="block text-xs font-medium text-slate-300 mb-1.5">Marquee Active & Benchmark IPOs</label>
+          <div class="flex flex-wrap gap-1.5">
+            <button onclick="loadIPO('SWIGGY')" class="px-2.5 py-1 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-purple-300 border border-purple-800/80 transition">Swiggy Ltd (Quick Comm)</button>
+            <button onclick="loadIPO('NTPCGREEN')" class="px-2.5 py-1 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-teal-300 border border-teal-800/80 transition">NTPC Green (PSU Solar)</button>
+            <button onclick="loadIPO('HYUNDAI')" class="px-2.5 py-1 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-cyan-800/80 transition">Hyundai India (Auto)</button>
+            <button onclick="loadIPO('AFCONS')" class="px-2.5 py-1 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-rose-300 border border-rose-800/80 transition">Afcons Infra (EPC)</button>
+            <button onclick="loadIPO('TATATECH')" class="px-2.5 py-1 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-800/80 transition">Tata Tech (Benchmark)</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- IPO Results Container -->
+    <div id="ipo-results" class="space-y-6">
+
+      <!-- Top Header & Actions -->
+      <div class="p-6 rounded-2xl bg-slate-900 border border-slate-800 shadow-xl flex flex-wrap items-center justify-between gap-4">
+        <div class="space-y-1">
+          <div class="flex flex-wrap items-center gap-2">
+            <h3 id="ipo-name" class="text-2xl font-extrabold text-white">Swiggy Limited</h3>
+            <span id="ipo-status" class="px-2.5 py-0.5 rounded text-[11px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30 animate-pulse">Bidding Open (Day 2)</span>
+            <span id="ipo-sector" class="px-2 py-0.5 rounded text-[11px] bg-slate-800 text-slate-300 border border-slate-700">Tech / Quick Commerce</span>
+            <span id="ipo-exchange" class="px-2 py-0.5 rounded text-[11px] bg-slate-800 text-slate-400 border border-slate-700 font-mono">NSE / BSE</span>
+          </div>
+          <p id="ipo-dates" class="text-xs text-slate-400">Issue Period: 06 Nov 2026 – 08 Nov 2026 • Allotment: 11 Nov • Listing: 13 Nov 2026</p>
+        </div>
+
+        <div class="flex items-center gap-4">
+          <button onclick="launchIPOAnalysis()" class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-bold text-xs flex items-center gap-2 shadow-lg shadow-purple-600/30 transition cursor-pointer">
+            <i class="fa-solid fa-bolt text-amber-400"></i> Run Fast IPO Analysis (3 Agents)
+          </button>
+          <div class="text-right">
+            <div class="text-[11px] text-slate-400 uppercase tracking-wider">Price Band</div>
+            <div id="ipo-band" class="text-xl font-bold text-white">₹371 — ₹390</div>
+            <div id="ipo-lot" class="text-[10px] text-slate-500">Lot: 38 Shares (Min ₹14,820)</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- The 4 Action Verdict & Execution Plan Banner -->
+      <div id="ipo-verdict-box" class="p-5 rounded-2xl bg-gradient-to-r from-purple-950/40 via-slate-900 to-indigo-950/40 border border-purple-500/40 space-y-3 shadow-xl">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="text-xs text-slate-400 font-semibold uppercase tracking-wider">Primary Action Verdict:</span>
+            <span id="ipo-verdict-badge" class="px-3.5 py-1.5 rounded-lg text-xs font-black bg-amber-500/20 text-amber-300 border border-amber-500/40 flex items-center gap-1.5">
+              <i class="fa-solid fa-bolt"></i> FLIP ONLY (Apply for Listing Pop • Exit Day 1 Morning)
+            </span>
+          </div>
+          <div class="flex items-center gap-2 text-xs text-emerald-400 font-mono">
+            <i class="fa-solid fa-server"></i> <span>Parallel LLM Workers: 4 Active (Colab OLLAMA_NUM_PARALLEL=4)</span>
+          </div>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1 text-xs">
+          <div class="p-3 rounded-xl bg-slate-950/80 border border-slate-800">
+            <span class="text-[10px] text-slate-500 uppercase font-bold">Bidding Price & Lot Sizing</span>
+            <div id="ipo-bidding-rule" class="text-xs font-bold text-slate-200 mt-1">Bid strictly at Cut-Off (₹390) • Retail 1 Lot (38 shares)</div>
+          </div>
+          <div class="p-3 rounded-xl bg-slate-950/80 border border-slate-800">
+            <span class="text-[10px] text-slate-500 uppercase font-bold">Listing Day Exit Plan</span>
+            <div id="ipo-exit-rule" class="text-xs font-bold text-amber-300 mt-1">Sell 100% on Day 1 at 9:45 AM – 10:00 AM • Target ₹415+ (Stop-loss ₹385)</div>
+          </div>
+          <div class="p-3 rounded-xl bg-slate-950/80 border border-slate-800">
+            <span class="text-[10px] text-slate-500 uppercase font-bold">Long-Term View & Reasoning</span>
+            <div id="ipo-longterm-verdict" class="text-xs font-bold text-slate-300 mt-1">60.3% OFS Promoter Exit + Q1 PAT Net Loss (-₹611 Cr)</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Row 1: Key Quantitative Highlights -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
+        <!-- GMP Card -->
+        <div class="p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-1">
+          <div class="flex items-center justify-between text-xs text-slate-400">
+            <span>Grey Market Premium (GMP)</span>
+            <i class="fa-solid fa-fire text-amber-400"></i>
+          </div>
+          <div class="flex items-baseline gap-2">
+            <div id="ipo-gmp" class="text-2xl font-black text-amber-300">+₹25.00</div>
+            <span id="ipo-gain-pct" class="text-xs font-bold text-emerald-400">(+6.41% Est. Gain)</span>
+          </div>
+          <div class="text-[11px] text-slate-500">Est. Listing: <strong id="ipo-est-price" class="text-slate-200">₹415.00</strong></div>
+        </div>
+
+        <!-- Total Subscription -->
+        <div class="p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-1">
+          <div class="flex items-center justify-between text-xs text-slate-400">
+            <span>Overall Subscription</span>
+            <i class="fa-solid fa-users text-teal-400"></i>
+          </div>
+          <div id="ipo-sub-total" class="text-2xl font-black text-teal-300">3.59x</div>
+          <div class="text-[11px] text-slate-500">Total bids received across all categories</div>
+        </div>
+
+        <!-- Bidding Breakdown -->
+        <div class="p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-1">
+          <div class="flex items-center justify-between text-xs text-slate-400">
+            <span>Bidding Breakdown</span>
+            <i class="fa-solid fa-chart-pie text-cyan-400"></i>
+          </div>
+          <div class="flex justify-between text-xs text-slate-300 pt-0.5">
+            <span>QIB (Inst): <strong id="ipo-qib" class="text-emerald-400 font-bold">6.02x</strong></span>
+            <span>NII: <strong id="ipo-nii" class="text-amber-400 font-bold">1.24x</strong></span>
+          </div>
+          <div class="text-[11px] text-slate-400">Retail (RII): <strong id="ipo-retail" class="text-teal-300 font-bold">1.14x</strong></div>
+        </div>
+
+        <!-- Total Issue Size & OFS Flag -->
+        <div class="p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-1">
+          <div class="flex items-center justify-between text-xs text-slate-400">
+            <span>Total Issue Size</span>
+            <i class="fa-solid fa-sack-dollar text-purple-400"></i>
+          </div>
+          <div id="ipo-size" class="text-2xl font-black text-white">₹11,327 Cr</div>
+          <div id="ipo-ofs-flag" class="text-[11px] text-amber-400 font-medium">Fresh: ₹4,499 Cr • OFS: ₹6,828 Cr (60.3%)</div>
+        </div>
+      </div>
+
+      <!-- Row 2: Capital Flow (Fresh vs OFS) & Objects of Issue -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <!-- OFS Breakdown Bar -->
+        <div class="p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-3">
+          <div class="flex items-center justify-between text-xs">
+            <span class="font-bold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
+              <i class="fa-solid fa-arrows-left-right text-purple-400"></i> Capital Flow: Fresh vs OFS Dilution
+            </span>
+            <span id="ipo-ofs-warning" class="text-amber-400 font-semibold text-[11px]"><i class="fa-solid fa-triangle-exclamation"></i> 60.3% Promoters Selling</span>
+          </div>
+          <div class="w-full bg-slate-800 h-3 rounded-full overflow-hidden flex">
+            <div id="ipo-fresh-bar" class="bg-emerald-500 h-full transition-all duration-500" style="width: 39.7%"></div>
+            <div id="ipo-ofs-bar" class="bg-rose-500 h-full transition-all duration-500" style="width: 60.3%"></div>
+          </div>
+          <div class="flex justify-between text-[11px] text-slate-400">
+            <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-emerald-500 inline-block"></span> Fresh Growth: <strong id="ipo-fresh-legend" class="text-white">₹4,499 Cr (39.7%)</strong></span>
+            <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-rose-500 inline-block"></span> OFS Promoter Exit: <strong id="ipo-ofs-legend" class="text-white">₹6,828 Cr (60.3%)</strong></span>
+          </div>
+        </div>
+
+        <!-- Objects of Issue -->
+        <div class="p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-2">
+          <h4 class="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
+            <i class="fa-solid fa-bullseye text-cyan-400"></i> Where Will the Money Go? (Use of Proceeds)
+          </h4>
+          <div id="ipo-objects-container" class="grid grid-cols-2 gap-2 text-xs">
+            <!-- Populated via JS -->
+          </div>
+        </div>
+      </div>
+
+      <!-- Row 3: QoQ Financial Acceleration Table -->
+      <div class="p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-3">
+        <div class="flex items-center justify-between">
+          <h4 class="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-2">
+            <i class="fa-solid fa-arrow-trend-up text-emerald-400"></i> Quarterly Financial Trajectory (Last 4 Quarters DRHP Restated)
+          </h4>
+          <span class="text-[11px] text-slate-500 font-mono">Figures in ₹ Crore (Restated)</span>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs text-left">
+            <thead>
+              <tr class="border-b border-slate-800 text-slate-400">
+                <th class="py-2.5 px-3">Metric</th>
+                <th class="py-2.5 px-3">Q1 FY25</th>
+                <th class="py-2.5 px-3">Q4 FY24</th>
+                <th class="py-2.5 px-3">Q3 FY24</th>
+                <th class="py-2.5 px-3">Q2 FY24</th>
+                <th class="py-2.5 px-3">Trend Signal</th>
+              </tr>
+            </thead>
+            <tbody id="ipo-financials-tbody" class="divide-y divide-slate-800/50">
+              <!-- Populated via JS -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Row 4: Groww-Style Pros & Cons -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <!-- Pros Card -->
+        <div class="p-5 rounded-2xl bg-slate-900 border border-emerald-500/30 space-y-3">
+          <h4 class="text-xs font-bold text-emerald-400 uppercase tracking-wider flex items-center gap-2">
+            <i class="fa-solid fa-thumbs-up"></i> Key Strengths & Business Pros
+          </h4>
+          <ul id="ipo-pros-list" class="text-xs text-slate-300 space-y-2 leading-relaxed">
+            <!-- Populated via JS -->
+          </ul>
+        </div>
+
+        <!-- Cons Card -->
+        <div class="p-5 rounded-2xl bg-slate-900 border border-rose-500/30 space-y-3">
+          <h4 class="text-xs font-bold text-rose-400 uppercase tracking-wider flex items-center gap-2">
+            <i class="fa-solid fa-thumbs-down"></i> Key Risks & Business Cons
+          </h4>
+          <ul id="ipo-cons-list" class="text-xs text-slate-300 space-y-2 leading-relaxed">
+            <!-- Populated via JS -->
+          </ul>
+        </div>
+      </div>
+
+      <!-- Row 5: Peer Relative Valuation Benchmark -->
+      <div class="p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-3">
+        <div class="flex items-center justify-between">
+          <h4 class="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-2">
+            <i class="fa-solid fa-scale-balanced text-teal-400"></i> Peer Valuation & Market Dominance Benchmark
+          </h4>
+          <span class="text-[11px] text-slate-500">Comparing asking valuation against best listed competitors</span>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs text-left">
+            <thead>
+              <tr class="border-b border-slate-800 text-slate-400">
+                <th class="py-2.5 px-3">Company</th>
+                <th class="py-2.5 px-3">Market Cap / IPO Value</th>
+                <th class="py-2.5 px-3">P/E Ratio</th>
+                <th class="py-2.5 px-3">P/S (Price to Sales)</th>
+                <th class="py-2.5 px-3">Market Share</th>
+                <th class="py-2.5 px-3">EBITDA Margin</th>
+                <th class="py-2.5 px-3">Valuation Verdict</th>
+              </tr>
+            </thead>
+            <tbody id="ipo-peers-tbody" class="divide-y divide-slate-800/50">
+              <!-- Populated via JS -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+    </div>
+  </main>
+
+  <!-- ========================================== -->
+  <!-- 5. VIEW: PORTFOLIO AUDIT                   -->
   <!-- ========================================== -->
   <main id="view-portfolio" class="view-panel hidden flex-1 max-w-7xl w-full mx-auto p-6 space-y-6">
     <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-5">
@@ -1759,16 +2120,21 @@ DASHBOARD_HTML = """<!doctype html>
     // Tab Navigation Switcher
     function switchNav(tab) {
       document.querySelectorAll('.view-panel').forEach(p => p.classList.add('hidden'));
-      const navBtns = ['ticker', 'mf', 'etf', 'portfolio'];
+      const navBtns = ['ticker', 'mf', 'etf', 'ipo', 'portfolio'];
       navBtns.forEach(t => {
         const btn = document.getElementById(`nav-btn-${t}`);
+        if (!btn) return;
         if (t === tab) {
           btn.className = "px-3.5 py-1.5 rounded-lg font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center gap-1.5 transition";
         } else {
           btn.className = "px-3.5 py-1.5 rounded-lg font-semibold text-slate-400 hover:text-white hover:bg-slate-800 border border-transparent flex items-center gap-1.5 transition";
         }
       });
-      document.getElementById(`view-${tab}`).classList.remove('hidden');
+      const panel = document.getElementById(`view-${tab}`);
+      if (panel) panel.classList.remove('hidden');
+      if (tab === 'ipo' && (!document.getElementById('ipo-name') || document.getElementById('ipo-name').innerText === '')) {
+        fetchIPODetails();
+      }
     }
 
     function updateAssetPresets() {
@@ -1796,6 +2162,16 @@ DASHBOARD_HTML = """<!doctype html>
           <button onclick="setTicker('NIFTYBEES.NS', 'etf')" class="px-2 py-0.5 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-teal-300 border border-teal-800 transition">NIFTYBEES (Nifty 50)</button>
           <button onclick="setTicker('BANKBEES.NS', 'etf')" class="px-2 py-0.5 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-teal-300 border border-teal-800 transition">BANKBEES (Bank)</button>
           <button onclick="setTicker('ITBEES.NS', 'etf')" class="px-2 py-0.5 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-teal-300 border border-teal-800 transition">ITBEES (Tech)</button>
+        `;
+      } else if (mode === 'ipo') {
+        badge.innerText = 'DRHP IPO Mode';
+        badge.className = 'text-[10px] text-purple-400 font-mono';
+        container.innerHTML = `
+          <button onclick="setTicker('SWIGGY', 'ipo')" class="px-2 py-0.5 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-purple-300 border border-purple-800 transition">Swiggy Ltd</button>
+          <button onclick="setTicker('NTPCGREEN', 'ipo')" class="px-2 py-0.5 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-teal-300 border border-teal-800 transition">NTPC Green</button>
+          <button onclick="setTicker('HYUNDAI', 'ipo')" class="px-2 py-0.5 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-cyan-800 transition">Hyundai India</button>
+          <button onclick="setTicker('AFCONS', 'ipo')" class="px-2 py-0.5 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-rose-300 border border-rose-800 transition">Afcons Infra</button>
+          <button onclick="setTicker('TATATECH', 'ipo')" class="px-2 py-0.5 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-800 transition">Tata Tech</button>
         `;
       } else {
         badge.innerText = mode === 'stock' ? 'Equities Mode' : 'Auto-Detect';
@@ -2356,6 +2732,194 @@ DASHBOARD_HTML = """<!doctype html>
       } catch (err) {
         console.error('❌ [ETF Client Error] Exception:', err);
         alert('Failed to load ETF: ' + err);
+      }
+    }
+
+    // ==========================================
+    // IPO CLIENT LOGIC
+    // ==========================================
+    function loadIPO(symbol) {
+      document.getElementById('ipo-query').value = symbol;
+      fetchIPODetails();
+    }
+
+    function launchIPOAnalysis() {
+      const q = document.getElementById('ipo-query').value.trim();
+      if (!q) return;
+      switchNav('ticker');
+      document.getElementById('ticker-input').value = q;
+      document.getElementById('asset-type-select').value = 'ipo';
+      updateAssetPresets();
+      startAnalysis();
+    }
+
+    async function fetchIPODetails() {
+      const q = (document.getElementById('ipo-query') ? document.getElementById('ipo-query').value.trim() : '') || 'SWIGGY';
+      if (!q) return;
+
+      console.log('🚀 [IPO Client] Fetching IPO details for:', q);
+      const resDiv = document.getElementById('ipo-results');
+      if (resDiv) resDiv.classList.add('hidden');
+
+      try {
+        const res = await fetch(`/api/ipo/details?symbol=${encodeURIComponent(q)}`);
+        const data = await res.json();
+        console.log('🚀 [IPO Client] Received IPO data:', data);
+        if (data.error) {
+          console.error('❌ [IPO Client] API Error:', data.error);
+          alert('IPO error: ' + data.error);
+          return;
+        }
+
+        // Header and badges
+        document.getElementById('ipo-name').innerText = data.name || q;
+        const st = document.getElementById('ipo-status');
+        if (st) {
+          st.innerText = data.status || 'Active';
+          st.className = `px-2.5 py-0.5 rounded text-[11px] font-bold border animate-pulse ${data.status_class || 'bg-purple-500/20 text-purple-300 border-purple-500/30'}`;
+        }
+        document.getElementById('ipo-sector').innerText = data.sector || 'IPO';
+        document.getElementById('ipo-exchange').innerText = data.exchange || 'NSE / BSE';
+        document.getElementById('ipo-dates').innerText = data.dates_summary || (data.issue_period ? `Issue Period: ${data.issue_period}` : '');
+        document.getElementById('ipo-band').innerText = data.price_band_str || `₹${data.min_price} — ₹${data.cut_off_price}`;
+        document.getElementById('ipo-lot').innerText = `Lot: ${data.lot_size} Shares (Min ₹${parseFloat(data.min_investment || 0).toLocaleString()})`;
+
+        // 4 Action Verdict & Execution Plan Banner
+        const vb = document.getElementById('ipo-verdict-badge');
+        if (vb) {
+          vb.innerHTML = `<i class="fa-solid fa-crown"></i> ${data.action_verdict || 'FLIP ONLY'}`;
+          vb.className = `px-3.5 py-1.5 rounded-lg text-xs font-black border flex items-center gap-1.5 ${data.verdict_badge_class || 'bg-amber-500/20 text-amber-300 border-amber-500/40'}`;
+        }
+        document.getElementById('ipo-bidding-rule').innerText = data.bidding_rule || `Bid at Cut-Off (₹${data.cut_off_price})`;
+        document.getElementById('ipo-exit-rule').innerText = data.exit_rule || `Target ₹${data.estimated_listing_price}+`;
+        document.getElementById('ipo-longterm-verdict').innerText = data.longterm_reasoning || 'Evaluated by 3-agent committee';
+
+        // Row 1 Highlights
+        const gmpVal = parseFloat(data.gmp || 0);
+        document.getElementById('ipo-gmp').innerText = `${gmpVal >= 0 ? '+' : ''}₹${gmpVal.toFixed(2)}`;
+        document.getElementById('ipo-gain-pct').innerText = data.listing_gain_str || `(${data.listing_gain_pct}% Est. Gain)`;
+        document.getElementById('ipo-est-price').innerText = `₹${parseFloat(data.estimated_listing_price || 0).toFixed(2)}`;
+
+        document.getElementById('ipo-sub-total').innerText = data.subscription_total || '--';
+        document.getElementById('ipo-qib').innerText = data.subscription_qib || '--';
+        document.getElementById('ipo-nii').innerText = data.subscription_nii || '--';
+        document.getElementById('ipo-retail').innerText = data.subscription_retail || '--';
+
+        document.getElementById('ipo-size').innerText = `₹${parseFloat(data.issue_size_cr || 0).toLocaleString()} Cr`;
+        document.getElementById('ipo-ofs-flag').innerText = `Fresh: ₹${parseFloat(data.fresh_issue_cr || 0).toLocaleString()} Cr • OFS: ₹${parseFloat(data.ofs_cr || 0).toLocaleString()} Cr (${data.ofs_pct}%)`;
+
+        // Row 2 Dilution & Objects
+        document.getElementById('ipo-fresh-bar').style.width = `${data.fresh_pct}%`;
+        document.getElementById('ipo-ofs-bar').style.width = `${data.ofs_pct}%`;
+        document.getElementById('ipo-fresh-legend').innerText = `₹${parseFloat(data.fresh_issue_cr || 0).toLocaleString()} Cr (${data.fresh_pct}%)`;
+        document.getElementById('ipo-ofs-legend').innerText = `₹${parseFloat(data.ofs_cr || 0).toLocaleString()} Cr (${data.ofs_pct}%)`;
+
+        const ofsWarn = document.getElementById('ipo-ofs-warning');
+        if (ofsWarn) {
+          if (data.promoter_exit_flag) {
+            ofsWarn.innerHTML = `<i class="fa-solid fa-triangle-exclamation"></i> ${data.ofs_pct}% Promoters Selling`;
+            ofsWarn.className = "text-amber-400 font-semibold text-[11px]";
+          } else {
+            ofsWarn.innerHTML = `<i class="fa-solid fa-circle-check"></i> ${data.fresh_pct}% Fresh Growth Capital`;
+            ofsWarn.className = "text-emerald-400 font-semibold text-[11px]";
+          }
+        }
+
+        // Objects of the Issue
+        const objContainer = document.getElementById('ipo-objects-container');
+        if (objContainer) {
+          objContainer.innerHTML = '';
+          (data.objects_of_issue || []).forEach(obj => {
+            const card = document.createElement('div');
+            card.className = "p-2.5 rounded-lg bg-slate-950 border border-slate-800/80";
+            card.innerHTML = `
+              <div class="text-[10px] text-slate-500 uppercase font-bold">${obj.title}</div>
+              <div class="text-xs font-bold text-white mt-0.5">₹${parseFloat(obj.amount_cr || 0).toLocaleString()} Cr</div>
+              <div class="text-[10px] text-teal-400 mt-0.5">${obj.desc}</div>
+            `;
+            objContainer.appendChild(card);
+          });
+        }
+
+        // Row 3 QoQ Financials Table
+        const finTbody = document.getElementById('ipo-financials-tbody');
+        if (finTbody) {
+          finTbody.innerHTML = '';
+          (data.qoq_financials || []).forEach(row => {
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+              <td class="py-2.5 px-3 font-semibold text-slate-200">${row.metric}</td>
+              <td class="py-2.5 px-3 font-mono text-white">${row.q1_fy25 || '--'}</td>
+              <td class="py-2.5 px-3 font-mono text-slate-300">${row.q4_fy24 || '--'}</td>
+              <td class="py-2.5 px-3 font-mono text-slate-300">${row.q3_fy24 || '--'}</td>
+              <td class="py-2.5 px-3 font-mono text-slate-300">${row.q2_fy24 || '--'}</td>
+              <td class="py-2.5 px-3 font-semibold ${row.trend_class || 'text-slate-300'}">${row.trend || '--'}</td>
+            `;
+            finTbody.appendChild(tr);
+          });
+        }
+
+        // Row 4 Groww-style Pros & Cons
+        const prosList = document.getElementById('ipo-pros-list');
+        if (prosList) {
+          prosList.innerHTML = '';
+          (data.pros || []).forEach(pro => {
+            const li = document.createElement('li');
+            li.className = "flex items-start gap-2";
+            li.innerHTML = `<i class="fa-solid fa-circle-check text-emerald-400 mt-0.5 text-xs"></i><span>${pro}</span>`;
+            prosList.appendChild(li);
+          });
+        }
+
+        const consList = document.getElementById('ipo-cons-list');
+        if (consList) {
+          consList.innerHTML = '';
+          (data.cons || []).forEach(con => {
+            const li = document.createElement('li');
+            li.className = "flex items-start gap-2";
+            li.innerHTML = `<i class="fa-solid fa-triangle-exclamation text-rose-400 mt-0.5 text-xs"></i><span>${con}</span>`;
+            consList.appendChild(li);
+          });
+        }
+
+        // Row 5 Peer Table
+        const peersTbody = document.getElementById('ipo-peers-tbody');
+        if (peersTbody) {
+          peersTbody.innerHTML = '';
+          (data.peers || []).forEach(p => {
+            const tr = document.createElement('tr');
+            if (p.is_ipo) {
+              tr.className = "bg-purple-950/20 font-semibold";
+              tr.innerHTML = `
+                <td class="py-2.5 px-3 text-purple-300 flex items-center gap-1.5">
+                  <i class="fa-solid fa-star text-amber-400 text-[10px]"></i> ${p.company}
+                </td>
+                <td class="py-2.5 px-3 font-mono text-white">${p.market_cap}</td>
+                <td class="py-2.5 px-3 font-mono text-slate-300">${p.pe}</td>
+                <td class="py-2.5 px-3 font-mono text-teal-300">${p.ps}</td>
+                <td class="py-2.5 px-3 font-mono text-slate-200">${p.market_share}</td>
+                <td class="py-2.5 px-3 font-mono text-slate-300">${p.ebitda_margin}</td>
+                <td class="py-2.5 px-3 text-purple-300 font-semibold">${p.verdict}</td>
+              `;
+            } else {
+              tr.innerHTML = `
+                <td class="py-2.5 px-3 font-semibold text-slate-200">${p.company}</td>
+                <td class="py-2.5 px-3 font-mono text-slate-300">${p.market_cap}</td>
+                <td class="py-2.5 px-3 font-mono text-slate-300">${p.pe}</td>
+                <td class="py-2.5 px-3 font-mono text-slate-300">${p.ps}</td>
+                <td class="py-2.5 px-3 font-mono text-slate-300">${p.market_share}</td>
+                <td class="py-2.5 px-3 font-mono text-slate-300">${p.ebitda_margin}</td>
+                <td class="py-2.5 px-3 text-emerald-400 font-semibold">${p.verdict}</td>
+              `;
+            }
+            peersTbody.appendChild(tr);
+          });
+        }
+
+        if (resDiv) resDiv.classList.remove('hidden');
+      } catch (err) {
+        console.error('❌ [IPO Client] Network error:', err);
+        alert('Network error loading IPO details: ' + err.message);
       }
     }
 

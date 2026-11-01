@@ -198,6 +198,7 @@ def build_instrument_context(
     is_crypto = asset_type == "crypto" or quote_type == "CRYPTOCURRENCY"
     is_mf = asset_type in ("mutual_fund", "mf") or quote_type == "MUTUAL_FUND"
     is_etf = asset_type == "etf" or quote_type == "ETF"
+    is_ipo = asset_type == "ipo"
 
     if is_crypto:
         instrument_label = "crypto asset"
@@ -205,6 +206,8 @@ def build_instrument_context(
         instrument_label = "Indian mutual fund scheme"
     elif is_etf:
         instrument_label = "Indian exchange traded fund (ETF)"
+    elif is_ipo:
+        instrument_label = "Indian IPO (DRHP)"
     else:
         instrument_label = "equity stock"
 

@@ -15,3 +15,4 @@ class AssetType(StrEnum):
     CRYPTO = "crypto"
     MUTUAL_FUND = "mutual_fund"
     ETF = "etf"
+    IPO = "ipo"

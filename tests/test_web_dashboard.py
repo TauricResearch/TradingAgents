@@ -240,3 +240,32 @@ def test_dashboard_portfolio_analyze_and_download():
         "Content-Disposition", ""
     )
     assert b"Portfolio Health" in dl_handler.wfile.getvalue()
+
+
+@pytest.mark.unit
+def test_dashboard_ipo_directory_and_details():
+    # 1. Test /api/ipo/directory
+    dir_handler = DummyHandler("GET", "/api/ipo/directory")
+    dir_handler.do_GET()
+
+    assert dir_handler.response_status == HTTPStatus.OK
+    ipos = json.loads(dir_handler.wfile.getvalue().decode("utf-8"))
+    assert isinstance(ipos, list)
+    assert len(ipos) >= 5
+    symbols = [x.get("symbol") for x in ipos]
+    assert "SWIGGY" in symbols
+
+    # 2. Test /api/ipo/details
+    det_handler = DummyHandler("GET", "/api/ipo/details?symbol=SWIGGY")
+    det_handler.do_GET()
+
+    assert det_handler.response_status == HTTPStatus.OK
+    data = json.loads(det_handler.wfile.getvalue().decode("utf-8"))
+    assert data["symbol"] == "SWIGGY"
+    assert data["name"] == "Swiggy Limited"
+    assert data["action_verdict"] == "FLIP ONLY"
+    assert data["fresh_pct"] == 39.7
+    assert data["ofs_pct"] == 60.3
+    assert data["promoter_exit_flag"] is True
+    assert len(data["qoq_financials"]) == 4
+    assert len(data["peers"]) >= 2
