@@ -26,6 +26,8 @@ _ENV_OVERRIDES = {
     "TRADINGAGENTS_TEMPERATURE": "temperature",
     "TRADINGAGENTS_LLM_MAX_RETRIES": "llm_max_retries",
     "TRADINGAGENTS_MAX_TOKENS": "max_tokens",
+    "TRADINGAGENTS_PARALLEL_EXECUTION": "parallel_execution_enabled",
+    "TRADINGAGENTS_MAX_PARALLEL_CALLS": "max_parallel_calls",
     # Provider-specific reasoning/thinking knobs (None = each provider's own
     # default). Settable here for non-interactive runs; the CLI also offers an
     # interactive choice, which is skipped when the matching var is set.
@@ -132,6 +134,11 @@ def build_default_config() -> dict:
             # Checkpoint/resume: when True, LangGraph saves state after each node
             # so a crashed run can resume from the last successful step.
             "checkpoint_enabled": False,
+            # Parallel execution: when True, independent agent nodes (e.g. IPO Auditor &
+            # Bull/Bear Debate, or multi-analyst sweeps) fire concurrently via thread workers.
+            # Compatible with Colab OLLAMA_NUM_PARALLEL and cloud API concurrency.
+            "parallel_execution_enabled": True,
+            "max_parallel_calls": 4,
             # Output language for analyst reports and final decision
             # Internal agent debate stays in English for reasoning quality
             "output_language": "English",
