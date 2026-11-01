@@ -776,8 +776,13 @@ class WebDashboardHandler(BaseHTTPRequestHandler):
                             "scheme_type": details.get("scheme_type"),
                             "isin_growth": details.get("isin_growth"),
                         }
+                print(
+                    f"📊 [API /api/mf/details] Code='{code}' -> NAV=₹{details.get('latest_nav')} ({details.get('scheme_name')})",
+                    flush=True,
+                )
                 self._send_json(details)
             except Exception as exc:
+                print(f"❌ [API /api/mf/details ERROR] Code='{code}': {exc}", flush=True)
                 self._send_json({"error": str(exc)}, status=HTTPStatus.INTERNAL_SERVER_ERROR)
 
         elif path == "/api/etf/details":
@@ -792,8 +797,13 @@ class WebDashboardHandler(BaseHTTPRequestHandler):
                 from tradingagents.dataflows.vendors.etf_vendor import get_etf_details
 
                 details = get_etf_details(ticker)
+                print(
+                    f"📊 [API /api/etf/details] Ticker='{ticker}' -> Price=₹{details.get('current_price')} (Turnover=₹{details.get('turnover_cr')} Cr, Peers={len(details.get('peers', []))})",
+                    flush=True,
+                )
                 self._send_json(details)
             except Exception as exc:
+                print(f"❌ [API /api/etf/details ERROR] Ticker='{ticker}': {exc}", flush=True)
                 self._send_json({"error": str(exc)}, status=HTTPStatus.INTERNAL_SERVER_ERROR)
 
         elif path == "/api/portfolio/download":
@@ -1812,22 +1822,6 @@ DASHBOARD_HTML = """<!doctype html>
         runBtn.innerHTML = '<i class="fa-solid fa-play"></i> Run Multi-Agent Analysis';
       }
     }
-        const data = await res.json();
-        if (data.error) {
-          alert(data.error);
-          runBtn.disabled = false;
-          runBtn.innerHTML = '<i class="fa-solid fa-play"></i> Run Multi-Agent Analysis';
-          return;
-        }
-
-        switchTab('live');
-        startPolling();
-      } catch (err) {
-        alert('Failed to connect: ' + err);
-        runBtn.disabled = false;
-        runBtn.innerHTML = '<i class="fa-solid fa-play"></i> Run Multi-Agent Analysis';
-      }
-    }
 
     function startPolling() {
       if (pollInterval) clearInterval(pollInterval);
@@ -1949,13 +1943,16 @@ DASHBOARD_HTML = """<!doctype html>
       const q = document.getElementById('mf-query').value.trim();
       if (!q) return;
 
+      console.log('📊 [MF Client] Fetching Mutual Fund details for:', q);
       const resultsDiv = document.getElementById('mf-results');
       resultsDiv.classList.add('hidden');
 
       try {
         const res = await fetch(`/api/mf/details?code=${encodeURIComponent(q)}`);
         const data = await res.json();
+        console.log('📊 [MF Client] Received data:', data);
         if (data.error) {
+          console.error('❌ [MF Client] API Error:', data.error);
           alert('Mutual Fund error: ' + data.error);
           return;
         }
@@ -1967,6 +1964,7 @@ DASHBOARD_HTML = """<!doctype html>
         const nav = (data.latest_nav !== undefined && data.latest_nav !== null) ? data.latest_nav : data.current_nav;
         const navDate = data.nav_date || data.last_updated || 'Latest';
         const ret = data.returns_cagr || data.returns || {};
+        console.log('📊 [MF Client] Parsed Trailing Returns:', ret);
 
         document.getElementById('mf-scheme-name').innerText = schemeName;
         document.getElementById('mf-meta').innerText = `${fundHouse} • ${category}`;
@@ -1984,6 +1982,7 @@ DASHBOARD_HTML = """<!doctype html>
 
         resultsDiv.classList.remove('hidden');
       } catch (err) {
+        console.error('❌ [MF Client Error] Exception:', err);
         alert('Failed to load Mutual Fund details: ' + err);
       }
     }
@@ -2019,13 +2018,16 @@ DASHBOARD_HTML = """<!doctype html>
       const ticker = document.getElementById('etf-input').value.trim();
       if (!ticker) return;
 
+      console.log('📊 [ETF Client] Fetching ETF details for:', ticker);
       const resDiv = document.getElementById('etf-results');
       resDiv.classList.add('hidden');
 
       try {
         const res = await fetch(`/api/etf/details?ticker=${encodeURIComponent(ticker)}`);
         const data = await res.json();
+        console.log('📊 [ETF Client] Received data:', data);
         if (data.error) {
+          console.error('❌ [ETF Client] API Error:', data.error);
           alert('ETF error: ' + data.error);
           return;
         }
@@ -2119,6 +2121,7 @@ DASHBOARD_HTML = """<!doctype html>
 
         // Trailing Returns
         const ret = data.returns || {};
+        console.log('📊 [ETF Client] Trailing returns data:', ret);
         setReturn('etf-ret-1w', ret['1W']);
         setReturn('etf-ret-1m', ret['1M']);
         setReturn('etf-ret-3m', ret['3M']);
@@ -2162,6 +2165,7 @@ DASHBOARD_HTML = """<!doctype html>
 
         resDiv.classList.remove('hidden');
       } catch (err) {
+        console.error('❌ [ETF Client Error] Exception:', err);
         alert('Failed to load ETF: ' + err);
       }
     }
