@@ -868,7 +868,7 @@ class WebDashboardHandler(BaseHTTPRequestHandler):
                 or query.get("ticker", [""])[0].strip()
                 or query.get("code", [""])[0].strip()
                 or query.get("q", [""])[0].strip()
-                or "SWIGGY"
+                or "JPL"
             )
             try:
                 from tradingagents.dataflows.vendors.ipo_vendor import get_ipo_details
@@ -1718,20 +1718,25 @@ DASHBOARD_HTML = """<!doctype html>
         <div class="md:col-span-6 relative">
           <label class="block text-xs font-medium text-slate-300 mb-1.5">Search IPO Company or DRHP Symbol</label>
           <div class="flex gap-2">
-            <input type="text" id="ipo-query" value="SWIGGY" placeholder="e.g. Swiggy, NTPC Green, Hyundai, Afcons..." class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:border-purple-500 focus:outline-none uppercase">
+            <input type="text" id="ipo-query" value="BLSPOLYMER" placeholder="e.g. BLS Polymer, Jio Platforms, Ather, Swiggy, NTPC Green..." class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:border-purple-500 focus:outline-none uppercase">
             <button onclick="fetchIPODetails()" class="px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-semibold text-xs flex items-center gap-2 transition cursor-pointer">
               <i class="fa-solid fa-magnifying-glass"></i> Inspect DRHP
             </button>
           </div>
         </div>
         <div class="md:col-span-6">
-          <label class="block text-xs font-medium text-slate-300 mb-1.5">Marquee Active & Benchmark IPOs</label>
-          <div class="flex flex-wrap gap-1.5">
-            <button onclick="loadIPO('SWIGGY')" class="px-2.5 py-1 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-purple-300 border border-purple-800/80 transition">Swiggy Ltd (Quick Comm)</button>
-            <button onclick="loadIPO('NTPCGREEN')" class="px-2.5 py-1 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-teal-300 border border-teal-800/80 transition">NTPC Green (PSU Solar)</button>
-            <button onclick="loadIPO('HYUNDAI')" class="px-2.5 py-1 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-cyan-800/80 transition">Hyundai India (Auto)</button>
-            <button onclick="loadIPO('AFCONS')" class="px-2.5 py-1 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-rose-300 border border-rose-800/80 transition">Afcons Infra (EPC)</button>
-            <button onclick="loadIPO('TATATECH')" class="px-2.5 py-1 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-800/80 transition">Tata Tech (Benchmark)</button>
+          <label class="block text-xs font-medium text-slate-300 mb-1.5 flex items-center justify-between">
+            <span>Live Active & Upcoming Indian IPOs (Auto-Discovered)</span>
+            <button onclick="loadIPODirectory(true)" class="text-[10px] text-purple-400 hover:text-purple-300 flex items-center gap-1 cursor-pointer">
+              <i class="fa-solid fa-rotate"></i> Live Refresh
+            </button>
+          </label>
+          <div id="ipo-presets-container" class="flex flex-wrap gap-1.5">
+            <button onclick="loadIPO('BLS Polymers')" class="px-2.5 py-1 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-emerald-800/80 transition">BLS Polymer (Closed • GMP ₹70)</button>
+            <button onclick="loadIPO('Bombay Coated')" class="px-2.5 py-1 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-teal-300 border border-teal-800/80 transition">Bombay Coated (Open • GMP ₹7)</button>
+            <button onclick="loadIPO('Maxwell Engineering')" class="px-2.5 py-1 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-purple-300 border border-purple-800/80 transition">Maxwell Eng (Open • GMP ₹70)</button>
+            <button onclick="loadIPO('HGS (India)')" class="px-2.5 py-1 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-cyan-800/80 transition">HGS India (Open • GMP ₹30)</button>
+            <button onclick="loadIPO('JPL')" class="px-2.5 py-1 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-blue-300 border border-blue-800/80 transition">Jio Platforms (Listed)</button>
           </div>
         </div>
       </div>
@@ -1740,16 +1745,73 @@ DASHBOARD_HTML = """<!doctype html>
     <!-- IPO Results Container -->
     <div id="ipo-results" class="space-y-6">
 
+      <!-- Already Listed Company Warning Banner -->
+      <div id="ipo-listed-alert" class="hidden p-5 rounded-2xl bg-blue-950/40 border border-blue-500/40 shadow-xl space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-blue-500/20 border border-blue-500/30 flex items-center justify-center text-blue-400 text-lg">
+              <i class="fa-solid fa-circle-check"></i>
+            </div>
+            <div>
+              <div class="flex items-center gap-2">
+                <h4 class="text-sm font-bold text-white">Already Listed on NSE / BSE</h4>
+                <span id="ipo-listed-badge" class="px-2 py-0.5 rounded text-[11px] font-mono font-bold bg-blue-500/20 text-blue-300 border border-blue-500/40">JPL.NS</span>
+              </div>
+              <p class="text-xs text-blue-200/80 mt-0.5">
+                This security has completed its IPO and actively trades on the secondary market. Pre-IPO ASBA bidding and Grey Market Premiums (GMP) are closed.
+              </p>
+            </div>
+          </div>
+          <button id="btn-switch-stock-banner" onclick="switchToStockAnalysis()" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs flex items-center gap-2 shadow-lg shadow-blue-600/30 transition cursor-pointer">
+            <i class="fa-solid fa-arrow-right-arrow-left"></i> Switch to Stock Analysis
+          </button>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1 text-xs">
+          <div class="p-2.5 rounded-lg bg-slate-950/80 border border-blue-900/40">
+            <span class="text-[10px] text-slate-400 uppercase font-semibold">Listing Date</span>
+            <div id="ipo-listed-date" class="text-xs font-bold text-white mt-0.5">28 Oct 2026</div>
+          </div>
+          <div class="p-2.5 rounded-lg bg-slate-950/80 border border-blue-900/40">
+            <span class="text-[10px] text-slate-400 uppercase font-semibold">Issue Price</span>
+            <div id="ipo-listed-issue-price" class="text-xs font-bold text-slate-200 mt-0.5">₹1,119.00</div>
+          </div>
+          <div class="p-2.5 rounded-lg bg-slate-950/80 border border-blue-900/40">
+            <span class="text-[10px] text-slate-400 uppercase font-semibold">Listing Debut</span>
+            <div id="ipo-listed-debut" class="text-xs font-bold text-emerald-400 mt-0.5">+21.36% (₹1,358)</div>
+          </div>
+          <div class="p-2.5 rounded-lg bg-slate-950/80 border border-blue-900/40">
+            <span class="text-[10px] text-slate-400 uppercase font-semibold">Live CMP</span>
+            <div id="ipo-listed-cmp" class="text-xs font-bold text-cyan-300 mt-0.5">₹1,431.30</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- No Active DRHP / Not Found Alert -->
+      <div id="ipo-not-found-alert" class="hidden p-6 rounded-2xl bg-slate-900 border border-amber-500/40 shadow-xl text-center space-y-3">
+        <div class="w-12 h-12 rounded-full bg-amber-500/20 text-amber-400 border border-amber-500/30 flex items-center justify-center mx-auto text-xl">
+          <i class="fa-solid fa-triangle-exclamation"></i>
+        </div>
+        <h4 class="text-base font-bold text-white" id="ipo-not-found-title">No Active DRHP Prospectus Found</h4>
+        <p class="text-xs text-slate-400 max-w-lg mx-auto" id="ipo-not-found-desc">
+          No public DRHP prospectus or upcoming IPO filing was found matching your query. If this company is already actively trading on NSE/BSE, search for its symbol in Stock Analysis.
+        </p>
+        <div class="pt-2 flex justify-center gap-3">
+          <button onclick="switchToStockAnalysis()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs flex items-center gap-2 border border-slate-700 cursor-pointer">
+            <i class="fa-solid fa-chart-line text-purple-400"></i> Search in Stock Analysis
+          </button>
+        </div>
+      </div>
+
       <!-- Top Header & Actions -->
       <div class="p-6 rounded-2xl bg-slate-900 border border-slate-800 shadow-xl flex flex-wrap items-center justify-between gap-4">
         <div class="space-y-1">
           <div class="flex flex-wrap items-center gap-2">
-            <h3 id="ipo-name" class="text-2xl font-extrabold text-white">Swiggy Limited</h3>
-            <span id="ipo-status" class="px-2.5 py-0.5 rounded text-[11px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30 animate-pulse">Bidding Open (Day 2)</span>
-            <span id="ipo-sector" class="px-2 py-0.5 rounded text-[11px] bg-slate-800 text-slate-300 border border-slate-700">Tech / Quick Commerce</span>
+            <h3 id="ipo-name" class="text-2xl font-extrabold text-white">Jio Platforms Limited</h3>
+            <span id="ipo-status" class="px-2.5 py-0.5 rounded text-[11px] font-bold bg-blue-500/20 text-blue-300 border border-blue-500/30">Already Listed on NSE/BSE</span>
+            <span id="ipo-sector" class="px-2 py-0.5 rounded text-[11px] bg-slate-800 text-slate-300 border border-slate-700">Telecom & Digital Platforms</span>
             <span id="ipo-exchange" class="px-2 py-0.5 rounded text-[11px] bg-slate-800 text-slate-400 border border-slate-700 font-mono">NSE / BSE</span>
           </div>
-          <p id="ipo-dates" class="text-xs text-slate-400">Issue Period: 06 Nov 2026 – 08 Nov 2026 • Allotment: 11 Nov • Listing: 13 Nov 2026</p>
+          <p id="ipo-dates" class="text-xs text-slate-400">Issue: 21–23 Oct 2026 • Allotment: 26 Oct • Listed: 28 Oct 2026</p>
         </div>
 
         <div class="flex items-center gap-4">
@@ -1758,8 +1820,8 @@ DASHBOARD_HTML = """<!doctype html>
           </button>
           <div class="text-right">
             <div class="text-[11px] text-slate-400 uppercase tracking-wider">Price Band</div>
-            <div id="ipo-band" class="text-xl font-bold text-white">₹371 — ₹390</div>
-            <div id="ipo-lot" class="text-[10px] text-slate-500">Lot: 38 Shares (Min ₹14,820)</div>
+            <div id="ipo-band" class="text-xl font-bold text-white">₹1,065 — ₹1,119</div>
+            <div id="ipo-lot" class="text-[10px] text-slate-500">Lot: 12 Shares (Min ₹13,428)</div>
           </div>
         </div>
       </div>
@@ -2132,8 +2194,11 @@ DASHBOARD_HTML = """<!doctype html>
       });
       const panel = document.getElementById(`view-${tab}`);
       if (panel) panel.classList.remove('hidden');
-      if (tab === 'ipo' && (!document.getElementById('ipo-name') || document.getElementById('ipo-name').innerText === '')) {
-        fetchIPODetails();
+      if (tab === 'ipo') {
+        loadIPODirectory();
+        if (!document.getElementById('ipo-name') || document.getElementById('ipo-name').innerText === '') {
+          fetchIPODetails();
+        }
       }
     }
 
@@ -2738,9 +2803,54 @@ DASHBOARD_HTML = """<!doctype html>
     // ==========================================
     // IPO CLIENT LOGIC
     // ==========================================
+    async function loadIPODirectory(forceRefresh = false) {
+      try {
+        const res = await fetch('/api/ipo/directory');
+        const ipos = await res.json();
+        if (!Array.isArray(ipos) || ipos.length === 0) return;
+        const container = document.getElementById('ipo-presets-container');
+        if (!container) return;
+        container.innerHTML = '';
+        ipos.slice(0, 10).forEach(item => {
+          const btn = document.createElement('button');
+          btn.onclick = () => loadIPO(item.name || item.symbol);
+          const gmpStr = item.gmp && item.gmp > 0 ? `+₹${item.gmp}` : 'GMP ₹0';
+          const stBadge = item.status || 'Active';
+          let colorClass = 'text-purple-300 border-purple-800/80';
+          if (stBadge === 'Open') colorClass = 'text-emerald-300 border-emerald-800/80';
+          else if (item.is_listed) colorClass = 'text-blue-300 border-blue-800/80';
+          else if (item.gmp > 20) colorClass = 'text-teal-300 border-teal-800/80';
+
+          btn.className = `px-2.5 py-1 rounded text-[11px] bg-slate-800 hover:bg-slate-700 ${colorClass} border transition cursor-pointer`;
+          btn.innerText = `${item.name.replace(' Limited', '').replace(' Ltd', '')} (${stBadge} • ${gmpStr})`;
+          container.appendChild(btn);
+        });
+      } catch (e) {
+        console.warn('Failed to load live IPO directory:', e);
+      }
+    }
+
     function loadIPO(symbol) {
       document.getElementById('ipo-query').value = symbol;
       fetchIPODetails();
+    }
+
+    let currentIPOLabeledTicker = '';
+
+    function switchToStockAnalysis(ticker) {
+      const sym = ticker || currentIPOLabeledTicker || (document.getElementById('ipo-listed-badge') ? document.getElementById('ipo-listed-badge').innerText.trim() : '') || 'JPL.NS';
+      switchNav('ticker');
+      const tInput = document.getElementById('ticker-input');
+      if (tInput) {
+        tInput.value = sym;
+      }
+      const assetSelect = document.getElementById('asset-type-select');
+      if (assetSelect) {
+        assetSelect.value = 'stock';
+        if (typeof updateAssetPresets === 'function') {
+          updateAssetPresets();
+        }
+      }
     }
 
     function launchIPOAnalysis() {
@@ -2754,7 +2864,7 @@ DASHBOARD_HTML = """<!doctype html>
     }
 
     async function fetchIPODetails() {
-      const q = (document.getElementById('ipo-query') ? document.getElementById('ipo-query').value.trim() : '') || 'SWIGGY';
+      const q = (document.getElementById('ipo-query') ? document.getElementById('ipo-query').value.trim() : '') || 'JPL';
       if (!q) return;
 
       console.log('🚀 [IPO Client] Fetching IPO details for:', q);
@@ -2765,10 +2875,74 @@ DASHBOARD_HTML = """<!doctype html>
         const res = await fetch(`/api/ipo/details?symbol=${encodeURIComponent(q)}`);
         const data = await res.json();
         console.log('🚀 [IPO Client] Received IPO data:', data);
-        if (data.error) {
+        if (data.error && data.found !== false) {
           console.error('❌ [IPO Client] API Error:', data.error);
           alert('IPO error: ' + data.error);
           return;
+        }
+
+        const notFoundDiv = document.getElementById('ipo-not-found-alert');
+        const listedAlert = document.getElementById('ipo-listed-alert');
+
+        if (data.found === false) {
+          if (notFoundDiv) {
+            notFoundDiv.classList.remove('hidden');
+            const desc = document.getElementById('ipo-not-found-desc');
+            if (desc && data.error) desc.innerText = data.error;
+          }
+          if (listedAlert) listedAlert.classList.add('hidden');
+          document.getElementById('ipo-name').innerText = data.name || q;
+          const st = document.getElementById('ipo-status');
+          if (st) {
+            st.innerText = 'Unregistered / Not Found';
+            st.className = 'px-2.5 py-0.5 rounded text-[11px] font-bold border bg-slate-800 text-slate-400 border-slate-700';
+          }
+          document.getElementById('ipo-sector').innerText = 'Unregistered';
+          document.getElementById('ipo-exchange').innerText = 'NSE / BSE';
+          document.getElementById('ipo-dates').innerText = 'No active DRHP prospectus on file';
+          document.getElementById('ipo-band').innerText = 'N/A';
+          document.getElementById('ipo-lot').innerText = '--';
+          const vb = document.getElementById('ipo-verdict-badge');
+          if (vb) {
+            vb.innerHTML = '<i class="fa-solid fa-circle-question"></i> NO ACTIVE IPO FOUND';
+            vb.className = 'px-3.5 py-1.5 rounded-lg text-xs font-black border flex items-center gap-1.5 bg-slate-800 text-slate-400 border-slate-700';
+          }
+          document.getElementById('ipo-bidding-rule').innerText = data.bidding_rule || 'No active IPO bidding available';
+          document.getElementById('ipo-exit-rule').innerText = 'N/A';
+          document.getElementById('ipo-longterm-verdict').innerText = 'Search company in Stock Analysis if already listed.';
+          document.getElementById('ipo-gmp').innerText = '--';
+          document.getElementById('ipo-gain-pct').innerText = '--';
+          document.getElementById('ipo-est-price').innerText = '--';
+          document.getElementById('ipo-sub-total').innerText = '--';
+          document.getElementById('ipo-qib').innerText = '--';
+          document.getElementById('ipo-nii').innerText = '--';
+          document.getElementById('ipo-retail').innerText = '--';
+          document.getElementById('ipo-size').innerText = '--';
+          document.getElementById('ipo-ofs-flag').innerText = '--';
+          if (resDiv) resDiv.classList.remove('hidden');
+          return;
+        }
+
+        if (notFoundDiv) notFoundDiv.classList.add('hidden');
+
+        // Check if already listed
+        currentIPOLabeledTicker = data.listed_ticker || (data.is_listed ? `${data.symbol}.NS` : '');
+        if (data.is_listed) {
+          if (listedAlert) listedAlert.classList.remove('hidden');
+          const badge = document.getElementById('ipo-listed-badge');
+          if (badge) badge.innerText = currentIPOLabeledTicker || data.symbol;
+          const lDate = document.getElementById('ipo-listed-date');
+          if (lDate) lDate.innerText = data.listing_date || 'Listed';
+          const iPrice = document.getElementById('ipo-listed-issue-price');
+          if (iPrice) iPrice.innerText = data.issue_price ? `₹${parseFloat(data.issue_price).toLocaleString('en-IN', {minimumFractionDigits: 2})}` : '--';
+          const debut = document.getElementById('ipo-listed-debut');
+          if (debut) debut.innerText = data.listing_gain_str || (data.listing_price ? `₹${data.listing_price}` : 'Completed');
+          const cmpElem = document.getElementById('ipo-listed-cmp');
+          if (cmpElem) {
+            cmpElem.innerText = data.cmp ? `₹${parseFloat(data.cmp).toLocaleString('en-IN', {minimumFractionDigits: 2})}` : 'Active on NSE/BSE';
+          }
+        } else {
+          if (listedAlert) listedAlert.classList.add('hidden');
         }
 
         // Header and badges
@@ -2782,7 +2956,7 @@ DASHBOARD_HTML = """<!doctype html>
         document.getElementById('ipo-exchange').innerText = data.exchange || 'NSE / BSE';
         document.getElementById('ipo-dates').innerText = data.dates_summary || (data.issue_period ? `Issue Period: ${data.issue_period}` : '');
         document.getElementById('ipo-band').innerText = data.price_band_str || `₹${data.min_price} — ₹${data.cut_off_price}`;
-        document.getElementById('ipo-lot').innerText = `Lot: ${data.lot_size} Shares (Min ₹${parseFloat(data.min_investment || 0).toLocaleString()})`;
+        document.getElementById('ipo-lot').innerText = data.lot_size ? `Lot: ${data.lot_size} Shares (Min ₹${parseFloat(data.min_investment || 0).toLocaleString('en-IN')})` : '--';
 
         // 4 Action Verdict & Execution Plan Banner
         const vb = document.getElementById('ipo-verdict-badge');
@@ -2795,10 +2969,16 @@ DASHBOARD_HTML = """<!doctype html>
         document.getElementById('ipo-longterm-verdict').innerText = data.longterm_reasoning || 'Evaluated by 3-agent committee';
 
         // Row 1 Highlights
-        const gmpVal = parseFloat(data.gmp || 0);
-        document.getElementById('ipo-gmp').innerText = `${gmpVal >= 0 ? '+' : ''}₹${gmpVal.toFixed(2)}`;
-        document.getElementById('ipo-gain-pct').innerText = data.listing_gain_str || `(${data.listing_gain_pct}% Est. Gain)`;
-        document.getElementById('ipo-est-price').innerText = `₹${parseFloat(data.estimated_listing_price || 0).toFixed(2)}`;
+        if (data.is_listed) {
+          document.getElementById('ipo-gmp').innerText = 'Closed';
+          document.getElementById('ipo-gain-pct').innerText = '(Secondary Trading)';
+          document.getElementById('ipo-est-price').innerText = data.cmp ? `₹${parseFloat(data.cmp).toFixed(2)} (CMP)` : (data.listing_price ? `₹${parseFloat(data.listing_price).toFixed(2)} (Debut)` : 'Secondary Market');
+        } else {
+          const gmpVal = parseFloat(data.gmp || 0);
+          document.getElementById('ipo-gmp').innerText = `${gmpVal >= 0 ? '+' : ''}₹${gmpVal.toFixed(2)}`;
+          document.getElementById('ipo-gain-pct').innerText = data.listing_gain_str || `(${data.listing_gain_pct}% Est. Gain)`;
+          document.getElementById('ipo-est-price').innerText = `₹${parseFloat(data.estimated_listing_price || 0).toFixed(2)}`;
+        }
 
         document.getElementById('ipo-sub-total').innerText = data.subscription_total || '--';
         document.getElementById('ipo-qib').innerText = data.subscription_qib || '--';

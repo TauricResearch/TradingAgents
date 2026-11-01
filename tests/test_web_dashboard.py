@@ -253,9 +253,11 @@ def test_dashboard_ipo_directory_and_details():
     assert isinstance(ipos, list)
     assert len(ipos) >= 5
     symbols = [x.get("symbol") for x in ipos]
+    assert "JPL" in symbols
     assert "SWIGGY" in symbols
+    assert "ATHER" in symbols
 
-    # 2. Test /api/ipo/details
+    # 2. Test /api/ipo/details for already listed stock (Swiggy)
     det_handler = DummyHandler("GET", "/api/ipo/details?symbol=SWIGGY")
     det_handler.do_GET()
 
@@ -263,9 +265,31 @@ def test_dashboard_ipo_directory_and_details():
     data = json.loads(det_handler.wfile.getvalue().decode("utf-8"))
     assert data["symbol"] == "SWIGGY"
     assert data["name"] == "Swiggy Limited"
-    assert data["action_verdict"] == "FLIP ONLY"
+    assert data["is_listed"] is True
+    assert data["action_verdict"] == "ALREADY LISTED — SWITCH TO STOCK ANALYSIS"
     assert data["fresh_pct"] == 39.7
     assert data["ofs_pct"] == 60.3
     assert data["promoter_exit_flag"] is True
     assert len(data["qoq_financials"]) == 4
     assert len(data["peers"]) >= 2
+
+    # 3. Test /api/ipo/details for verified Jio Platforms (JPL)
+    jpl_handler = DummyHandler("GET", "/api/ipo/details?symbol=JPL")
+    jpl_handler.do_GET()
+    assert jpl_handler.response_status == HTTPStatus.OK
+    jpl_data = json.loads(jpl_handler.wfile.getvalue().decode("utf-8"))
+    assert jpl_data["name"] == "Jio Platforms Limited"
+    assert jpl_data["is_listed"] is True
+    assert jpl_data["issue_price"] == 1119.0
+    assert jpl_data["listing_price"] == 1358.0
+    assert jpl_data["issue_size_cr"] == 30213.0
+    assert jpl_data["lot_size"] == 12
+
+    # 4. Test /api/ipo/details for upcoming unlisted IPO (Ather)
+    ather_handler = DummyHandler("GET", "/api/ipo/details?symbol=ATHER")
+    ather_handler.do_GET()
+    assert ather_handler.response_status == HTTPStatus.OK
+    ather_data = json.loads(ather_handler.wfile.getvalue().decode("utf-8"))
+    assert ather_data["symbol"] == "ATHER"
+    assert ather_data["is_listed"] is False
+    assert ather_data["action_verdict"] == "FLIP ONLY"
