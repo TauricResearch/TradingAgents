@@ -251,10 +251,10 @@ def get_indicators(
     as_of_date: Annotated[str, "The current trading date you are trading on, YYYY-mm-dd"],
     look_back_days: Annotated[int, "how many days to look back"],
 ) -> str:
-    from tradingagents.dataflows.vendors.yahoo.market import get_stock_stats_indicators_window
+    from tradingagents.dataflows.vendors.vnstock_quant_engine import indicator_window
 
     _market_code(symbol)
-    return get_stock_stats_indicators_window(symbol, indicator, as_of_date, look_back_days, loader=load_ohlcv)
+    return indicator_window(symbol, indicator, as_of_date, look_back_days, load_ohlcv)
 
 
 # --- statements ------------------------------------------------------------------------------
@@ -421,8 +421,11 @@ def _yahoo_ratios(code: str) -> dict:
 def valuation_lines(code: str, as_of_date: str | None = None) -> list[str]:
     """P/E, P/B, EPS, book value per share, ROE and growth, computed from the latest
     filed statements (vnstock), the listed share count and the last price (TCBS when
-    signed in), with Yahoo's trailing figures beside them for a cross-check."""
-    from tradingagents.screen import fundamental_metrics
+    signed in), with Yahoo's trailing figures beside them for a cross-check. The
+    ratios are vnstock_quant's when it computes them (with ROA, margins, current
+    ratio and leverage besides), else this module's own arithmetic."""
+    from tradingagents.dataflows.vendors import vnstock_quant_engine
+    from tradingagents.screen import _filed_by, fundamental_metrics
 
     vn = _vnstock()
     equity = vn.Fundamental().equity(code)
@@ -442,13 +445,17 @@ def valuation_lines(code: str, as_of_date: str | None = None) -> list[str]:
     lines = [f"\nValuation (computed from statements filed through {metrics.get('latest_period') or 'n/a'}, "
              f"price and share count from {source}):",
              f"Price: {fmt(price, 0)} VND; listed shares: {fmt(shares, 0)}; market cap: {fmt(metrics.get('market_cap'), 0)} VND",
-             f"Net profit, trailing 4 quarters (parent shareholders): {fmt(ttm, 0)} VND; "
-             f"EPS (TTM): {fmt(ttm / shares if ttm and shares else None, 0)} VND",
-             f"P/E (TTM): {fmt(metrics.get('pe'))}; P/B: {fmt(metrics.get('pb'), 2)}; "
-             f"book value per share: {fmt(book / shares if book and shares else None, 0)} VND; "
-             f"ROE (TTM): {fmt(metrics['roe'] * 100 if metrics.get('roe') is not None else None)}%",
-             f"Profit growth: latest quarter on a year earlier {fmt(metrics['profit_growth_q'] * 100 if metrics.get('profit_growth_q') is not None else None)}%; "
-             f"revenue growth, same basis: {fmt(metrics['revenue_growth_q'] * 100 if metrics.get('revenue_growth_q') is not None else None)}%"]
+             f"Net profit, trailing 4 quarters (parent shareholders): {fmt(ttm, 0)} VND"]
+    quant = vnstock_quant_engine.ratio_lines(code, _filed_by(income, as_of_date), _filed_by(balance, as_of_date),
+                                             price, shares, as_of_date)
+    lines += quant or [
+        f"EPS (TTM): {fmt(ttm / shares if ttm and shares else None, 0)} VND",
+        f"P/E (TTM): {fmt(metrics.get('pe'))}; P/B: {fmt(metrics.get('pb'), 2)}; "
+        f"book value per share: {fmt(book / shares if book and shares else None, 0)} VND; "
+        f"ROE (TTM): {fmt(metrics['roe'] * 100 if metrics.get('roe') is not None else None)}%"]
+    lines.append(
+        f"Profit growth: latest quarter on a year earlier {fmt(metrics['profit_growth_q'] * 100 if metrics.get('profit_growth_q') is not None else None)}%; "
+        f"revenue growth, same basis: {fmt(metrics['revenue_growth_q'] * 100 if metrics.get('revenue_growth_q') is not None else None)}%")
     yahoo = _yahoo_ratios(code) if not is_historical(as_of_date) else {}
     if any(v is not None for v in yahoo.values()):
         lines.append(f"Yahoo Finance, trailing, for comparison: P/E {fmt(yahoo.get('trailingPE'))}; "

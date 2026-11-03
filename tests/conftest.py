@@ -77,6 +77,17 @@ def _no_network(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_vnstock_quant(monkeypatch):
+    """vnstock_quant counts its computations against the user's daily trial and
+    checks its rights online; the suite computes without it unless a test fakes it."""
+    from tradingagents.dataflows.vendors import vnstock_quant_engine
+
+    monkeypatch.setattr(vnstock_quant_engine, "_library", lambda: None)
+    monkeypatch.setattr(vnstock_quant_engine, "_stopped", None)
+    monkeypatch.setattr(vnstock_quant_engine, "_computed", {})
+
+
+@pytest.fixture(autouse=True)
 def _at_a_terminal(monkeypatch):
     """Tests of the interactive steps run as if at a terminal; pytest's stdin is
     not one. A test of an unattended run sets isatty to False itself."""

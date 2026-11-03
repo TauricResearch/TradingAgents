@@ -72,9 +72,12 @@ def get_stock_stats_indicators_window(
     look_back_days: Annotated[int, "how many days to look back"],
     *,
     loader=load_ohlcv,
+    compute=None,
 ) -> str:
     """An indicator's values over the window, computed by stockstats over the
-    bars ``loader`` serves (Yahoo's by default; another vendor passes its own)."""
+    bars ``loader`` serves (Yahoo's by default; another vendor passes its own).
+    ``compute(symbol, indicator, as_of_date)``, when given, is asked first for the
+    ``{date: value}`` map; it returns None to leave the indicator to stockstats."""
 
     best_ind_params = {
         # Moving Averages
@@ -160,7 +163,9 @@ def get_stock_stats_indicators_window(
 
     # Optimized: Get stock data once and calculate indicators for all dates
     try:
-        indicator_data = _get_stock_stats_bulk(symbol, indicator, as_of_date, loader=loader)
+        indicator_data = compute(symbol, indicator, as_of_date) if compute else None
+        if indicator_data is None:
+            indicator_data = _get_stock_stats_bulk(symbol, indicator, as_of_date, loader=loader)
 
         # Generate the date range we need
         current_dt = as_of_dt

@@ -12,8 +12,10 @@ Nếu chưa có môi trường ảo:
 ```bash
 uv venv --python 3.13 .venv
 uv pip install --python .venv/bin/python -e ".[dev]"
-uv pip install --python .venv/bin/python --extra-index-url https://vnstocks.com/api/packages vnstock
+uv pip install --python .venv/bin/python --extra-index-url https://vnstocks.com/api/packages vnstock vnstock_quant
 ```
+
+`vnstock_quant` (tuỳ chọn) tính chỉ báo kỹ thuật và chỉ số tài chính cho mã Việt Nam trên dữ liệu đã tải. Cấp Community tính 10 chỉ báo (SMA, EMA, RSI, MACD, Bollinger, ATR...) và 10 chỉ số (P/E, P/B, EPS, BVPS, ROE, ROA, biên gộp, biên ròng, thanh toán hiện thời, nợ/vốn chủ), chung 30 lượt/ngày. Chỉ báo hay chỉ số ngoài cấp, hết lượt, hoặc chưa cài thì tự tính như cũ (stockstats, công thức nội bộ). Lệnh `screen`/`screen-backtest` không dùng nó để khỏi tiêu hết lượt.
 
 ---
 
@@ -183,9 +185,9 @@ Mỗi ô là một lượt phân tích đầy đủ, tốn token. Kết quả ch
 
 | Dữ liệu | Mã Việt Nam | Mã Mỹ |
 |---|---|---|
-| Giá, chỉ báo | TCBS, rồi vnstock, rồi Yahoo | Yahoo |
+| Giá, chỉ báo | TCBS, rồi vnstock, rồi Yahoo; chỉ báo do vnstock_quant tính nếu có cài, không thì stockstats | Yahoo |
 | Quote trong phiên, room ngoại | TCBS | |
-| Báo cáo tài chính, P/E, P/B, EPS, ROE | vnstock (cần `VNSTOCK_API_KEY`); chỉ số được tự tính từ báo cáo đã nộp, số cổ phiếu và giá TCBS, kèm số Yahoo để đối chiếu | SEC EDGAR, rồi Yahoo |
+| Báo cáo tài chính, P/E, P/B, EPS, ROE | vnstock (cần `VNSTOCK_API_KEY`); chỉ số do vnstock_quant tính (không có thì tự tính) từ báo cáo đã nộp, số cổ phiếu và giá TCBS, kèm số Yahoo để đối chiếu | SEC EDGAR, rồi Yahoo |
 | Tin doanh nghiệp | Trang tin theo mã của CafeF (bài báo và công bố thông tin, lùi được vài tháng), rồi RSS CafeF, Vietstock, VnEconomy, VnExpress, Thanh Niên, Tuổi Trẻ | Yahoo |
 | Tin toàn cầu | Yahoo | Yahoo |
 | Tâm lý nhà đầu tư | Diễn đàn F319 (newf319.com) | StockTwits, Reddit |

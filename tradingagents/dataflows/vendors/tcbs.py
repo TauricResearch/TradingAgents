@@ -403,11 +403,11 @@ def get_indicators(
     as_of_date: Annotated[str, "The current trading date you are trading on, YYYY-mm-dd"],
     look_back_days: Annotated[int, "how many days to look back"],
 ) -> str:
-    """An indicator window computed by stockstats over TCBS bars."""
-    from tradingagents.dataflows.vendors.yahoo.market import get_stock_stats_indicators_window
+    """An indicator window over TCBS bars, computed by vnstock_quant when it will, else stockstats."""
+    from tradingagents.dataflows.vendors.vnstock_quant_engine import indicator_window
 
     vn_symbol(symbol)  # a symbol TCBS cannot serve is reported before any request
-    return get_stock_stats_indicators_window(symbol, indicator, as_of_date, look_back_days, loader=load_ohlcv)
+    return indicator_window(symbol, indicator, as_of_date, look_back_days, load_ohlcv)
 
 
 # --- the day's quote ------------------------------------------------------------------
