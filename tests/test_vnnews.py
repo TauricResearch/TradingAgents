@@ -259,3 +259,32 @@ def test_a_pass_in_which_no_feed_answered_is_not_kept(monkeypatch):
     monkeypatch.setattr(vnnews, "fetch_feed", lambda *a, **k: calls.append(1))
     assert vnnews.fetch_all() == ([], 0) and vnnews.fetch_all() == ([], 0)
     assert len(calls) == 2 * len(vnnews.FEEDS)
+
+
+@pytest.mark.unit
+def test_market_commentary_reads_the_analysts_sections_only(monkeypatch):
+    def item(section, title, when):
+        return {"title": title, "summary": f"{title} summary", "link": f"https://x/{title}", "outlet": "Vietstock",
+                "section": section, "published": datetime(2026, 11, int(when), 19, 0, tzinfo=vnnews.HANOI)}
+
+    items = [item("ý kiến chuyên gia", "Góc nhìn 03/11", 2), item("nhận định thị trường", "Nhận định 02/11", 1),
+             item("cổ tức", "DBT trả cổ tức", 2), item("phân tích kỹ thuật", "PTKT tháng trước", 1)]
+    items[3]["published"] = datetime(2026, 10, 1, tzinfo=vnnews.HANOI)                    # outside the window
+    monkeypatch.setattr(vnnews, "fetch_all", lambda: (items, 3))
+    out = vnnews.market_commentary("2026-10-31", "2026-11-03")
+    assert out.index("Góc nhìn 03/11") < out.index("Nhận định 02/11")                       # newest first
+    assert "DBT" not in out and "PTKT" not in out and "(source: Vietstock, ý kiến chuyên gia" in out
+
+
+@pytest.mark.unit
+def test_an_article_in_several_feeds_keeps_every_section(monkeypatch):
+    def feed(outlet, section, url, timeout=0):
+        return [{"title": "Góc nhìn 03/11", "summary": "", "link": "https://x/1", "outlet": outlet,
+                 "section": section, "published": datetime(2026, 11, 2, 19, 36, tzinfo=vnnews.HANOI)}]
+
+    monkeypatch.setattr(vnnews, "fetch_feed", feed)
+    items, _ = vnnews.fetch_all([("Vietstock", "chứng khoán", "a"), ("Vietstock", "ý kiến chuyên gia", "b")])
+    assert len(items) == 1 and items[0]["section"] == "chứng khoán"
+    assert items[0]["sections"] == ["chứng khoán", "ý kiến chuyên gia"]
+    monkeypatch.setattr(vnnews, "fetch_all", lambda: (items, 2))
+    assert "Góc nhìn 03/11" in vnnews.market_commentary("2026-11-02", "2026-11-03")

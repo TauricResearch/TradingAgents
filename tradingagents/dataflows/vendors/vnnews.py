@@ -62,6 +62,12 @@ FEEDS = (
     ("Vietstock", "doanh nghiệp", "https://vietstock.vn/737/doanh-nghiep.rss"),
     ("Vietstock", "tài chính", "https://vietstock.vn/757/tai-chinh.rss"),
     ("Vietstock", "kinh tế", "https://vietstock.vn/761/kinh-te.rss"),
+    ("Vietstock", "nhận định thị trường", "https://vietstock.vn/1636/nhan-dinh-phan-tich/nhan-dinh-thi-truong.rss"),
+    ("Vietstock", "phân tích kỹ thuật", "https://vietstock.vn/585/nhan-dinh-phan-tich/phan-tich-ky-thuat.rss"),
+    ("Vietstock", "ý kiến chuyên gia", "https://vietstock.vn/145/chung-khoan/y-kien-chuyen-gia.rss"),
+    ("Vietstock", "phân tích cơ bản", "https://vietstock.vn/582/nhan-dinh-phan-tich/phan-tich-co-ban.rss"),
+    ("Vietstock", "cổ tức", "https://vietstock.vn/738/doanh-nghiep/co-tuc.rss"),
+    ("Vietstock", "tăng vốn - M&A", "https://vietstock.vn/764/doanh-nghiep/tang-von-m-a.rss"),
     ("VnEconomy", "chứng khoán", "https://vneconomy.vn/chung-khoan.rss"),
     ("VnEconomy", "tài chính", "https://vneconomy.vn/tai-chinh.rss"),
     ("VnExpress", "kinh doanh", "https://vnexpress.net/rss/kinh-doanh.rss"),
@@ -69,6 +75,8 @@ FEEDS = (
     ("Tuổi Trẻ", "kinh doanh", "https://tuoitre.vn/rss/kinh-doanh.rss"),
 )
 MARKET_SECTIONS = {"chứng khoán", "cổ phiếu"}
+# Analysts' and experts' views on the market as a whole, read by the Market Strategist and the morning check.
+COMMENTARY_SECTIONS = {"nhận định thị trường", "phân tích kỹ thuật", "ý kiến chuyên gia"}
 # CafeF's news by listing: articles and the company's own disclosures, 20 a page,
 # newest first, reaching a few months back. Its robots.txt allows the path.
 CAFEF_SYMBOL_NEWS = "https://cafef.vn/du-lieu/Ajax/PageNew/News.ashx"
@@ -216,15 +224,32 @@ def _read_feeds(feeds) -> tuple[list[dict], int]:
     with ThreadPoolExecutor(max_workers=6) as pool:
         results = list(pool.map(lambda f: fetch_feed(*f), feeds))
     answered = sum(1 for r in results if r is not None)
-    seen, items = set(), []
+    # One article in several feeds is one item, carrying every section it was listed in
+    # (an expert's view is also a stock-market story); ``section`` stays the first.
+    seen: dict[str, dict] = {}
+    items = []
     for result in results:
         for item in result or []:
             key = item["link"] or item["title"]
             if key in seen:
+                if item["section"] not in seen[key]["sections"]:
+                    seen[key]["sections"].append(item["section"])
                 continue
-            seen.add(key)
+            item = {**item, "sections": [item["section"]]}
+            seen[key] = item
             items.append(item)
     return items, answered
+
+
+def market_commentary(start_date: str, end_date: str, limit: int = 8) -> str:
+    """The latest analysts' and experts' views on the market in the window, from the feeds'
+    commentary sections: title, outlet, time and summary; empty when there are none."""
+    start_dt, end_dt = datetime.strptime(start_date, "%Y-%m-%d"), datetime.strptime(end_date, "%Y-%m-%d")
+    items, _answered = fetch_all()
+    views = [i for i in items if COMMENTARY_SECTIONS & set(i.get("sections") or [i["section"]])
+             and in_window(i["published"], start_dt, end_dt)]
+    views.sort(key=lambda i: i["published"] or datetime.min.replace(tzinfo=HANOI), reverse=True)
+    return _format(views[:limit])
 
 
 # --- matching -----------------------------------------------------------------------------
