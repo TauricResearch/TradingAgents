@@ -194,9 +194,9 @@ def _frame(df) -> pd.DataFrame:
 
 def fetch_bars(code: str, start: str, end: str, kind: str = "stock") -> pd.DataFrame:
     """Daily bars between the dates, as VCI reports them: thousand VND for a listing,
-    index points for a VN30 future."""
+    index points for a VN30 future or an index (VNINDEX, VN30)."""
     vn = _vnstock()
-    market = vn.Market().futures(code) if kind == "futures" else vn.Market().equity(code)
+    market = getattr(vn.Market(), kind if kind in ("futures", "index") else "equity")(code)
     return _frame(_call(f"{code} prices", lambda: market.ohlcv(start=start, end=end)))
 
 

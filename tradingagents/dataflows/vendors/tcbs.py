@@ -706,8 +706,12 @@ def portfolio():
     data = book()
     failed = [a for a in data["accounts"] if a["error"]]
     if failed:
-        raise VendorUnavailableError("TCBS could not serve the whole book: " +
-                                     "; ".join(f"{a['accountNo']}: {a['error']}" for a in failed))
+        message = "TCBS could not serve the whole book: " + "; ".join(f"{a['accountNo']}: {a['error']}" for a in failed)
+        if all("Se info not found" in a["error"] for a in failed) and len(failed) == len(data["accounts"]):
+            # Seen for every sub-account at once while TCBS runs its overnight processing.
+            message += (". Every sub-account answered so at once, as TCBS does while it processes the day "
+                        "overnight; try again in the morning, or pass a JSON portfolio.")
+        raise VendorUnavailableError(message)
     totals: dict[str, dict] = {}
     cash_total, any_cash = 0.0, False
     for account in data["accounts"]:

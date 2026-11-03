@@ -105,10 +105,11 @@ Khác `screen` (chỉ chấm điểm bằng số), `rank` cho các mã cạnh tr
 
 1. **Sàng lọc** bằng số liệu (như `screen`).
 2. **Bối cảnh**: analyst vĩ mô và analyst ngành viết một lần cho cả rổ.
+2b. **Mức giải ngân** (tắt bằng `--no-stance`): Market Strategist đọc xu hướng VN-Index và VN30 (lợi nhuận 20/60 phiên, MA50, MA200, khoảng cách tới đỉnh 1 năm, RSI, biến động) và độ rộng của rổ (bao nhiêu mã trên MA50/MA200, tăng trong 20 phiên, khối ngoại mua/bán ròng). Agent này quyết định: bao nhiêu % vốn vào cổ phiếu **ngay**, phần còn lại giữ tiền mặt và giải ngân theo **từng đợt** với điều kiện cụ thể (ví dụ "VN-Index đóng cửa trên 1.800"), và tín hiệu để **giảm tỷ trọng**.
 3. **Thẻ mã** cho cả 30 mã: luận điểm, điểm mạnh, rủi ro, chất xúc tác, và nhãn Ứng viên / Theo dõi / Loại. Mỗi thẻ đọc cả các lần nhận định trước của mã đó.
 4. **Phân tích sâu** (tuỳ chọn `--deep N`): analyst và tranh luận Bull/Bear tới Research Manager cho N mã đầu danh sách rút gọn.
 5. **Hội đồng**: người ủng hộ tăng trưởng, người ủng hộ giá trị, người phản biện danh mục (giới hạn ngành, rủi ro trùng nhau, mã đang cầm), và trọng tài ở ranh giới hạng 10.
-6. **CIO** chốt top 10 với tỷ trọng, vùng mua, cắt lỗ; thêm 5 mã dự bị, các mã bị loại, tỷ trọng theo ngành và thay đổi so với lần trước.
+6. **CIO** chốt top 10 với tỷ trọng, vùng mua, cắt lỗ; thêm 5 mã dự bị, các mã bị loại, tỷ trọng theo ngành và thay đổi so với lần trước. Danh mục được chọn theo mức giải ngân (thận trọng thì ưu tiên mã ít biến động), và CIO nói rõ mã nào mua ngay, mã nào chờ các đợt sau. Cột "Tỷ trọng" là tỷ lệ trong phần tiền đã giải ngân; cột "Trên tổng vốn" là tỷ trọng nhân với mức giải ngân. Ví dụ giải ngân 40%, mã có tỷ trọng 25% chiếm 10% tổng vốn.
 
 ```bash
 tradingagents rank VN30 --portfolio tcbs                 # top 10, danh sách rút gọn 15 mã
@@ -116,11 +117,35 @@ tradingagents rank VN30 --deep 5 --portfolio tcbs        # thêm phân tích sâ
 tradingagents rank VN30 --top 8 --max-sector 30          # top 8, mỗi ngành tối đa 30%
 tradingagents rank VN30 --as-of 2026-06-30 --no-context  # xếp hạng như ngày đó có thể làm
 tradingagents rank VN30 --open                           # chạy xong mở luôn báo cáo HTML, không hỏi
+tradingagents rank VN30 --no-stance                      # bỏ tầng giải ngân: danh mục chiếm 100% vốn
 ```
 
-Chi phí: không có `--deep` khoảng 2–3 lượt phân tích một mã; mỗi mã `--deep` thêm khoảng 60% một lượt.
+Chi phí: không có `--deep` khoảng 2–3 lượt phân tích một mã (tầng giải ngân thêm 1 lần gọi model deep); mỗi mã `--deep` thêm khoảng 60% một lượt.
 
-Báo cáo mở đầu bằng quyết định của CIO (top 10), rồi tới tranh luận của hội đồng, thẻ từng mã và bối cảnh thị trường. Bản HTML để xem ở `~/.tradingagents/logs/reports/VN30_<thời gian>/complete_report.html` (lệnh in ra đường dẫn khi chạy xong); bản `.md` ở `~/.tradingagents/final_reports/VN30_<ngày>_<giờ>.md` cho DocGraph index; bản JSON ở `~/.tradingagents/logs/rankings/`. Sau khoảng 20 phiên, lần chạy `rank` kế tiếp tự chấm lần xếp hạng cũ (lợi nhuận top 10 so với cả rổ và ETF VN30), rút bài học, và đưa vào hội đồng.
+Báo cáo mở đầu bằng quyết định của CIO (top 10), rồi tới tranh luận của hội đồng, thẻ từng mã và bối cảnh thị trường. Bản HTML để xem ở `~/.tradingagents/logs/reports/VN30_<thời gian>/complete_report.html` (lệnh in ra đường dẫn khi chạy xong); bản `.md` ở `~/.tradingagents/final_reports/VN30_<ngày>_<giờ>.md` cho DocGraph index; bản JSON ở `~/.tradingagents/logs/rankings/`. Sau khoảng 20 phiên, lần chạy `rank` kế tiếp tự chấm lần xếp hạng cũ (lợi nhuận top 10 so với cả rổ và ETF VN30, và lợi nhuận trên tổng vốn khi tính phần tiền mặt), rút bài học (kể cả việc giữ tiền mặt là đúng hay sai), và đưa vào hội đồng lẫn Market Strategist. Khi chấm, tiền mặt được tính lợi nhuận 0 và các đợt giải ngân sau không được mô phỏng lại.
+
+### Trí nhớ: memory log và DocGraph
+
+- **Thẻ mã** đọc 2 lần nhận định gần nhất của mã đó, lấy từ `final_reports`. Mỗi lần nhận định đã có kết quả thì kèm lợi nhuận và bài học từ memory log.
+- **Hội đồng và CIO** đọc thêm các đoạn trích từ những lần phân tích đầy đủ trước của mỗi mã trong danh sách rút gọn (luận điểm, rủi ro, giá mục tiêu, cắt lỗ). Các đoạn này lấy từ DocGraph bằng tìm kiếm theo ngữ nghĩa. Mã chạy `--deep` tự đọc phần này trong lần phân tích của nó.
+- **Market Strategist** đọc các đoạn trích từ các báo cáo `VN30_*.md` trước (nhận định thị trường, mức giải ngân, lý do) để xem lần trước đúng hay sai.
+
+Phần đọc từ DocGraph cần `TRADINGAGENTS_DOCGRAPH_URL` và server DocGraph đang chạy. Server tắt thì các phần này được bỏ qua, lần chạy vẫn tiếp tục.
+
+### Theo dõi các đợt giải ngân
+
+Mỗi đợt giải ngân (và điều kiện giảm tỷ trọng) có thể có thêm một điều kiện máy kiểm tra được, ví dụ `VNINDEX >= 1,800.00, 2 closes in a row`. `rank-watch` đọc kế hoạch của lần xếp hạng gần nhất, đối chiếu với giá đóng cửa của VN-Index và VN30 từ ngày xếp hạng tới nay, rồi in đợt nào đã đạt (kèm ngày), đợt nào chưa (cách bao nhiêu %), và mức giải ngân theo kế hoạch hôm nay. Lệnh không gọi model nên không tốn chi phí. Đợt có điều kiện không phải mức chỉ số (khối ngoại, độ rộng thị trường) được đánh dấu "tự kiểm tra".
+
+```bash
+tradingagents rank-watch VN30
+tradingagents rank-watch VN30 --as-of 2026-11-05     # như ngày đó
+```
+
+Muốn tự chạy mỗi ngày sau giờ đóng cửa (15:15 thứ 2 đến thứ 6), thêm vào `crontab -e`:
+
+```
+15 15 * * 1-5 cd /đường/dẫn/TradingAgents && .venv/bin/tradingagents rank-watch VN30 >> ~/rank-watch.log 2>&1
+```
 
 ---
 

@@ -244,37 +244,60 @@ def rank(
     deep: Annotated[int, typer.Option("--deep", help="Run the analysts and the bull/bear debate for the first N of "
                                                    "the shortlist (each costs about 60% of a full run)")] = 0,
     context: Annotated[bool, typer.Option("--context/--no-context", help="Write the macro and sector briefs first")] = True,
+    stance: Annotated[bool, typer.Option("--stance/--no-stance", help="Decide first how much of the capital goes into "
+                                                                     "stocks now and when to add (VN-Index trend, breadth)")] = True,
     max_sector: Annotated[float, typer.Option("--max-sector", help="Cap on one sector's share of the weight, in %")] = 35,
     portfolio: Annotated[str | None, typer.Option("--portfolio", help="Holdings to rank against: a JSON file or 'tcbs'")] = None,
     as_of: Annotated[str | None, typer.Option("--as-of", help="Rank as of this date (YYYY-MM-DD), as that day could have")] = None,
     open_page: Annotated[bool | None, typer.Option("--open/--no-open", help="Open the HTML report in a browser "
                                                                             "without asking (default: ask)")] = None,
 ):
-    """Rank a basket: the screen, a card per listing, a committee debate on the shortlist and the
-    CIO's top N with weights. With --deep 0 it costs about two or three single-listing runs, and each
+    """Rank a basket: the screen, a card per listing, how much of the capital goes in now and when to
+    add the rest, a committee debate on the shortlist and the CIO's top N with weights. With --deep 0 it costs about two or three single-listing runs, and each
     --deep listing adds about 60% of one. Settles earlier rankings once 20 sessions have traded and
     reads their lessons."""
     from rich.table import Table
 
     from tradingagents import rank as ranking
 
-    book = _load_book(portfolio) if portfolio else None
+    try:
+        book = _load_book(portfolio) if portfolio else None
+    except Exception as exc:  # noqa: BLE001 — a ranking against the wrong book would mislead
+        console.print(f"[red]The holdings could not be read: {escape(str(exc))}[/red]\n"
+                      "Run again later, or without --portfolio to rank without them.")
+        raise typer.Exit(code=1) from None
     try:
         with console.status(f"Ranking {basket.upper()}...") as status:
             result = ranking.run(basket, as_of=as_of, top=top, size=shortlist, deep=deep, context=context, book=book,
-                                 max_sector_pct=max_sector, progress=lambda msg: status.update(f"Ranking {basket.upper()}: {msg}"))
+                                 max_sector_pct=max_sector, stance=stance, progress=lambda msg: status.update(f"Ranking {basket.upper()}: {msg}"))
     except Exception as exc:  # noqa: BLE001 — one line for a failed pass
         console.print(f"[red]{escape(str(exc))}[/red]")
         raise typer.Exit(code=1) from None
+    s = result.stance
+    if s is not None:
+        console.print(f"[bold]Giải ngân: {s.exposure_pct:g}% cổ phiếu ngay, {100 - s.exposure_pct:g}% tiền mặt[/bold] "
+                      f"({s.stance}" + (f"; tối đa {s.target_pct:g}% theo các đợt" if s.tranches else "") + ")")
+        for i, t in enumerate(s.tranches, 1):
+            console.print(f"  Đợt {i}: +{t.pct:g}% khi {escape(t.trigger)}")
+        console.print(f"  Giảm tỷ trọng nếu: {escape(s.reduce_if)}\n")
     if result.decision is None:
         console.print("[red]The CIO's answer could not be read; the debate is in the report.[/red]")
     else:
         table = Table(title=f"{result.basket} top {len(result.decision.picks)} as of {result.as_of}")
-        for column in ("#", "Mã", "Ngành", "Tỷ trọng", "Vùng mua", "Cắt lỗ", "Lý do"):
+        columns = ("#", "Mã", "Ngành", "Tỷ trọng", "Hành động") + (("Khi nào", "Vốn ngay", "Đủ kế hoạch") if s is not None else ()) + (
+            "Vùng mua", "Cắt lỗ", "Lý do")
+        for column in columns:
             table.add_column(column)
-        for p in sorted(result.decision.picks, key=lambda p: p.rank):
-            table.add_row(str(p.rank), p.symbol, ranking.sector(p.symbol), f"{p.weight_pct:g}%", p.entry_zone, p.stop,
-                          p.reason)
+        picks = sorted(result.decision.picks, key=lambda p: p.rank)
+        if s is not None:
+            now = ranking.allocate(picks, s)
+            full = ranking.allocate(picks, s, set(range(1, len(s.tranches) + 1)))
+        for p in picks:
+            capital = ((("ngay" if ranking.buy_on(p) == 0 else f"đợt {ranking.buy_on(p)}"), f"{now[p.symbol]:.1f}%",
+                        f"{full[p.symbol]:.1f}%") if s is not None else ())
+            table.add_row(str(p.rank), p.symbol, ranking.sector(p.symbol), f"{p.weight_pct:g}%",
+                          ranking.ACTION_VI[p.action], *capital, p.entry_zone,
+                          p.stop, p.reason)
         console.print(table)
         console.print(escape(result.decision.summary))
     if result.html_path:
@@ -288,6 +311,111 @@ def rank(
         _open_page(result.html_path, ask=open_page is None)
     for failure in result.failures:
         console.print(f"[yellow]not completed:[/yellow] {escape(failure)}")
+
+
+@app.command(name="rank-watch")
+def rank_watch(
+    basket: Annotated[str, typer.Argument(help="VN30")] = "VN30",
+    as_of: Annotated[str | None, typer.Option("--as-of", help="Check as of this date (YYYY-MM-DD); today by default")] = None,
+    portfolio: Annotated[str | None, typer.Option("--portfolio", help="Compare with the real account ('tcbs' or a JSON "
+                                                                     "file) and list the orders that bring it to the plan")] = None,
+):
+    """Check the latest ranking's buying plan against the index closes since: which tranches have
+    triggered, whether the cut has, and how much of the capital the plan has in stocks today. No model
+    runs; schedule it daily (cron) after the close."""
+    from rich.table import Table
+
+    from tradingagents import rank as ranking
+    from tradingagents.dataflows.config import get_config
+
+    try:
+        result = ranking.watch(get_config(), basket, today=as_of)
+    except Exception as exc:  # noqa: BLE001 — one line for a failed check
+        console.print(f"[red]{escape(str(exc))}[/red]")
+        raise typer.Exit(code=1) from None
+    if result is None:
+        console.print(f"The latest ranking of {basket.upper()} has no buying plan (none yet, or made with --no-stance); run `tradingagents rank {basket.upper()}`.")
+        raise typer.Exit(code=1)
+    s = result.stance
+    console.print(f"[bold]Kế hoạch từ xếp hạng {result.basket} ngày {result.ranked_on}[/bold] ({s.stance}): "
+                  f"{s.exposure_pct:g}% cổ phiếu ngay, tối đa {s.target_pct:g}%")
+    table = Table()
+    for column in ("Đợt", "Thay đổi", "Điều kiện", "Kiểm tra theo", "Trạng thái"):
+        table.add_column(column)
+    for t in result.triggers:
+        if t.rule is None:
+            status = "[yellow]tự kiểm tra[/yellow]"
+        elif t.hit:
+            status = f"[green]đạt ngày {t.hit}[/green]"
+        elif t.last_close is None:
+            status = "[yellow]không đọc được chỉ số[/yellow]"
+        else:
+            status = f"chưa đạt ({t.rule.index} {t.last_close:,.2f}, cách {t.distance:+.1%})"
+        table.add_row("Giảm" if t.label == "cut" else t.label, t.change, escape(t.trigger),
+                      t.rule.describe() if t.rule else "-", status)
+    console.print(table)
+    console.print(f"[bold]Theo kế hoạch, hôm nay ({result.today}) giữ {result.exposure_pct:g}% vốn bằng cổ phiếu, "
+                  f"{100 - result.exposure_pct:g}% tiền mặt.[/bold]")
+    if result.picks:
+        met = {int(t.label) for t in result.triggers if t.hit and t.label != "cut"}
+        picks = Table(title="Danh mục theo kế hoạch hôm nay")
+        for column in ("#", "Mã", "Hành động", "Khi nào", "% vốn hôm nay", "Vùng mua", "Cắt lỗ"):
+            picks.add_column(column)
+        for p in result.picks:
+            k = ranking.buy_on(p)
+            when = "ngay" if k == 0 else (f"đợt {k} [green](đã đạt)[/green]" if k in met else f"đợt {k} (chờ)")
+            share = result.holdings.get(p["symbol"], 0.0)
+            picks.add_row(str(p["rank"]), p["symbol"], ranking.ACTION_VI[ranking.action(p)], when,
+                          f"{share:.1f}%" if share else "-",
+                          escape(str(p.get("entry_zone", ""))), escape(str(p.get("stop", ""))))
+        console.print(picks)
+    if portfolio:
+        try:
+            book = _load_book(portfolio)
+        except Exception as exc:  # noqa: BLE001 — the plan above still stands
+            console.print(f"\n[yellow]The account could not be read, so no orders are listed: {escape(str(exc))}[/yellow]")
+            raise typer.Exit(code=1) from None
+        _print_orders(ranking.rebalance(result, book))
+
+
+_SIDE_VI = {"buy": "[green]MUA[/green]", "sell": "[red]BÁN[/red]", "": "giữ nguyên"}
+_NOTE_VI = (("not in the plan: sell", "không có trong kế hoạch: bán"), ("tranche", "đợt"), ("(waiting)", "(chờ)"),
+            ("(met)", "(đã đạt)"), ("now", "ngay"), ("in the entry zone", "trong vùng mua"),
+            ("above the entry zone", "trên vùng mua, chờ giá về"), ("below the entry zone", "dưới vùng mua"),
+            ("under its stop", "đã dưới mức cắt lỗ"), ("no price", "không lấy được giá"),
+            ("held; its tranche has not triggered, so it is left as it is", "đang giữ; đợt chưa đạt nên để nguyên"),
+            ("hold: under its share, but the plan buys no more", "thấp hơn mục tiêu nhưng kế hoạch không mua thêm"),
+            ("buy,", "mua mới,"), ("add,", "mua thêm,"), ("hold,", "giữ,"), ("trim,", "bán bớt,"))
+
+
+def _vi(text: str) -> str:
+    for en, vi in _NOTE_VI:
+        text = text.replace(en, vi)
+    return text
+
+
+def _print_orders(plan) -> None:
+    """The account against the plan, and the orders that close the gap."""
+    from rich.table import Table
+
+    table = Table(title="Tài khoản thật so với kế hoạch")
+    for column in ("Mã", "Kế hoạch", "Đang có", "% vốn thật", "% mục tiêu", "Lệnh", "Số lượng", "Giá", "Ghi chú"):
+        table.add_column(column)
+    for o in plan.orders:
+        lots = [f"{o.shares:,}"] if o.shares else []
+        qty = " + ".join(lots + ([f"{o.odd} lẻ"] if o.odd else [])) if o.side else "-"
+        table.add_row(o.symbol, _vi(o.plan), f"{o.held:,.0f}", f"{o.held_pct:.1f}%", f"{o.target_pct:.1f}%",
+                      _SIDE_VI[o.side], qty, "-" if o.price is None else f"{o.price:,.0f}",
+                      escape(_vi("; ".join(o.notes))))
+    console.print(table)
+    after = plan.cash + plan.sells - plan.buys
+    console.print(f"Tổng tài sản {plan.capital:,.0f} VND, tiền mặt {plan.cash:,.0f}. Bán {plan.sells:,.0f}, "
+                  f"mua {plan.buys:,.0f}; tiền mặt sau lệnh khoảng {after:,.0f} VND.")
+    if after < 0:
+        console.print("[yellow]Tiền mặt không đủ cho mọi lệnh mua: bán trước, hoặc mua theo thứ tự ưu tiên.[/yellow]")
+    if plan.unpriced:
+        console.print(f"[yellow]Không lấy được giá: {', '.join(plan.unpriced)}; tổng tài sản chưa tính các mã này.[/yellow]")
+    console.print("[dim]Lô chẵn 100 cổ; phần lẻ đặt ở bảng lô lẻ. Giá là giá khớp gần nhất, chưa phải giá đặt lệnh.[/dim]")
 
 
 @app.command(name="screen-backtest")

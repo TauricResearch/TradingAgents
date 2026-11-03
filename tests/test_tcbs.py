@@ -523,6 +523,15 @@ def test_a_sub_account_that_cannot_be_read_blocks_the_run_s_book_but_not_the_lis
 
 
 @pytest.mark.unit
+def test_every_sub_account_missing_at_once_reads_as_tcbs_overnight_processing(signed_in_account, monkeypatch):
+    monkeypatch.setattr(tcbs, "book", lambda: {"accounts": [
+        {"accountNo": n, "holdings": [], "cash": None,
+         "error": f"TCBS answered Se info not found for /aion/v1/accounts/{n}/se"} for n in ("0001N1", "0001M1")]})
+    with pytest.raises(VendorUnavailableError, match="overnight; try again in the morning"):
+        tcbs.portfolio()
+
+
+@pytest.mark.unit
 def test_named_sub_accounts_skip_the_profile(signed_in_account, monkeypatch):
     monkeypatch.setenv("TCBS_ACCOUNT_NO", "0001N1")
     with mock.patch.object(tcbs.requests, "get", _account_api(profile=None)):
