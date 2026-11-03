@@ -21,6 +21,8 @@ import email.utils
 import html
 import logging
 import re
+import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
@@ -38,6 +40,12 @@ HANOI = timezone(timedelta(hours=7))
 _UA = "tradingagents/0.7 (+https://github.com/TauricResearch/TradingAgents)"
 TIMEOUT = 12.0
 MARKET_HEADLINES = 8
+# A pass over the feeds serves every call for this long: a basket ranking asks for
+# thirty listings' news within a minute, and Vietstock refuses a reader that
+# fetches its feeds thirty times over.
+FEED_TTL_SECONDS = 600
+_feeds_read: dict[tuple, tuple[float, tuple[list[dict], int]]] = {}
+_feeds_lock = threading.Lock()
 
 # (outlet, section, url). Stock-market sections feed the market headlines.
 FEEDS = (
@@ -138,7 +146,8 @@ def fetch_feed(outlet: str, section: str, url: str, timeout: float = TIMEOUT) ->
                                 timeout=timeout)
         response.raise_for_status()
     except requests.RequestException as exc:
-        logger.warning("%s %s feed failed: %s", outlet, section, type(exc).__name__)
+        status = getattr(getattr(exc, "response", None), "status_code", None)
+        logger.warning("%s %s feed failed: %s%s", outlet, section, type(exc).__name__, f" {status}" if status else "")
         return None
     return parse_feed(response.text, outlet, section)
 
@@ -189,8 +198,21 @@ def fetch_symbol_news(code: str, start_dt: datetime | None = None, max_pages: in
 
 
 def fetch_all(feeds=None) -> tuple[list[dict], int]:
-    """Every feed's items in one pass, and how many feeds answered."""
-    feeds = FEEDS if feeds is None else feeds
+    """Every feed's items in one pass, and how many feeds answered. A pass in which a
+    feed answered is kept for ``FEED_TTL_SECONDS``; callers meanwhile, concurrent ones
+    included, share it rather than read the feeds again."""
+    feeds = tuple(FEEDS if feeds is None else feeds)
+    with _feeds_lock:
+        kept = _feeds_read.get(feeds)
+        if kept and time.monotonic() - kept[0] < FEED_TTL_SECONDS:
+            return list(kept[1][0]), kept[1][1]
+        items, answered = _read_feeds(feeds)
+        if answered:
+            _feeds_read[feeds] = (time.monotonic(), (items, answered))
+    return list(items), answered
+
+
+def _read_feeds(feeds) -> tuple[list[dict], int]:
     with ThreadPoolExecutor(max_workers=6) as pool:
         results = list(pool.map(lambda f: fetch_feed(*f), feeds))
     answered = sum(1 for r in results if r is not None)

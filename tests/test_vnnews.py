@@ -234,3 +234,28 @@ def test_a_past_window_the_listing_page_reaches_is_served(monkeypatch):
     assert "### TCX: Thông báo chào bán trái phiếu" in out and "unavailable" not in out
     out = vnnews.get_news("TCX", "2026-09-20", "2026-09-27")
     assert out.startswith("No article naming TCX in the Vietnamese press between 2026-09-20 and 2026-09-27")
+
+
+@pytest.mark.unit
+def test_a_pass_over_the_feeds_serves_the_calls_after_it(monkeypatch):
+    reads = []
+
+    def feed(outlet, section, url, timeout=0):
+        reads.append(url)
+        return [{"title": f"{outlet} {section}", "summary": "", "link": url, "published": None,
+                 "outlet": outlet, "section": section}]
+
+    monkeypatch.setattr(vnnews, "fetch_feed", feed)
+    first = vnnews.fetch_all()
+    assert vnnews.fetch_all() == first and len(reads) == len(vnnews.FEEDS)     # one read for both calls
+    monkeypatch.setattr(vnnews, "FEED_TTL_SECONDS", 0)
+    vnnews.fetch_all()
+    assert len(reads) == 2 * len(vnnews.FEEDS)                                 # read again once it is stale
+
+
+@pytest.mark.unit
+def test_a_pass_in_which_no_feed_answered_is_not_kept(monkeypatch):
+    calls = []
+    monkeypatch.setattr(vnnews, "fetch_feed", lambda *a, **k: calls.append(1))
+    assert vnnews.fetch_all() == ([], 0) and vnnews.fetch_all() == ([], 0)
+    assert len(calls) == 2 * len(vnnews.FEEDS)

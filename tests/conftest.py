@@ -88,6 +88,14 @@ def _no_vnstock_quant(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_kept_feeds(monkeypatch):
+    """Each test reads the Vietnamese press feeds it fakes, not a pass an earlier test kept."""
+    from tradingagents.dataflows.vendors import vnnews
+
+    monkeypatch.setattr(vnnews, "_feeds_read", {})
+
+
+@pytest.fixture(autouse=True)
 def _at_a_terminal(monkeypatch):
     """Tests of the interactive steps run as if at a terminal; pytest's stdin is
     not one. A test of an unattended run sets isatty to False itself."""
