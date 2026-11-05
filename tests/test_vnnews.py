@@ -288,3 +288,16 @@ def test_an_article_in_several_feeds_keeps_every_section(monkeypatch):
     assert items[0]["sections"] == ["chứng khoán", "ý kiến chuyên gia"]
     monkeypatch.setattr(vnnews, "fetch_all", lambda: (items, 2))
     assert "Góc nhìn 03/11" in vnnews.market_commentary("2026-11-02", "2026-11-03")
+
+
+@pytest.mark.unit
+def test_a_bare_two_digit_offset_is_hours():
+    parsed = vnnews.parse_date("Wed, 04 Nov 2026 21:49:00 +07")
+    assert parsed.utcoffset().total_seconds() == 7 * 3600 and parsed.hour == 21
+    assert vnnews.parse_date("Wed, 04 Nov 2026 21:49:00 +0700") == parsed
+    assert vnnews.parse_date("Wed, 04 Nov 2026 14:49:00 GMT") == parsed
+
+
+@pytest.mark.unit
+def test_the_vtv_feeds_are_read():
+    assert {("VTV", "kinh tế"), ("VTV", "tài chính")} <= {(o, s) for o, s, _u in vnnews.FEEDS}

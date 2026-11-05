@@ -2,7 +2,7 @@
 
 Yahoo tags almost no article with a ``.VN`` symbol, so for a Vietnamese listing
 the news comes from the RSS feeds the major outlets publish: CafeF, Vietstock,
-VnEconomy, VnExpress, Thanh Niên and Tuổi Trẻ. The feeds are by section, not
+VnEconomy, VnExpress, VTV, Thanh Niên and Tuổi Trẻ. The feeds are by section, not
 by company, so every feed is read (in parallel, once per call) and an article
 is kept when its title or summary names the ticker as a word of its own, or
 the company's Vietnamese name or short name (``Techcombank``, ``Hòa Phát``),
@@ -71,6 +71,8 @@ FEEDS = (
     ("VnEconomy", "chứng khoán", "https://vneconomy.vn/chung-khoan.rss"),
     ("VnEconomy", "tài chính", "https://vneconomy.vn/tai-chinh.rss"),
     ("VnExpress", "kinh doanh", "https://vnexpress.net/rss/kinh-doanh.rss"),
+    ("VTV", "kinh tế", "https://vtv.vn/rss/kinh-te.rss"),
+    ("VTV", "tài chính", "https://vtv.vn/rss/kinh-te/tai-chinh.rss"),
     ("Thanh Niên", "kinh tế", "https://thanhnien.vn/rss/kinh-te.rss"),
     ("Tuổi Trẻ", "kinh doanh", "https://tuoitre.vn/rss/kinh-doanh.rss"),
 )
@@ -115,6 +117,8 @@ def parse_date(raw: str | None) -> datetime | None:
     if not raw:
         return None
     text = " ".join(raw.replace(" ", " ").replace("\xa0", " ").split())
+    # VTV ends with a bare "+07", which RFC 2822's parser reads as seven minutes.
+    text = re.sub(r" ([+-]\d{2})$", r" \g<1>00", text)
     try:
         parsed = email.utils.parsedate_to_datetime(text)
         return parsed if parsed.tzinfo else parsed.replace(tzinfo=HANOI)
