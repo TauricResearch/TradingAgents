@@ -774,6 +774,112 @@ def collect(
         console.print(f"[dim]{collector.db_path(config)} ({collector.db_path(config).stat().st_size / 1e6:.1f} MB)[/dim]")
 
 
+@app.command()
+def telegram(
+    basket: Annotated[str, typer.Option("--basket", help="VN30")] = "VN30",
+    portfolio: Annotated[str, typer.Option("--portfolio", help="The account: 'tcbs' or a JSON file")] = "tcbs",
+):
+    """Run the Telegram bot on this machine until stopped: ask for scans, plans and reports in the chat. Needs
+    TELEGRAM_BOT_TOKEN and TELEGRAM_ALLOWED_USERS in .env. It reads and reports; it cannot place an order."""
+    import os
+
+    from tradingagents import telegram_bot as tg
+    from tradingagents.dataflows.config import get_config
+
+    token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+    if not token:
+        console.print("Set TELEGRAM_BOT_TOKEN in .env: create a bot with @BotFather on Telegram.")
+        raise typer.Exit(code=1)
+    allowed = tg.allowed_users()
+    bot = tg.Bot(token, tg.Commands(get_config(), basket.upper(), portfolio.strip().lower()), allowed)
+    if allowed:
+        console.print(f"Bot running for {len(allowed)} user(s). Ctrl-C to stop.")
+    else:
+        console.print("[yellow]TELEGRAM_ALLOWED_USERS is not set: the bot only tells a sender their id. Message it, "
+                      "add the id to .env, and run this again.[/yellow]")
+    try:
+        bot.run()
+    except KeyboardInterrupt:
+        console.print("Bot stopped.")
+
+
+def _print_scan(result) -> None:
+    """One scan: the market, each listing against its levels, the alerts, whether to re-plan."""
+    from rich.table import Table
+
+    from tradingagents.scan import LEVEL_VI
+
+    money = lambda v: "-" if v is None else f"{v:,.0f}"  # noqa: E731
+    pct = lambda v: "-" if v is None else f"{v:+.1%}"  # noqa: E731
+    market = "; ".join(f"{k} {v['last']:,.2f} ({pct(v['change'])})" for k, v in result.indices.items())
+    w = result.width
+    breadth = (f"; rổ: {w['up']:.0%} tăng, {w['down']:.0%} giảm, khối ngoại {pct(w['foreign_net'])} khối lượng" if w else "")
+    console.print(f"\n[bold]Quét {result.day} {result.at}[/bold]: {market}{breadth}")
+    table = Table()
+    for column in ("Mã", "Vai trò", "Giá", "Hôm nay", "Thấp-Cao", "Cắt lỗ", "Chốt lời", "Vùng mua", "Lãi/lỗ"):
+        table.add_column(column)
+    for r in result.rows:
+        if r["price"] is None:
+            table.add_row(r["symbol"], r["role"], "?", *["-"] * 6)
+            continue
+        table.add_row(r["symbol"], r["role"], money(r["price"]), pct(r["change"]), f"{money(r['low'])}-{money(r['high'])}",
+                      money(r["stop"]), money(r["take_profit"]),
+                      f"{min(r['zone']):,.0f}-{max(r['zone']):,.0f}" if len(r["zone"]) == 2 else "-", pct(r["profit"]))
+    console.print(table)
+    color = {"action": "red", "watch": "yellow", "info": "dim"}
+    for a in result.alerts:
+        mark = "[bold]MỚI[/bold] " if a.new else ""
+        console.print(f"  [{color[a.level]}]{LEVEL_VI[a.level]}[/{color[a.level]}] {mark}{a.symbol}: {escape(a.message)}")
+    if not result.alerts:
+        console.print("  [green]Không có gì cần chú ý.[/green]")
+    if result.replan:
+        console.print(f"[bold yellow]Có thể cần xếp hạng lại:[/bold yellow] {escape('; '.join(result.replan))}. Xem lại sau "
+                      f"phiên, hoặc chạy `tradingagents rank {result.basket} --portfolio tcbs` nếu không thể chờ.")
+    if result.executions_added:
+        console.print(f"Đã lưu thêm {result.executions_added} lệnh khớp thật.")
+    for a in result.news:
+        console.print(f"  [bold]Tin {a.symbol}[/bold]: {escape(a.headline)}. {escape(a.why)}")
+    if result.review is not None:
+        _print_review(result.review, result.review_holdings)
+    if any(a.new and a.level == "action" for a in result.alerts):
+        console.bell()
+
+
+@app.command()
+def scan(
+    basket: Annotated[str, typer.Argument(help="VN30")] = "VN30",
+    portfolio: Annotated[str | None, typer.Option("--portfolio", help="The account: 'tcbs' or a JSON file")] = None,
+    review: Annotated[bool, typer.Option("--review", help="Also read the news and review the holdings on what the scan "
+                                                          "found (quick model calls)")] = False,
+    every: Annotated[int, typer.Option("--every", help="Scan again every N minutes until 15:00; 0 scans once")] = 0,
+):
+    """In the session: live prices against the plan's and the holdings' levels, what is new since the last
+    scan, and whether a new ranking may be due. Calls no model without --review, and never changes the plan.
+    With --portfolio tcbs each scan also captures the day's executions."""
+    import time
+
+    from tradingagents import rank as ranking, scan as scanner
+    from tradingagents.dataflows.config import get_config
+
+    config = get_config()
+    capture = _tcbs_matches(portfolio, None)
+    try:
+        while True:
+            try:
+                result = scanner.run(config, basket, _book_or_none(portfolio), review=review, capture=capture)
+            except Exception as exc:  # noqa: BLE001 — one line for a failed scan; a loop tries again
+                console.print(f"[red]The scan failed: {escape(str(exc))}[/red]")
+                if not every:
+                    raise typer.Exit(code=1) from None
+            else:
+                _print_scan(result)
+            if not every or not ranking.session_open(ranking.hanoi_now().date().isoformat()):
+                return
+            time.sleep(every * 60)
+    except KeyboardInterrupt:
+        console.print("Scan stopped.")
+
+
 def _print_review(review, holdings) -> None:
     """The strategy for each listing held."""
     from rich.table import Table
