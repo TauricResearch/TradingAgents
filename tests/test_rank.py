@@ -82,6 +82,9 @@ def ranked(tmp_path, monkeypatch):
     monkeypatch.setattr(rank, "_news", lambda symbol, as_of: f"{symbol} news")
     monkeypatch.setattr(rank, "_macro_data", lambda as_of: "macro data")
     monkeypatch.setattr(rank, "_index_bars", lambda code, as_of: _index(1500, 2))
+    monkeypatch.setattr(rank, "market_views", lambda as_of, days=3, config=None: "### Góc nhìn: chưa chạm đáy (source: Vietstock)")
+    monkeypatch.setattr(rank.screen, "listing_metrics",
+                        lambda code, as_of=None: {"ret_20d": -0.03, "pe": 6.1, "price_vnd": 21_400, "last_close": 21.4})
     return SimpleNamespace(config=config, quick=quick, deep=deep, tmp=tmp_path)
 
 
@@ -153,6 +156,7 @@ def test_a_ranking_runs_every_tier_and_writes_its_report_and_json(ranked):
     assert "puts 40% of the capital in stocks now (defensive)" in cio_prompt and "**Market stance**" in cio_prompt
     strategist = next(p for p in ranked.deep.prompts if p.startswith("You are the Market Strategist"))
     assert "| VNINDEX (2026-10-29) |" in strategist and "Breadth of the basket (5 listings)" in strategist
+    assert "Analysts and experts in the Vietnamese press" in strategist and "Góc nhìn: chưa chạm đáy" in strategist
     assert result.failures == []
 
 
@@ -668,3 +672,40 @@ def test_docgraph_down_or_off_leaves_the_ranking_without_recall(ranked, monkeypa
     result = rank.run("VN30", as_of="2026-10-29", top=3, size=4,
                       config={**ranked.config, "docgraph_url": "http://127.0.0.1:8088"})
     assert result.decision is not None and "Earlier analyses of" not in ranked.deep.prompts[-1]
+
+
+@pytest.mark.unit
+def test_a_holding_off_the_shortlist_reaches_the_committee_with_its_card(ranked):
+    book = SimpleNamespace(positions=[SimpleNamespace(ticker="VIC", quantity=24, average_price=None),       # dropped
+                                      SimpleNamespace(ticker="HPG", quantity=10, average_price=None),       # shortlisted
+                                      SimpleNamespace(ticker="TCB.VN", quantity=433, average_price=21000),  # off the basket
+                                      SimpleNamespace(ticker="VN30F2611", quantity=1, average_price=None)],  # a future
+                           cash=192_716, currency="VND")
+    result = rank.run("VN30", as_of="2026-10-29", top=3, size=4, config=ranked.config, book=book)
+    cio = ranked.deep.prompts[-1]
+    section = cio[cio.index("**Holdings outside the shortlist**"):]
+    assert "**VIC** (Bất động sản) | drop" in section and "**TCB** (Ngân hàng)" in section
+    assert "**HPG**" not in section and "VN30F" not in section          # shortlisted once; a future is no listing
+    assert "- Price (VND): 21,400" in section and "TCB" in result.cards and result.failures == []
+    assert "| TCB | Ngân hàng |" in result.report_path.read_text()       # its card is in the report too
+
+
+@pytest.mark.unit
+def test_held_codes_keep_the_listings_only():
+    book = SimpleNamespace(positions=[SimpleNamespace(ticker="TCB.VN", quantity=433),
+                                      SimpleNamespace(ticker="TCB", quantity=10),
+                                      SimpleNamespace(ticker="VN30F1M", quantity=-1),
+                                      SimpleNamespace(ticker="FPT", quantity=0),
+                                      SimpleNamespace(ticker="AAPL.US", quantity=5)])
+    assert rank.held_codes(book) == ["TCB"] and rank.held_codes(None) == []
+
+
+@pytest.mark.unit
+def test_a_trim_never_buys_a_listing_not_held():
+    picks = [{"rank": 1, "symbol": "TCB", "weight_pct": 100, "entry_zone": "Bán bớt về mức này", "stop": "20.350",
+              "action": "trim"}]
+    plan = rank.rebalance(_watch(picks, {"TCB": 4.3}), _book(10_000_000), price={"TCB": 21_400}.get)
+    [o] = plan.orders
+    assert o.side == "" and o.notes == ["trim: under its share, but the plan buys no more"]
+    held = rank.rebalance(_watch(picks, {"TCB": 4.3}), _book(1_000_000, TCB=433), price={"TCB": 21_400}.get)
+    assert held.orders[0].side == "sell"                                   # held above its share: trimmed

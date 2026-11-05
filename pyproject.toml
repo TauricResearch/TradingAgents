@@ -41,6 +41,10 @@ dev = [
 bedrock = [
     "langchain-aws>=1.7.9",
 ]
+# Brokers' research reports as PDFs (`tradingagents research-ingest`).
+research = [
+    "pypdf>=5.0",
+]
 
 [project.scripts]
 tradingagents = "cli.main:app"

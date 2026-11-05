@@ -43,7 +43,7 @@ import re
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal
 
@@ -128,12 +128,41 @@ class PriceRule(BaseModel):
         return f"{self.index} {sign} {self.level:,.2f}" + (f", {self.sessions} closes in a row" if self.sessions > 1 else "")
 
 
+class BreadthRule(BaseModel):
+    """A breadth condition on the basket, checked on the evening screens' readings."""
+    measure: Literal["above_ma50", "above_ma200", "up_20d", "foreign_net"] = Field(
+        description="above_ma50 / above_ma200: share of the basket's listings above that average; up_20d: share up "
+                    "over 20 sessions; foreign_net: the basket's mean foreign net buying, in percent of volume")
+    direction: Literal["above", "below"]
+    level: float = Field(description="In percent: 50 for half the listings, 0 for foreign buying turning net positive")
+    sessions: int = Field(default=1, ge=1, le=10, description="How many evenings in a row must meet it")
+
+    def describe(self) -> str:
+        names = {"above_ma50": "listings above MA50", "above_ma200": "listings above MA200",
+                 "up_20d": "listings up over 20 sessions", "foreign_net": "foreign net of volume"}
+        sign = ">=" if self.direction == "above" else "<="
+        return (f"{names[self.measure]} {sign} {self.level:g}%"
+                + (f", {self.sessions} evenings in a row" if self.sessions > 1 else ""))
+
+    def value(self, reading: dict) -> float | None:
+        """This rule's measure in a breadth reading (``breadth``'s fractions), in percent."""
+        v = reading.get(self.measure)
+        return None if v is None else float(v) * 100
+
+    def meets(self, reading: dict) -> bool:
+        v = self.value(reading)
+        return v is not None and (v >= self.level if self.direction == "above" else v <= self.level)
+
+
 class Tranche(BaseModel):
     pct: float = Field(ge=0, le=100, description="Share of the total capital this tranche adds to stocks, in percent")
     trigger: str = Field(description="What puts it in: a VN-Index close or zone, a breadth or foreign-flow reading, "
                                      "or a date; never 'now'")
     rule: PriceRule | None = Field(default=None, description="The trigger's index condition, so it can be checked from "
                                                              "the closes; null when the trigger is not an index level")
+    breadth_rules: list[BreadthRule] = Field(default_factory=list,
+                                             description="The trigger's breadth or foreign-flow conditions, all of "
+                                                         "which must hold on the same evening; empty when it has none")
 
 
 class MarketStance(BaseModel):
@@ -198,6 +227,22 @@ def _book_text(book) -> str:
              for p in book.positions]
     cash = f"Cash: {book.cash:,.0f} {book.currency or ''}".strip() if book.cash is not None else ""
     return "**Current holdings**\n" + "\n".join(lines + ([cash] if cash else [])) + "\n"
+
+
+def held_codes(book) -> list[str]:
+    """The listings held (stock codes, not futures), in the book's order."""
+    from tradingagents.dataflows.errors import NoMarketDataError
+    from tradingagents.dataflows.vendors.tcbs import vn_symbol
+
+    codes = []
+    for p in (book.positions if book is not None else []):
+        try:
+            code, kind = vn_symbol(p.ticker)
+        except NoMarketDataError:
+            continue
+        if kind == "stock" and p.quantity and code not in codes:
+            codes.append(code)
+    return codes
 
 
 def _news(symbol: str, as_of: str) -> str:
@@ -394,8 +439,29 @@ def regime_table(indices: dict[str, dict], width: dict) -> str:
     return "\n".join(lines)
 
 
+def market_views(as_of: str, days: int = 3, config: dict | None = None) -> str:
+    """Analysts' and experts' views on the Vietnamese market in the press over the last few days,
+    and, with ``config``, the brokers' strategy reports of the last month from the research notes."""
+    from tradingagents import research
+    from tradingagents.dataflows.vendors import vnnews
+
+    start = (date.fromisoformat(as_of) - timedelta(days=days)).isoformat()
+    parts = []
+    try:
+        parts.append(vnnews.market_commentary(start, as_of))
+    except Exception as exc:  # noqa: BLE001 — the strategist reads the numbers without them
+        logger.warning("Market commentary unavailable: %s", exc)
+    if config is not None:
+        try:
+            reports = research.market_reports(config, as_of)
+            parts.append(f"Brokers' strategy reports:\n{reports}" if reports else "")
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Research notes unreadable: %s", exc)
+    return "\n\n".join(p for p in parts if p)
+
+
 def strategist(llm, regime: str, context: str, book_text: str, history: str, as_of: str,
-               recalled: str = "") -> MarketStance | None:
+               recalled: str = "", views: str = "") -> MarketStance | None:
     """How much of the capital goes into stocks now, the tranches to add and the signal to cut."""
     prompt = f"""You are the Market Strategist of a Vietnam equity committee, as of {as_of}. Before any listing is
 chosen, decide how much of the total capital belongs in VN30 stocks over the next one to three months, and how
@@ -409,6 +475,8 @@ Index trend and the basket's breadth:
 {history}
 {('Passages of earlier rankings (their market view, the stance, the reasoning), for what was right and wrong:'
   + chr(10) + recalled + chr(10)) if recalled else ''}
+{('Analysts and experts in the Vietnamese press over the last days (opinions: weigh them against the numbers '
+  'above, and say where you disagree):' + chr(10) + views + chr(10)) if views else ''}
 Rules:
 - exposure_pct is what goes in now. A falling index (below its 200-day average, a deep fall from its high, weak
   breadth, foreign selling) argues for less now and the rest in tranches; a broad uptrend argues for more now.
@@ -417,7 +485,8 @@ Rules:
 - exposure_pct plus the tranches stays at or under 100.
 - reduce_if names the signal that cuts the exposure, and the exposure it cuts to.
 - Wherever a trigger (or reduce_if) is an index close, also fill its rule (index, above/below, level, closes in a
-  row), and reduce_to_pct, so the plan can be checked every day without you. A zone to buy on a pullback is
+  row), and reduce_to_pct, so the plan can be checked every day without you. Wherever a trigger is a breadth or
+  foreign-flow reading, fill its breadth_rules the same way (measure, above/below, level in percent, evenings). A zone to buy on a pullback is
   "below" its upper edge; a breakout is "above" the level.
 - Where an earlier stance lost money by being in or missed a rise by waiting, say what is different now.
 - Every claim in the rationale carries its number from above.
@@ -440,7 +509,7 @@ def render_stance(stance: MarketStance) -> str:
 
 # --- tier 2: cards --------------------------------------------------------------------------------
 
-def card_prompt(row: dict, news: str, prior: str, context: str, as_of: str) -> str:
+def card_prompt(row: dict, news: str, prior: str, context: str, as_of: str, brokers: str = "") -> str:
     symbol = row["symbol"]
     return f"""You are an equity analyst writing the first-look card for {symbol}.VN ({sector(symbol)}) in a ranking of
 the VN30 as of {as_of}. Thirty listings compete for ten places: judge it against its peers, not alone.
@@ -455,6 +524,7 @@ News of the past week:
 {news or '(none)'}
 
 {('Earlier calls on this listing (newest first):' + chr(10) + prior + chr(10)) if prior else ''}
+{(brokers + chr(10)) if brokers else ''}
 Give the verdict: candidate (it deserves one of the ten places), watch (close, but not now) or drop.
 Conviction 1-5 says how sure you are. The thesis is one sentence; strengths and risks carry their numbers;
 catalysts are events ahead. Use only the evidence above.
@@ -478,11 +548,22 @@ def price_line(row: dict) -> str:
     return "Price (VND): " + ", ".join(parts)
 
 
+def broker_views(config: dict, symbol: str, as_of: str, row: dict | None = None) -> str:
+    """The brokers' current calls on the listing from the research notes; empty when none."""
+    from tradingagents import research
+
+    try:
+        return research.broker_views(config, symbol, as_of, (row or {}).get("price_vnd"))
+    except Exception as exc:  # noqa: BLE001 — a card without the brokers is still a card
+        logger.warning("Research notes for %s unreadable: %s", symbol, exc)
+        return ""
+
+
 def write_card(llm, row: dict, as_of: str, config: dict, context: str = "", entries: list[dict] | None = None) -> Card:
     """One listing's card; a model that fails leaves a watch card from the screen alone."""
     symbol = row["symbol"]
     card = ask_model(llm, card_prompt(row, _news(symbol, as_of), _prior_calls(symbol, as_of, config, entries), context,
-                                      as_of),
+                                      as_of, broker_views(config, symbol, as_of, row)),
                      Card, f"Card {symbol}")
     if card is None:
         return Card(symbol=symbol, verdict="watch", conviction=1, thesis="(no card: the model's answer was unreadable)",
@@ -532,21 +613,33 @@ def dossier(symbol: str, as_of: str, config: dict, book=None, analysts=("market"
 
 # --- tier 4: committee ---------------------------------------------------------------------------
 
+def _listing_block(symbol: str, row: dict | None, card: Card, brokers: str = "") -> str:
+    price = price_line(row or {})
+    return (render_card(card, row) + "\n- Screen: " + screen.reasons(row or {})
+            + (f"\n- {price}" if price else "") + (f"\n- {brokers}" if brokers else ""))
+
+
 def committee_brief(symbols: list[str], rows: dict[str, dict], cards: dict[str, Card], dossiers: dict[str, dict],
-                    context: str, book_text: str, history: str, recalled: dict[str, str] | None = None) -> str:
+                    context: str, book_text: str, history: str, recalled: dict[str, str] | None = None,
+                    held: list[str] | None = None, brokers: dict[str, str] | None = None) -> str:
     """Everything the committee and the CIO read about the shortlist: with ``recalled``, the
-    passages of each listing's earlier full analyses (thesis, risks, targets, stops)."""
-    recalled = recalled or {}
+    passages of each listing's earlier full analyses (thesis, risks, targets, stops); with
+    ``held``, the cards of the listings held that did not make the shortlist, so keeping or
+    selling each is decided on its own numbers."""
+    recalled, brokers = recalled or {}, brokers or {}
     parts = [context, book_text, history, "**Shortlist cards**"]
     for symbol in symbols:
-        price = price_line(rows.get(symbol, {}))
-        parts.append(render_card(cards[symbol], rows.get(symbol)) + "\n- Screen: " + screen.reasons(rows.get(symbol, {}))
-                     + (f"\n- {price}" if price else ""))
+        parts.append(_listing_block(symbol, rows.get(symbol), cards[symbol], brokers.get(symbol, "")))
         if symbol in dossiers:
             parts.append(f"- Research Manager ({dossiers[symbol]['rating']}): {dossiers[symbol]['plan'][:1500]}")
         elif recalled.get(symbol):
             parts.append(f"- Earlier analyses of {symbol} (DocGraph; check the thesis and levels against today's "
                          f"numbers):\n{recalled[symbol]}")
+    outside = [s for s in held or [] if s not in symbols and s in cards]
+    if outside:
+        parts.append("**Holdings outside the shortlist** (held now; decide for each whether to keep, trim or sell, "
+                     "from its card):")
+        parts += [_listing_block(s, rows.get(s), cards[s], brokers.get(s, "")) for s in outside]
     return "\n\n".join(p for p in parts if p)
 
 
@@ -864,6 +957,35 @@ In two or three sentences, the lesson for the next ranking: what the committee's
 
 # --- watching the stance's triggers ---------------------------------------------------------------
 
+HANOI = timezone(timedelta(hours=7))
+
+
+def hanoi_now() -> datetime:
+    return datetime.now(HANOI)
+
+
+def session_open(day: str, now: datetime | None = None) -> bool:
+    """Whether ``day``'s session has begun and its close is not final yet (09:00 to 15:00, Hanoi)."""
+    now = now or hanoi_now()
+    return day == now.date().isoformat() and 9 <= now.hour < 15
+
+
+def session_closed(day: str, now: datetime | None = None) -> bool:
+    """Whether ``day``'s close is final: an earlier day, or that day from 15:00."""
+    now = now or hanoi_now()
+    today = now.date().isoformat()
+    return day < today or (day == today and now.hour >= 15)
+
+
+def closed_bars(bars, day: str, now: datetime | None = None):
+    """The bars whose close is final: without ``day``'s, which is a live price until 15:00."""
+    if bars is None or bars.empty or session_closed(day, now):
+        return bars
+    import pandas as pd
+
+    return bars[bars["Date"] < pd.Timestamp(day)]
+
+
 def first_hit(bars, after: str, rule: PriceRule) -> str | None:
     """The close after ``after`` that completes the rule's run of closes, as a date; None while it has not."""
     import pandas as pd
@@ -889,6 +1011,12 @@ class Trigger:
     rule: PriceRule | None
     hit: str | None = None       # the date the rule was met
     last_close: float | None = None
+    breadth_rules: list[BreadthRule] = field(default_factory=list)
+    breadth_now: dict | None = None   # the latest evening's breadth reading, when there is one
+
+    @property
+    def checkable(self) -> bool:
+        return self.rule is not None or bool(self.breadth_rules)
 
     @property
     def distance(self) -> float | None:
@@ -908,9 +1036,42 @@ class Watch:
     holdings: dict[str, float] = field(default_factory=dict)   # each pick's share of the capital today
 
 
-def watch(config: dict, basket: str, today: str | None = None, index_bars: Callable | None = None) -> Watch | None:
-    """The latest ranking's stance checked against the index closes since: which tranches
-    have triggered, whether the cut has, and the exposure the plan calls for today.
+def journal_dir(config: dict, basket: str) -> Path:
+    """Where the evening and morning records of a basket's plan are kept, one file a day."""
+    return Path(config["results_dir"]).expanduser() / "journal" / basket.upper()
+
+
+def breadth_history(config: dict, basket: str) -> list[tuple[str, dict]]:
+    """``(date, breadth)`` of every evening recorded for the basket, oldest first."""
+    out = []
+    for path in sorted(journal_dir(config, basket).glob("*.json")):
+        try:
+            evening = json.loads(path.read_text(encoding="utf-8")).get("evening") or {}
+        except (OSError, ValueError) as exc:
+            logger.warning("Journal %s unreadable: %s", path.name, exc)
+            continue
+        if evening.get("breadth"):
+            out.append((path.stem, evening["breadth"]))
+    return out
+
+
+def first_breadth_hit(history: list[tuple[str, dict]], after: str, rules: list[BreadthRule]) -> str | None:
+    """The evening after ``after`` on which every rule has held for its run of evenings."""
+    runs = [0] * len(rules)
+    for day, reading in history:
+        if day <= after:
+            continue
+        runs = [run + 1 if rule.meets(reading) else 0 for run, rule in zip(runs, rules, strict=True)]
+        if all(run >= rule.sessions for run, rule in zip(runs, rules, strict=True)):
+            return day
+    return None
+
+
+def watch(config: dict, basket: str, today: str | None = None, index_bars: Callable | None = None,
+          breadth: list[tuple[str, dict]] | None = None) -> Watch | None:
+    """The latest ranking's stance checked against the index closes since, and against the
+    evenings' breadth readings (``breadth``, the journal's by default): which tranches have
+    triggered, whether the cut has, and the exposure the plan calls for today.
     None when there is no ranking, or the latest was made without a stance."""
     today = today or date.today().isoformat()
     ranked = [r for _, r in load_rankings(config, basket) if r["as_of"] <= today]
@@ -918,7 +1079,8 @@ def watch(config: dict, basket: str, today: str | None = None, index_bars: Calla
         return None                  # an older plan is not today's when the latest ranking had none
     latest = ranked[-1]
     stance = MarketStance.model_validate(latest["stance"])
-    triggers = [Trigger(str(i), f"+{t.pct:g}%", t.trigger, t.rule) for i, t in enumerate(stance.tranches, 1)]
+    triggers = [Trigger(str(i), f"+{t.pct:g}%", t.trigger, t.rule, breadth_rules=list(t.breadth_rules))
+                for i, t in enumerate(stance.tranches, 1)]
     triggers.append(Trigger("cut", "" if stance.reduce_to_pct is None else f"-> {stance.reduce_to_pct:g}%",
                             stance.reduce_if, stance.reduce_rule))
     bars = {}
@@ -927,11 +1089,21 @@ def watch(config: dict, basket: str, today: str | None = None, index_bars: Calla
             bars[code] = (index_bars or _index_bars)(code, today)
         except Exception as exc:  # noqa: BLE001 — its triggers stay unchecked
             logger.warning("Index %s unavailable: %s", code, exc)
+    history = [(d, b) for d, b in (breadth_history(config, basket) if breadth is None else breadth) if d <= today]
     for t in triggers:
-        series = bars.get(t.rule.index) if t.rule else None
-        if series is not None and not series.empty:
-            t.hit = first_hit(series, latest["as_of"], t.rule)
-            t.last_close = float(series["Close"].iloc[-1])
+        hits = []
+        if t.rule:
+            series = bars.get(t.rule.index)
+            if series is not None and not series.empty:
+                hits.append(first_hit(closed_bars(series, today), latest["as_of"], t.rule))
+                t.last_close = float(series["Close"].iloc[-1])
+            else:
+                hits.append(None)
+        if t.breadth_rules:
+            hits.append(first_breadth_hit(history, latest["as_of"], t.breadth_rules))
+            t.breadth_now = history[-1][1] if history else None
+        # Every condition of a trigger must have held; it triggers on the last of them.
+        t.hit = max(hits) if hits and all(hits) else None
     exposure = stance.exposure_pct
     for t in sorted((t for t in triggers if t.hit), key=lambda t: t.hit):
         if t.label == "cut":
@@ -1059,9 +1231,10 @@ def rebalance(w: Watch, book, price: Callable[[str], float | None] | None = None
                 n = min(n, int(qty)) if target else int(qty)      # a full exit sells everything
             order.side = "buy" if gap > 0 else "sell"
             order.shares, order.odd = n // LOT * LOT, n % LOT
-            if p is not None and action(p) == "hold" and gap > 0:
+            if p is not None and action(p) in ("hold", "trim") and gap > 0:
+                # A hold or a trim is about shares already held: under its share, nothing is bought.
                 order.side, order.shares, order.odd = "", 0, 0
-                order.notes.append("hold: under its share, but the plan buys no more")
+                order.notes.append(f"{action(p)}: under its share, but the plan buys no more")
         if p is not None:
             # A level far from the price is not this listing's (an index level, say).
             zone, stop = ([v for v in vnd_levels(p.get(key)) if px / 2 <= v <= px * 2] for key in ("entry_zone", "stop"))
@@ -1142,8 +1315,18 @@ def run(basket: str = "VN30", as_of: str | None = None, top: int = 10, size: int
                 indices[code] = {}
                 failures.append(f"index {code}: {exc}")
         regime = regime_table(indices, breadth(rows))
+        try:
+            from tradingagents import global_markets
+
+            world = global_markets.table(global_markets.snapshot(as_of))
+        except Exception as exc:  # noqa: BLE001 — the strategist reads Vietnam's numbers alone
+            world = ""
+            logger.warning("World markets unavailable: %s", exc)
+        if world:
+            regime += "\n\nThe world's markets at their last close before the day:\n" + world
         market_stance = strategist(deep_llm, regime, context_text, _book_text(book), history, as_of,
-                                   _recall(basket.upper(), as_of, config, query=_MARKET_QUERY))
+                                   _recall(basket.upper(), as_of, config, query=_MARKET_QUERY),
+                                   market_views(as_of, config=config))
         if market_stance is None:
             failures.append("market stance: the strategist's answer was unreadable")
 
@@ -1156,6 +1339,19 @@ def run(basket: str = "VN30", as_of: str | None = None, top: int = 10, size: int
             if result is not None:
                 cards[row["symbol"]] = result
     chosen = [s for s in shortlist(rows, cards, size) if s in cards]
+
+    # A listing held outside the basket gets its numbers and its card like the basket's.
+    held = held_codes(book)
+    extra_rows = []
+    for code in (c for c in held if c not in by_symbol):
+        say(f"Card {code} (held)")
+        try:
+            row = {**screen.listing_metrics(code, as_of=as_of), "symbol": code}
+            by_symbol[code] = row
+            extra_rows.append(row)
+            cards[code] = write_card(quick, row, as_of, config, context_text, entries)
+        except Exception as exc:  # noqa: BLE001 — the committee still sees it in the holdings
+            failures.append(f"card {code} (held): {exc}")
 
     dossiers = {}
     for symbol in chosen[:deep]:
@@ -1170,9 +1366,10 @@ def run(basket: str = "VN30", as_of: str | None = None, top: int = 10, size: int
     with ThreadPoolExecutor(_CARD_WORKERS) as pool:
         recalled = dict(zip(chosen, pool.map(lambda s: "" if s in dossiers else _recall(f"{s}.VN", as_of, config, entries),
                                              chosen), strict=True))
+    brokers = {s: broker_views(config, s, as_of, by_symbol.get(s)) for s in list(chosen) + held}
     stance_text = f"**Market stance**\n{render_stance(market_stance)}" if market_stance else ""
     brief = committee_brief(chosen, by_symbol, cards, dossiers, "\n\n".join(p for p in (context_text, stance_text) if p),
-                            _book_text(book), history, recalled)
+                            _book_text(book), history, recalled, held, brokers)
     say("Committee debate")
     debate = committee(quick, deep_llm, brief, top, max_sector_pct)
     say("CIO decision")
@@ -1180,7 +1377,7 @@ def run(basket: str = "VN30", as_of: str | None = None, top: int = 10, size: int
 
     result = Ranking(basket.upper(), as_of, decision, cards, chosen, debate=debate, failures=failures,
                      stance=market_stance, regime=regime)
-    result.report_path, result.html_path = write_report(result, rows, macro, sectors, dossiers, config)
+    result.report_path, result.html_path = write_report(result, rows + extra_rows, macro, sectors, dossiers, config)
     if decision is not None:
         result.json_path = _write_json(result, rows, config)
     return result

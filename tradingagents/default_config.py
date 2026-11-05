@@ -88,6 +88,21 @@ def build_default_config() -> dict:
         # One flat folder holding a copy of every saved run's complete report, named
         # <ticker>_<date>_<time>, for a folder watcher (DocGraph) to index. None turns it off.
         "final_reports_dir": os.getenv("TRADINGAGENTS_FINAL_REPORTS_DIR") or os.path.join(_TRADINGAGENTS_HOME, "final_reports"),
+        # Brokers' research reports: PDFs dropped in <research_dir>/inbox are read by
+        # `tradingagents research-ingest` into notes the rankings read (see research.py).
+        "research_dir": os.getenv("TRADINGAGENTS_RESEARCH_DIR") or os.path.join(_TRADINGAGENTS_HOME, "research"),
+        # The risk guard's limits (guard.Limits), e.g. {"max_position_pct": 25, "daily_loss_pct": 2}; what is
+        # left out keeps its default. A file <results_dir>/KILL blocks every order until it is removed.
+        "risk_limits": {},
+        # The paper account's fill model: the most of a minute's volume an order takes, and how many
+        # price steps past its limit the main board must trade before an odd lot fills (measure it
+        # from your own odd-lot fills with `tradingagents executions`).
+        "paper_participation": 0.10,
+        "paper_odd_ticks": 1,
+        # The SQLite warehouse derived from the journal, the paper account and the rankings (`tradingagents db`).
+        "warehouse_path": os.getenv("TRADINGAGENTS_WAREHOUSE_PATH") or os.path.join(_TRADINGAGENTS_HOME, "data", "tradingagents.db"),
+        # One-minute bars and trade tapes kept by `tradingagents collect`; a record, not derived: it cannot be rebuilt.
+        "market_db_path": os.getenv("TRADINGAGENTS_MARKET_DB_PATH") or os.path.join(_TRADINGAGENTS_HOME, "data", "market.db"),
         # Optional cap on the number of resolved memory log entries. When set,
         # the oldest resolved entries are pruned once this limit is exceeded.
         # Pending entries are never pruned. None disables rotation entirely.

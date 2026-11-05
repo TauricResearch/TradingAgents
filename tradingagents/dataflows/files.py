@@ -33,6 +33,25 @@ def replace_file(path, write: Callable[[str], None]) -> None:
         raise
 
 
+def write_json(path, obj, **dump) -> None:
+    """Write a record that must not be lost (a journal, an account) whole: a temp file beside it,
+    flushed to disk, then moved into place. Unlike ``replace_file``, a failure raises."""
+    import json
+
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_name(f"{path.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        with open(temp, "w", encoding="utf-8") as handle:
+            json.dump(obj, handle, ensure_ascii=False, indent=2, default=str, **dump)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp, path)
+    except BaseException:
+        temp.unlink(missing_ok=True)
+        raise
+
+
 @contextmanager
 def locked(path, wait: bool = True) -> Iterator[bool]:
     """Hold ``path`` for one writer at a time, across threads and processes.

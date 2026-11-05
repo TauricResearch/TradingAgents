@@ -620,6 +620,64 @@ def holdings(account_no: str) -> list[dict]:
     return out
 
 
+MATCHING_PATH = "/aion/v1/accounts/{account}/matching-details"
+_MATCH_PAGES = 20
+
+
+def _price_vnd(value) -> float | None:
+    """A price in VND; a figure under 1,000 is read as thousands, as some TCBS answers quote it."""
+    v = _number(value)
+    return None if v is None else (v * 1000 if 0 < v < 1000 else v)
+
+
+def matching_details(account_no: str) -> list[dict]:
+    """The sub-account's matched trades as TCBS keeps them (the day's, until its overnight
+    processing): each ``{account, order_id, trade_id, side, symbol, order_shares, order_price,
+    shares, price, time}``, prices in VND, side "buy" or "sell"."""
+    out, page = [], 0
+    while page < _MATCH_PAGES:
+        body = _get(MATCHING_PATH.format(account=account_no), {"pageIndex": page, "pageSize": 100} if page else {})
+        rows = body.get("data") if isinstance(body, dict) else None
+        rows = [r for r in rows or [] if isinstance(r, dict) and r.get("symbol")]
+        for r in rows:
+            out.append({"account": account_no, "order_id": str(r.get("orderId") or ""), "trade_id": str(r.get("tradeId") or ""),
+                        "side": {"B": "buy", "S": "sell"}.get(str(r.get("side", "")).upper()[:1], str(r.get("side"))),
+                        "symbol": str(r["symbol"]).upper(), "order_shares": _number(r.get("quoteQtty")),
+                        "order_price": _price_vnd(r.get("quotePrice")), "shares": _number(r.get("qtty")),
+                        "price": _price_vnd(r.get("price")), "time": str(r.get("timeExec") or "")})
+        total = _number(body.get("totalCount")) if isinstance(body, dict) else None
+        if not rows or total is None or len(out) >= total:
+            break
+        page += 1
+    return out
+
+
+@functools.lru_cache(maxsize=256)
+def order_time(account_no: str, order_id: str) -> str:
+    """When the order was placed, as TCBS writes ``txtime``; empty when it cannot be read."""
+    try:
+        body = _get(f"/aion/v1/accounts/{account_no}/orders/{order_id}", {})
+    except (VendorUnavailableError, VendorNotConfiguredError, NoMarketDataError) as exc:
+        logger.warning("TCBS order %s unavailable: %s", order_id, exc)
+        return ""
+    data = body.get("data") if isinstance(body, dict) else None
+    row = data[0] if isinstance(data, list) and data else data
+    return str(row.get("txtime") or "") if isinstance(row, dict) else ""
+
+
+def all_matches() -> list[dict]:
+    """The matched trades of every stock sub-account, each once (by trade id), with when each order
+    was placed (``order_time``)."""
+    seen, out = set(), []
+    for account in sub_accounts():
+        for m in matching_details(str(account["accountNo"])):
+            key = (m["account"], m["trade_id"] or (m["order_id"], m["time"], m["shares"], m["price"]))
+            if key not in seen:
+                seen.add(key)
+                out.append({**m, "order_time": order_time(m["account"], m["order_id"]) if m["order_id"] else ""})
+    return out
+
+
 def cash(account_no: str) -> float | None:
     """The sub-account's cash balance in VND, or None when TCBS reports none."""
     body = _get(CASH_PATH.format(account=account_no), {})

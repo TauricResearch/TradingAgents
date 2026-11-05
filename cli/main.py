@@ -323,8 +323,6 @@ def rank_watch(
     """Check the latest ranking's buying plan against the index closes since: which tranches have
     triggered, whether the cut has, and how much of the capital the plan has in stocks today. No model
     runs; schedule it daily (cron) after the close."""
-    from rich.table import Table
-
     from tradingagents import rank as ranking
     from tradingagents.dataflows.config import get_config
 
@@ -336,6 +334,44 @@ def rank_watch(
     if result is None:
         console.print(f"The latest ranking of {basket.upper()} has no buying plan (none yet, or made with --no-stance); run `tradingagents rank {basket.upper()}`.")
         raise typer.Exit(code=1)
+    _print_watch(result)
+    if portfolio:
+        try:
+            book = _load_book(portfolio)
+        except Exception as exc:  # noqa: BLE001 — the plan above still stands
+            console.print(f"\n[yellow]The account could not be read, so no orders are listed: {escape(str(exc))}[/yellow]")
+            raise typer.Exit(code=1) from None
+        from tradingagents import daily
+
+        plan = ranking.rebalance(result, book)
+        _print_orders(plan, daily.guard_real(get_config(), basket, plan, result.today))
+
+
+def _trigger_status(t) -> str:
+    """A trigger's state in a few words: met, how far from its level, or not checkable."""
+    if t.hit:
+        return f"[green]đạt ngày {t.hit}[/green]"
+    if not t.checkable:
+        return "[yellow]tự kiểm tra[/yellow]"
+    parts = []
+    if t.rule is not None:
+        parts.append("không đọc được chỉ số" if t.last_close is None
+                     else f"{t.rule.index} {t.last_close:,.2f}, cách {t.distance:+.1%}")
+    if t.breadth_rules:
+        if t.breadth_now is None:
+            parts.append("chưa có số liệu độ rộng: chạy `tradingagents evening`")
+        else:
+            parts += [f"{b.measure} hiện {b.value(t.breadth_now):.0f}%" for b in t.breadth_rules
+                      if b.value(t.breadth_now) is not None]
+    return "chưa đạt (" + "; ".join(parts) + ")"
+
+
+def _print_watch(result) -> None:
+    """The plan: its triggers and their state, the exposure today, and each pick's share."""
+    from rich.table import Table
+
+    from tradingagents import rank as ranking
+
     s = result.stance
     console.print(f"[bold]Kế hoạch từ xếp hạng {result.basket} ngày {result.ranked_on}[/bold] ({s.stance}): "
                   f"{s.exposure_pct:g}% cổ phiếu ngay, tối đa {s.target_pct:g}%")
@@ -343,16 +379,9 @@ def rank_watch(
     for column in ("Đợt", "Thay đổi", "Điều kiện", "Kiểm tra theo", "Trạng thái"):
         table.add_column(column)
     for t in result.triggers:
-        if t.rule is None:
-            status = "[yellow]tự kiểm tra[/yellow]"
-        elif t.hit:
-            status = f"[green]đạt ngày {t.hit}[/green]"
-        elif t.last_close is None:
-            status = "[yellow]không đọc được chỉ số[/yellow]"
-        else:
-            status = f"chưa đạt ({t.rule.index} {t.last_close:,.2f}, cách {t.distance:+.1%})"
         table.add_row("Giảm" if t.label == "cut" else t.label, t.change, escape(t.trigger),
-                      t.rule.describe() if t.rule else "-", status)
+                      "; ".join(([t.rule.describe()] if t.rule else []) + [b.describe() for b in t.breadth_rules]) or "-",
+                      _trigger_status(t))
     console.print(table)
     console.print(f"[bold]Theo kế hoạch, hôm nay ({result.today}) giữ {result.exposure_pct:g}% vốn bằng cổ phiếu, "
                   f"{100 - result.exposure_pct:g}% tiền mặt.[/bold]")
@@ -369,43 +398,40 @@ def rank_watch(
                           f"{share:.1f}%" if share else "-",
                           escape(str(p.get("entry_zone", ""))), escape(str(p.get("stop", ""))))
         console.print(picks)
-    if portfolio:
-        try:
-            book = _load_book(portfolio)
-        except Exception as exc:  # noqa: BLE001 — the plan above still stands
-            console.print(f"\n[yellow]The account could not be read, so no orders are listed: {escape(str(exc))}[/yellow]")
-            raise typer.Exit(code=1) from None
-        _print_orders(ranking.rebalance(result, book))
 
 
 _SIDE_VI = {"buy": "[green]MUA[/green]", "sell": "[red]BÁN[/red]", "": "giữ nguyên"}
-_NOTE_VI = (("not in the plan: sell", "không có trong kế hoạch: bán"), ("tranche", "đợt"), ("(waiting)", "(chờ)"),
-            ("(met)", "(đã đạt)"), ("now", "ngay"), ("in the entry zone", "trong vùng mua"),
-            ("above the entry zone", "trên vùng mua, chờ giá về"), ("below the entry zone", "dưới vùng mua"),
-            ("under its stop", "đã dưới mức cắt lỗ"), ("no price", "không lấy được giá"),
-            ("held; its tranche has not triggered, so it is left as it is", "đang giữ; đợt chưa đạt nên để nguyên"),
-            ("hold: under its share, but the plan buys no more", "thấp hơn mục tiêu nhưng kế hoạch không mua thêm"),
-            ("buy,", "mua mới,"), ("add,", "mua thêm,"), ("hold,", "giữ,"), ("trim,", "bán bớt,"))
-
-
 def _vi(text: str) -> str:
-    for en, vi in _NOTE_VI:
-        text = text.replace(en, vi)
-    return text
+    from tradingagents.daily import vi
+
+    return vi(text)
 
 
-def _print_orders(plan) -> None:
-    """The account against the plan, and the orders that close the gap."""
+def _guard_cell(d) -> str:
+    from tradingagents.daily import guard_text
+
+    if d is None:
+        return "-"
+    color = {"accepted": "green", "reduced": "yellow", "blocked": "red"}[d.status]
+    return f"[{color}]{escape(guard_text(d))}[/{color}]"
+
+
+def _print_orders(plan, decisions=None) -> None:
+    """The account against the plan, the orders that close the gap, and what the risk guard lets through."""
     from rich.table import Table
 
+    by = {(d.proposal.symbol, d.proposal.side): d for d in decisions or []}
     table = Table(title="Tài khoản thật so với kế hoạch")
-    for column in ("Mã", "Kế hoạch", "Đang có", "% vốn thật", "% mục tiêu", "Lệnh", "Số lượng", "Giá", "Ghi chú"):
+    columns = ("Mã", "Kế hoạch", "Đang có", "% vốn thật", "% mục tiêu", "Lệnh", "Số lượng", "Giá") + (
+        ("Rủi ro",) if decisions is not None else ()) + ("Ghi chú",)
+    for column in columns:
         table.add_column(column)
     for o in plan.orders:
         lots = [f"{o.shares:,}"] if o.shares else []
         qty = " + ".join(lots + ([f"{o.odd} lẻ"] if o.odd else [])) if o.side else "-"
+        risk = ((_guard_cell(by.get((o.symbol, o.side))) if o.side else "-",) if decisions is not None else ())
         table.add_row(o.symbol, _vi(o.plan), f"{o.held:,.0f}", f"{o.held_pct:.1f}%", f"{o.target_pct:.1f}%",
-                      _SIDE_VI[o.side], qty, "-" if o.price is None else f"{o.price:,.0f}",
+                      _SIDE_VI[o.side], qty, "-" if o.price is None else f"{o.price:,.0f}", *risk,
                       escape(_vi("; ".join(o.notes))))
     console.print(table)
     after = plan.cash + plan.sells - plan.buys
@@ -416,6 +442,436 @@ def _print_orders(plan) -> None:
     if plan.unpriced:
         console.print(f"[yellow]Không lấy được giá: {', '.join(plan.unpriced)}; tổng tài sản chưa tính các mã này.[/yellow]")
     console.print("[dim]Lô chẵn 100 cổ; phần lẻ đặt ở bảng lô lẻ. Giá là giá khớp gần nhất, chưa phải giá đặt lệnh.[/dim]")
+
+
+def _book_or_none(portfolio: str | None):
+    """The account, or None with a warning when it cannot be read (the plan still prints)."""
+    if not portfolio:
+        return None
+    try:
+        return _load_book(portfolio)
+    except Exception as exc:  # noqa: BLE001 — the plan and the record go on without it
+        console.print(f"[yellow]The account could not be read, so it is left out: {escape(str(exc))}[/yellow]\n")
+        return None
+
+
+def _pct_or_na(value) -> str:
+    return "n/a" if value is None else f"{value:+.1%}"
+
+
+def _tcbs_matches(portfolio: str | None, as_of: str | None):
+    """TCBS's reader of the day's matched trades when the account is TCBS's and the day is today
+    (TCBS keeps only the current day's); None otherwise."""
+    from datetime import date as _date
+
+    if not portfolio or portfolio.strip().lower() != "tcbs" or (as_of and as_of != _date.today().isoformat()):
+        return None
+    from tradingagents.dataflows.vendors import tcbs
+
+    return tcbs.all_matches
+
+
+@app.command()
+def executions(
+    basket: Annotated[str, typer.Argument(help="VN30")] = "VN30",
+    days: Annotated[int, typer.Option("--days", help="How many recorded days of executions to list")] = 5,
+    capture: Annotated[bool, typer.Option("--capture", help="First read today's executions from TCBS into the journal "
+                                                            "(run it every few minutes in the session)")] = False,
+    quiet: Annotated[bool, typer.Option("--quiet", help="With --capture, print one line and stop (for cron)")] = False,
+):
+    """The real executions kept in the journal, and the odd-lot fills measured against the main board:
+    how far past the limit the board traded before each filled, how long it took, and the
+    `paper_odd_ticks` they suggest for the paper account. TCBS keeps a day's executions for the
+    day only: capture them during the session with --capture."""
+    from datetime import date as _date
+
+    from rich.table import Table
+
+    from tradingagents import executions as ex
+    from tradingagents.dataflows.config import get_config
+    from tradingagents.dataflows.vendors import tcbs
+
+    config = get_config()
+    if capture:
+        today = _date.today().isoformat()
+        try:
+            kept, added = ex.capture(config, basket, today, tcbs.all_matches)
+        except Exception as exc:  # noqa: BLE001 — one line for a failed read
+            console.print(f"[red]Executions could not be read: {escape(str(exc))}[/red]")
+            raise typer.Exit(code=1) from None
+        console.print(f"{today}: {added} new execution(s), {len(kept)} kept for the day.")
+        if quiet:
+            return
+    rows = ex.recorded(config, basket)
+    if not rows:
+        console.print("No execution recorded yet: run `tradingagents evening VN30 --portfolio tcbs` after a session "
+                      "in which you traded (TCBS keeps the day's executions only until its overnight processing).")
+        return
+    shown = sorted({d for d, _m in rows})[-days:]
+    table = Table(title=f"Lệnh khớp thật ({', '.join(shown)})")
+    for column in ("Ngày", "Giờ", "Mã", "Lệnh", "Đặt", "Giá đặt", "Khớp", "Giá khớp"):
+        table.add_column(column)
+    for d, m in rows:
+        if d in shown:
+            table.add_row(d, m.get("time", ""), m["symbol"], _SIDE_VI.get(m["side"], m["side"]),
+                          f"{m.get('order_shares') or 0:,.0f}", f"{m.get('order_price') or 0:,.0f}",
+                          f"{m.get('shares') or 0:,.0f}", f"{m.get('price') or 0:,.0f}")
+    console.print(table)
+    with console.status("Measuring the odd-lot fills against the minute bars..."):
+        cal = ex.calibrate(config, basket)
+    if not cal["samples"]:
+        console.print("No odd-lot fill to measure yet.")
+        return
+    table = Table(title="Lô lẻ: khớp thật so với bảng chính")
+    for column in ("Ngày", "Mã", "Lệnh", "Giá đặt", "Giá khớp", "Bảng chính chạm giá", "Khớp lúc", "Trễ (phút)",
+                   "Vượt giá (bước)"):
+        table.add_column(column)
+    for r in cal["measured"]:
+        table.add_row(r["day"], r["symbol"], _SIDE_VI.get(r["side"], r["side"]), f"{r['limit']:,.0f}", f"{r['price']:,.0f}",
+                      r["touched"] or "chưa chạm", r["time"], "-" if r["delay"] is None else str(r["delay"]),
+                      "-" if r["ticks_beyond"] is None else str(r["ticks_beyond"]))
+    console.print(table)
+    at_limit = "n/a" if cal["at_limit"] is None else f"{cal['at_limit']:.0%}"
+    console.print(f"{cal['samples']} lần khớp lô lẻ: vượt giá trung vị {cal['median_ticks_beyond']} bước, trễ trung vị "
+                  f"{cal['median_delay']} phút, khớp đúng giá đặt {at_limit}.")
+    if cal["suggested_odd_ticks"] is None:
+        console.print(f"[dim]Cần ít nhất {ex.MIN_SAMPLES} lần khớp lô lẻ để gợi ý tham số cho tài khoản giả lập.[/dim]")
+    else:
+        console.print(f"[bold]Gợi ý:[/bold] đặt `paper_odd_ticks` = {cal['suggested_odd_ticks']} trong cấu hình "
+                      f"(hiện {config.get('paper_odd_ticks') or 1}).")
+
+
+def _print_paper_orders(decisions) -> None:
+    """The paper account's orders for the session, as the risk guard let them through."""
+    from rich.table import Table
+
+    table = Table(title="Tài khoản giả lập: lệnh cho phiên hôm nay")
+    for column in ("Mã", "Lệnh", "Đề xuất", "Được đặt", "Rủi ro"):
+        table.add_column(column)
+    for d in decisions:
+        table.add_row(d.proposal.symbol, _SIDE_VI[d.proposal.side], f"{d.proposal.shares:,}",
+                      f"{d.shares:,}" if d.ok else "-", _guard_cell(d))
+    console.print(table)
+
+
+def _print_paper(p) -> None:
+    """The paper account after the day's fills."""
+    from tradingagents.daily import paper_evening_markdown
+
+    console.print("[bold]Tài khoản giả lập[/bold]")
+    console.print(escape(paper_evening_markdown(p)) + "\n")
+
+
+paper_app = typer.Typer(help="A paper account that carries out the plan at real prices, with no money at risk.")
+app.add_typer(paper_app, name="paper")
+
+
+@paper_app.command("start")
+def paper_start(
+    capital: Annotated[float, typer.Option("--capital", help="Starting cash in VND")] = 10_000_000,
+    basket: Annotated[str, typer.Option("--basket", help="The basket whose plan it follows")] = "VN30",
+    replace: Annotated[bool, typer.Option("--replace", help="Start again, dropping the existing paper account")] = False,
+):
+    """Open the paper account. From then on `morning` places the plan's orders on it through the risk
+    guard and `evening` fills them on the day's bars, with fees, the sales tax and T+2."""
+    from tradingagents import paper
+    from tradingagents.dataflows.config import get_config
+
+    try:
+        state = paper.start(get_config(), basket, capital, replace=replace)
+    except FileExistsError as exc:
+        console.print(f"[yellow]{escape(str(exc))}[/yellow] (use --replace)")
+        raise typer.Exit(code=1) from None
+    console.print(f"Paper account for {state['basket']} opened on {state['started']} with {capital:,.0f} VND. "
+                  "Run `tradingagents morning` before the session and `tradingagents evening` after it.")
+
+
+@paper_app.command("status")
+def paper_status(basket: Annotated[str, typer.Option("--basket", help="VN30")] = "VN30"):
+    """The paper account: equity and return against the VN30, its worst fall, positions and fills."""
+    from rich.table import Table
+
+    from tradingagents import paper
+    from tradingagents.daily import paper_evening_markdown
+    from tradingagents.dataflows.config import get_config
+
+    state = paper.load(get_config(), basket)
+    if state is None:
+        console.print(f"No paper account for {basket.upper()}; run `tradingagents paper start`.")
+        raise typer.Exit(code=1)
+    console.print(escape(paper_evening_markdown(paper.summary(state))))
+    table = Table(title="Vị thế giả lập")
+    for column in ("Mã", "Số lượng", "Giá vốn", "Bán được (T+2)"):
+        table.add_column(column)
+    from datetime import date as _date
+
+    today = _date.today().isoformat()
+    for symbol, shares in sorted(paper._shares(state).items()):
+        table.add_row(symbol, f"{shares:,.0f}", f"{paper._cost(state, symbol):,.0f}",
+                      f"{paper.sellable(state, symbol, today):,.0f}")
+    console.print(table)
+    fees = sum(t["fees"] for t in state["trades"])
+    console.print(f"{len(state['trades'])} lệnh khớp, phí và thuế {fees:,.0f} VND; "
+                  f"{len(state['pending'])} lệnh đang chờ phiên.")
+
+
+def _print_review(review, holdings) -> None:
+    """The strategy for each listing held."""
+    from rich.table import Table
+
+    from tradingagents.daily import HOLDING_VI
+
+    facts = {h["symbol"]: h for h in holdings}
+    money = lambda v: "-" if v is None else f"{v:,.0f}"  # noqa: E731
+    table = Table(title="Chiến lược mã đang giữ")
+    for column in ("Mã", "Giá vốn", "Giá", "Lãi/lỗ", "% vốn", "Hành động", "Cắt lỗ", "Chốt lời", "Vùng mua thêm"):
+        table.add_column(column)
+    for p in review.positions:
+        h = facts.get(p.symbol.upper(), {})
+        zone = f"{money(p.add_low)}-{money(p.add_high)}" if p.add_low or p.add_high else "-"
+        table.add_row(p.symbol, money(h.get("cost")), money(h.get("price")),
+                      "-" if h.get("profit") is None else f"{h['profit']:+.1%}",
+                      "-" if h.get("weight") is None else f"{h['weight']:.1f}%",
+                      f"[bold]{HOLDING_VI[p.action]}[/bold] ({p.conviction}/5)", money(p.stop), money(p.take_profit), zone)
+    console.print()
+    console.print(table)
+    console.print(escape(review.summary))
+    for p in review.positions:
+        console.print(f"  [bold]{p.symbol}[/bold]: {escape(p.reason)}\n    [dim]Đổi quan điểm khi: {escape(p.change_if)}[/dim]")
+
+
+def _print_history(history: dict, holdings: list) -> None:
+    """Each listing held over the evenings recorded."""
+    if not history:
+        return
+    from rich.table import Table
+
+    from tradingagents.daily import history_rows
+
+    table = Table(title="Lịch sử vị thế (theo nhật ký buổi tối)")
+    for column in ("Mã", "Giữ từ", "Số buổi", "Giá khi đó", "Giá nay", "Thay đổi", "Thấp", "Cao", "Giá vốn", "Lãi/lỗ"):
+        table.add_column(column)
+    for row in history_rows(history, holdings):
+        table.add_row(*[str(v) for v in row])
+    console.print()
+    console.print(table)
+
+
+def _print_deep(suggested: list, runs: list) -> None:
+    """The listings held that call for a full analysis, and the analyses run."""
+    done = {r["symbol"] for r in runs}
+    for c in suggested:
+        if c["symbol"] not in done:
+            console.print(f"[bold yellow]Nên phân tích sâu {c['symbol']}[/bold yellow] ({escape('; '.join(c['why']))}): "
+                          f"`tradingagents --ticker {c['symbol']}.VN --portfolio tcbs`, hoặc chạy lại với --deep 1")
+    for r in runs:
+        when = f" [dim]({escape(r['source'])})[/dim]" if r.get("source") else ""
+        console.print(f"\n[bold]Phân tích sâu {r['symbol']}: {escape(str(r['rating']))}[/bold]{when}\n"
+                      f"{escape(r['decision'][:800])}")
+
+
+def _write_daily_report(config, kind: str, basket: str, day: str, parts, open_page) -> None:
+    """Write the routine's markdown and HTML report, say where, and offer the page."""
+    from tradingagents import daily
+
+    try:
+        md, page = daily.write_report(config, kind, basket, day, parts)
+    except Exception as exc:  # noqa: BLE001 — the terminal already shows the day
+        console.print(f"[yellow]The report could not be written: {escape(str(exc))}[/yellow]")
+        return
+    if page:
+        console.print(f"\n[green]HTML report:[/green] {page}")
+    if md:
+        console.print(f"[green]Markdown:[/green] {md}")
+    if page and open_page is not False and (open_page or sys.stdin.isatty()):
+        from cli.run import _open_page
+
+        _open_page(page, ask=open_page is None)
+
+
+@app.command()
+def morning(
+    basket: Annotated[str, typer.Argument(help="VN30")] = "VN30",
+    portfolio: Annotated[str | None, typer.Option("--portfolio", help="The account: 'tcbs' or a JSON file")] = None,
+    news: Annotated[bool, typer.Option("--news/--no-news", help="Read the overnight news of every listing held or "
+                                                               "planned (one quick model call)")] = True,
+    holdings: Annotated[bool, typer.Option("--holdings/--no-holdings", help="Review each listing held and set its "
+                                                                         "strategy (one quick model call)")] = True,
+    deep: Annotated[int, typer.Option("--deep", help="Analyse in full up to N listings held that call for it (most of "
+                                                     "the capital, high-severity news, under the stop); each costs a "
+                                                     "full run")] = 0,
+    as_of: Annotated[str | None, typer.Option("--as-of", help="The day (YYYY-MM-DD); today by default")] = None,
+    open_page: Annotated[bool | None, typer.Option("--open/--no-open", help="Open the HTML report in a browser "
+                                                                            "without asking (default: ask at a terminal)")] = None,
+):
+    """Before the session: the plan's state, the orders for the day on the real account, and the
+    overnight news that matters for the plan. Recorded in the journal so the evening can check
+    which orders were carried out."""
+    from tradingagents import daily
+    from tradingagents.dataflows.config import get_config
+
+    book = _book_or_none(portfolio)
+    try:
+        with console.status("Morning check..."):
+            result = daily.morning(get_config(), basket, book, today=as_of, news=news, holdings=holdings, deep=deep)
+    except Exception as exc:  # noqa: BLE001 — one line for a failed morning
+        console.print(f"[red]{escape(str(exc))}[/red]")
+        raise typer.Exit(code=1) from None
+    from tradingagents import rank as ranking
+
+    if ranking.session_open(result.day):
+        console.print("[yellow]Đang trong phiên: giá là giá khớp hiện tại, không phải giá đóng cửa. Điều kiện các đợt chỉ tính "
+                      "các phiên đã đóng cửa, và tài khoản ảo giữ lệnh đã đặt trước đó. Để theo dõi trong phiên, dùng "
+                      "`tradingagents scan`.[/yellow]\n")
+    if result.world:
+        from tradingagents.global_markets import change_text
+
+        console.print("[bold]Thế giới (phiên gần nhất)[/bold]: " + "; ".join(
+            f"{r['name']} {r['close']:,.2f} ({'[green]' if r['change'] >= 0 else '[red]'}{change_text(r)}"
+            f"{'[/green]' if r['change'] >= 0 else '[/red]'})" for r in result.world) + "\n")
+    if result.commentary:
+        console.print("[bold]Nhận định thị trường từ phiên trước[/bold]")
+        for h in result.commentary:
+            console.print(f"  - {escape(h)}")
+        console.print()
+    if result.research:
+        console.print("[bold]Báo cáo phân tích mới[/bold]")
+        for n in result.research:
+            calls = ", ".join(f"{c['symbol']} {c['rating']}" + (f" {c['target_price']:,.0f}" if c.get("target_price") else "")
+                              for c in n.get("calls") or [])
+            console.print(f"  - {escape(n['broker'])} {n['report_date']}: {escape(n['title'])}"
+                          + (f" ({escape(calls)})" if calls else ""))
+        console.print()
+    last = result.yesterday
+    if last.get("rerank"):
+        console.print(f"[bold yellow]Tối qua có tín hiệu nên xếp hạng lại:[/bold yellow] {escape('; '.join(last['rerank']))}\n")
+    if result.watch is None:
+        console.print(f"No ranking of {result.basket} has a buying plan; run `tradingagents rank {result.basket}`.")
+    else:
+        _print_watch(result.watch)
+    if result.plan is not None:
+        _print_orders(result.plan, result.guarded)
+    if result.paper_orders:
+        _print_paper_orders(result.paper_orders)
+    if news:
+        if result.alerts:
+            console.print("\n[bold]Tin cần đọc trước phiên[/bold]")
+            for a in result.alerts:
+                mark = "[red]CAO[/red]" if a.severity == "high" else "[yellow]vừa[/yellow]"
+                console.print(f"  {mark} {a.symbol}: {escape(a.headline)}\n      {escape(a.why)}")
+        else:
+            read = sum(len(v) for v in result.headlines.values())
+            console.print(f"\nKhông có tin đáng chú ý ({read} tin của {len(result.headlines)} mã từ phiên trước).")
+    if result.review is not None:
+        _print_review(result.review, result.holdings)
+    _print_history(result.history, result.holdings)
+    _print_deep(result.deep_suggested, result.deep_runs)
+    _write_daily_report(get_config(), "morning", result.basket, result.day, daily.morning_parts(result), open_page)
+
+
+@app.command()
+def evening(
+    basket: Annotated[str, typer.Argument(help="VN30")] = "VN30",
+    portfolio: Annotated[str | None, typer.Option("--portfolio", help="The account: 'tcbs' or a JSON file")] = None,
+    holdings: Annotated[bool, typer.Option("--holdings/--no-holdings", help="Review each listing held on the day's "
+                                                                         "closes (one quick model call)")] = True,
+    deep: Annotated[int, typer.Option("--deep", help="Analyse in full up to N listings held that call for it")] = 0,
+    as_of: Annotated[str | None, typer.Option("--as-of", help="The day (YYYY-MM-DD); today by default")] = None,
+    open_page: Annotated[bool | None, typer.Option("--open/--no-open", help="Open the HTML report in a browser "
+                                                                            "without asking (default: ask at a terminal)")] = None,
+):
+    """After the close (before TCBS's overnight processing): the basket screened on the day's
+    closes, its breadth recorded, the plan checked, the account against it, the morning's orders
+    checked, the return since the plan began, and whether to rank again. No model runs."""
+    from tradingagents import daily
+    from tradingagents.dataflows.config import get_config
+
+    book = _book_or_none(portfolio)
+    try:
+        with console.status(f"Evening {basket.upper()}: screening on today's closes...") as status:
+            result = daily.evening(get_config(), basket, book, today=as_of, holdings=holdings, deep=deep,
+                                   progress=lambda msg: status.update(f"Evening {basket.upper()}: {msg}"),
+                                   executions=_tcbs_matches(portfolio, as_of))
+    except Exception as exc:  # noqa: BLE001 — one line for a failed evening
+        console.print(f"[red]{escape(str(exc))}[/red]")
+        raise typer.Exit(code=1) from None
+    from tradingagents import rank as ranking
+
+    if not ranking.session_closed(result.day):
+        console.print("[yellow]Phiên chưa đóng cửa: số liệu này là tạm thời và tài khoản ảo chưa được khớp. Chạy lại sau 15:00.[/yellow]\n")
+    b = result.breadth
+    share = lambda v: "n/a" if v is None else f"{v:.0%}"  # noqa: E731
+    closes = ", ".join(f"{k} {v:,.2f}" for k, v in result.closes.items())
+    console.print(f"[bold]{result.basket} ngày {result.day}[/bold]: {closes}. Độ rộng: trên MA50 {share(b['above_ma50'])}, "
+                  f"trên MA200 {share(b['above_ma200'])}, tăng 20 phiên {share(b['up_20d'])}, "
+                  f"khối ngoại {_pct_or_na(b['foreign_net'])} khối lượng\n")
+    if result.watch is None:
+        console.print(f"No ranking of {result.basket} has a buying plan; run `tradingagents rank {result.basket}`.")
+        _write_daily_report(get_config(), "evening", result.basket, result.day, daily.evening_parts(result), open_page)
+        return
+    _print_watch(result.watch)
+    if result.paper is not None:
+        _print_paper(result.paper)
+    if result.plan is not None:
+        _print_orders(result.plan, result.guarded)
+        console.print(f"Lệch kế hoạch: {daily.drift(result.plan):.1f} điểm % vốn.")
+    if result.executions:
+        console.print(f"Đã lưu {len(result.executions)} lệnh khớp thật hôm nay vào nhật ký "
+                      "(xem bằng `tradingagents executions`).")
+    if result.carried:
+        done = [o for o in result.carried if o["done"] >= 0.99]
+        console.print(f"Lệnh sáng nay: {len(done)}/{len(result.carried)} đã thực hiện"
+                      + (": chưa xong " + ", ".join(f"{o['side']} {o['symbol']} ({o['done']:.0%})"
+                                                   for o in result.carried if o["done"] < 0.99)
+                         if len(done) < len(result.carried) else "."))
+    if result.since:
+        console.print(f"Từ {result.since}: tài khoản {_pct_or_na(result.account_return)}, VN30 {_pct_or_na(result.index_return)} "
+                      "[dim](chưa tách tiền nạp/rút)[/dim]")
+    if result.signals:
+        console.print(f"\n[bold yellow]Nên xếp hạng lại[/bold yellow] (`tradingagents rank {result.basket} --portfolio tcbs`): "
+                      + escape("; ".join(result.signals)))
+    else:
+        console.print("\n[green]Kế hoạch vẫn giữ nguyên; chưa cần xếp hạng lại.[/green]")
+    if result.review is not None:
+        _print_review(result.review, result.holdings)
+    _print_history(result.history, result.holdings)
+    _print_deep(result.deep_suggested, result.deep_runs)
+    _write_daily_report(get_config(), "evening", result.basket, result.day, daily.evening_parts(result), open_page)
+
+
+@app.command(name="research-ingest")
+def research_ingest(
+    inbox: Annotated[str | None, typer.Option("--inbox", help="Folder of reports to read; <research_dir>/inbox by "
+                                                              "default")] = None,
+):
+    """Read the brokers' research reports (PDF, markdown or text) dropped in the inbox into notes the
+    rankings read: each listing's rating and target price, the market view, the thesis and the
+    risks. One quick model call per report; each report read is moved to the archive."""
+    from rich.table import Table
+
+    from tradingagents import research
+    from tradingagents.dataflows.config import get_config
+
+    config = get_config()
+    root = research.research_dir(config)
+    try:
+        results = research.ingest(config, inbox=inbox)
+    except Exception as exc:  # noqa: BLE001 — one line for a failed pass
+        console.print(f"[red]{escape(str(exc))}[/red]")
+        raise typer.Exit(code=1) from None
+    if not results:
+        console.print(f"No report in {inbox or root / 'inbox'}: drop the brokers' PDFs there and run again.")
+        return
+    table = Table(title="Báo cáo đã đọc")
+    for column in ("File", "Công ty CK", "Ngày", "Loại", "Khuyến nghị", "Vấn đề"):
+        table.add_column(column)
+    for name, note, problem in results:
+        calls = "" if note is None else ", ".join(
+            f"{c.symbol} {c.rating}" + (f" {c.target_price:,.0f}" if c.target_price else "") for c in note.calls)
+        table.add_row(escape(name), "" if note is None else escape(note.broker), "" if note is None else note.report_date,
+                      "" if note is None else note.kind, escape(calls), f"[yellow]{escape(problem)}[/yellow]" if problem else "")
+    console.print(table)
+    console.print(f"Notes in {root / 'reports'}; the originals in {root / 'archive'}.")
 
 
 @app.command(name="screen-backtest")

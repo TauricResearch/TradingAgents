@@ -40,6 +40,9 @@ def _own_file_locations():
     os.environ["TRADINGAGENTS_CACHE_DIR"] = os.path.join(home, "cache")
     os.environ["TRADINGAGENTS_MEMORY_LOG_PATH"] = os.path.join(home, "memory", "trading_memory.md")
     os.environ["TRADINGAGENTS_FINAL_REPORTS_DIR"] = os.path.join(home, "final_reports")
+    os.environ["TRADINGAGENTS_WAREHOUSE_PATH"] = os.path.join(home, "data", "tradingagents.db")
+    os.environ["TRADINGAGENTS_MARKET_DB_PATH"] = os.path.join(home, "data", "market.db")
+    os.environ["TRADINGAGENTS_RESEARCH_DIR"] = os.path.join(home, "research")
 
 
 _own_file_locations()
@@ -85,6 +88,17 @@ def _no_vnstock_quant(monkeypatch):
     monkeypatch.setattr(vnstock_quant_engine, "_library", lambda: None)
     monkeypatch.setattr(vnstock_quant_engine, "_stopped", None)
     monkeypatch.setattr(vnstock_quant_engine, "_computed", {})
+
+
+@pytest.fixture(autouse=True)
+def _a_later_clock(monkeypatch):
+    """Tests dated any day read as after that day's close, whatever the real clock says; a test of
+    the session sets its own."""
+    from datetime import datetime
+
+    from tradingagents import rank
+
+    monkeypatch.setattr(rank, "hanoi_now", lambda: datetime(2099, 1, 1, 20, 0, tzinfo=rank.HANOI))
 
 
 @pytest.fixture(autouse=True)
