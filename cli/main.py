@@ -562,6 +562,114 @@ def _print_paper(p) -> None:
     console.print(escape(paper_evening_markdown(p)) + "\n")
 
 
+db_app = typer.Typer(help="The SQLite warehouse built from the journal, the paper account and the rankings.")
+app.add_typer(db_app, name="db")
+
+
+def _cell(v) -> str:
+    if v is None:
+        return ""
+    if isinstance(v, float):
+        return f"{v:,.0f}" if abs(v) >= 1000 else f"{v:,.4g}"
+    return f"{v:,}" if isinstance(v, int) and abs(v) >= 10_000 else str(v)
+
+
+def _print_rows(columns, rows, title: str | None = None, limit: int = 200) -> None:
+    from rich.table import Table
+
+    table = Table(title=title)
+    for c in columns:
+        table.add_column(str(c))
+    for row in rows[:limit]:
+        table.add_row(*[_cell(v) for v in row])
+    console.print(table)
+    if len(rows) > limit:
+        console.print(f"[dim]{len(rows) - limit} more rows not shown.[/dim]")
+
+
+@db_app.command("rebuild")
+def db_rebuild(basket: Annotated[str, typer.Option("--basket", help="VN30")] = "VN30"):
+    """Build the warehouse again from the records (the JSON files stay the source)."""
+    from tradingagents import warehouse
+    from tradingagents.dataflows.config import get_config
+
+    counts = warehouse.rebuild(get_config(), basket)
+    console.print(f"Warehouse at {warehouse.db_path(get_config())}:")
+    _print_rows(["Bảng", "Số dòng"], sorted(counts.items()))
+
+
+@db_app.command("sql")
+def db_sql(statement: Annotated[str, typer.Argument(help="A read-only SQL query, e.g. \"SELECT * FROM v_equity\"")]):
+    """Run a read-only SQL query on the warehouse."""
+    from tradingagents import warehouse
+    from tradingagents.dataflows.config import get_config
+
+    try:
+        columns, rows = warehouse.query(get_config(), statement)
+    except Exception as exc:  # noqa: BLE001 — one line for a bad query
+        console.print(f"[red]{escape(str(exc))}[/red]")
+        raise typer.Exit(code=1) from None
+    _print_rows(columns, rows)
+
+
+@db_app.command("summary")
+def db_summary(basket: Annotated[str, typer.Option("--basket", help="VN30")] = "VN30"):
+    """The real account, the paper account and the VN30 since they started; what the guard did;
+    the paper fills and their fees; the real executions."""
+    from tradingagents import warehouse
+    from tradingagents.dataflows.config import get_config
+
+    config = get_config()
+    warehouse.sync(config, basket)
+    q = lambda sql: warehouse.query(config, sql, (basket.upper(),))  # noqa: E731
+    _print_rows(*q("""SELECT account, MIN(day) AS since, MAX(day) AS last, COUNT(*) AS evenings,
+                      (SELECT capital FROM v_equity v WHERE v.basket = e.basket AND v.account = e.account
+                       ORDER BY day DESC LIMIT 1) AS capital,
+                      ROUND(100 * (SELECT return_since_start FROM v_equity v WHERE v.basket = e.basket
+                       AND v.account = e.account ORDER BY day DESC LIMIT 1), 2) AS "return %",
+                      ROUND(100 * (SELECT vn30_since_start FROM v_equity v WHERE v.basket = e.basket
+                       AND v.account = e.account ORDER BY day DESC LIMIT 1), 2) AS "vn30 %"
+               FROM equity_daily e WHERE basket = ? GROUP BY account"""), title="Tài khoản so với VN30")
+    _print_rows(*q("""SELECT account, status, COUNT(*) AS orders FROM guard_decisions WHERE basket = ?
+               GROUP BY account, status ORDER BY account, status"""), title="Lớp rủi ro")
+    _print_rows(*q("""SELECT COUNT(*) AS fills, SUM(shares * price) AS value, SUM(fees) AS fees,
+                      SUM(source = 'minutes') AS on_minutes FROM paper_trades WHERE basket = ?"""), title="Khớp lệnh giả lập")
+    _print_rows(*q("""SELECT COUNT(*) AS executions, SUM(order_shares < 100) AS odd_lot, MIN(day) AS since
+               FROM executions WHERE basket = ?"""), title="Lệnh khớp thật")
+
+
+@app.command()
+def housekeeping(
+    reports_days: Annotated[int, typer.Option("--reports-days", help="Delete HTML report pages older than this")] = 60,
+    cache_days: Annotated[int, typer.Option("--cache-days", help="Delete cached data older than this")] = 30,
+    yes: Annotated[bool, typer.Option("--yes", help="Delete them; without it, only list what would go")] = False,
+):
+    """Clear what can be rebuilt: old HTML report pages (their markdown stays in final_reports for
+    DocGraph) and old cached data. Lists them first; --yes deletes them."""
+    from tradingagents import upkeep
+    from tradingagents.dataflows.config import get_config
+
+    found = upkeep.housekeeping(get_config(), reports_days, cache_days, apply=yes)
+    total = sum(b for _p, b in found)
+    for path, size in found[:30]:
+        console.print(f"  {path}  [dim]({size / 1e6:.1f} MB)[/dim]")
+    if len(found) > 30:
+        console.print(f"  [dim]... and {len(found) - 30} more[/dim]")
+    verb = "Deleted" if yes else "Would delete"
+    console.print(f"{verb} {len(found)} item(s), {total / 1e6:.1f} MB." + ("" if yes or not found else " Run with --yes to delete them."))
+
+
+@app.command()
+def backup(dest: Annotated[str, typer.Option("--dest", help="The folder to write the backup into, e.g. an external disk")]):
+    """Back up what cannot be rebuilt (journal, paper account, rankings, run logs, final reports, research
+    notes, memory log, warehouse) into one dated .tar.gz. The TCBS sign-in and the cache are left out."""
+    from tradingagents import upkeep
+    from tradingagents.dataflows.config import get_config
+
+    path = upkeep.backup(get_config(), dest)
+    console.print(f"Backup written: {path} ({path.stat().st_size / 1e6:.1f} MB)")
+
+
 paper_app = typer.Typer(help="A paper account that carries out the plan at real prices, with no money at risk.")
 app.add_typer(paper_app, name="paper")
 
@@ -613,6 +721,57 @@ def paper_status(basket: Annotated[str, typer.Option("--basket", help="VN30")] =
     fees = sum(t["fees"] for t in state["trades"])
     console.print(f"{len(state['trades'])} lệnh khớp, phí và thuế {fees:,.0f} VND; "
                   f"{len(state['pending'])} lệnh đang chờ phiên.")
+
+
+@app.command()
+def collect(
+    basket: Annotated[str, typer.Argument(help="VN30")] = "VN30",
+    portfolio: Annotated[str | None, typer.Option("--portfolio", help="Also collect the listings held: 'tcbs' or a JSON file")] = None,
+    symbols: Annotated[str | None, typer.Option("--symbols", help="Only these listings, comma-separated")] = None,
+    backfill: Annotated[bool, typer.Option("--backfill", help="Walk the minute bars back as far as TCBS serves (many requests)")] = False,
+    rate: Annotated[float, typer.Option("--rate", help="Requests a second; TCBS asks for under ten")] = 3.0,
+    show: Annotated[bool, typer.Option("--status", help="Only show what is collected")] = False,
+):
+    """Keep the day's one-minute bars and trade tapes in their own SQLite file. Run it after the close:
+    TCBS serves a tape for the current day only. Paced, and safe to run again: it carries on where it stopped."""
+    from tradingagents import collect as collector
+    from tradingagents.dataflows.config import get_config
+
+    config = get_config()
+    if not show:
+        if symbols:
+            codes = [s.strip().upper() for s in symbols.split(",") if s.strip()]
+        else:
+            from tradingagents.dataflows.vendors import tcbs
+            from tradingagents.rank import held_codes
+
+            try:
+                codes = [r["symbol"] for r in tcbs.list_symbols(basket)]
+            except Exception as exc:  # noqa: BLE001 — one line for a failed start
+                console.print(f"[red]The basket could not be read: {escape(str(exc))}[/red]")
+                raise typer.Exit(code=1) from None
+            codes += [c for c in held_codes(_book_or_none(portfolio)) if c not in codes]
+        try:
+            with console.status("Collecting...") as status:
+                result = collector.run(config, codes, backfill=backfill, rate=rate,
+                                       progress=lambda msg: status.update(f"Collecting {msg}"))
+        except ValueError as exc:
+            console.print(f"[yellow]{escape(str(exc))}[/yellow]")
+            raise typer.Exit(code=1) from None
+        words = {"ok": "đã lưu", "already": "đã có từ trước", "empty": "không có dữ liệu", "mismatch": "lệch khối lượng, không lưu",
+                 "no_bars": "không có nến"}
+        console.print(f"{result.symbols} mã, ngày {', '.join(sorted(result.days)) or '-'}: thêm {result.bars_added:,} nến, "
+                      f"{result.tick_rows:,} lệnh khớp; {result.requests:,} request trong {result.seconds / 60:.1f} phút"
+                      + (f", {result.retries} lần thử lại" if result.retries else "") + ".")
+        for key, listed in result.statuses.items():
+            console.print(f"  Từng lệnh khớp, {words.get(key, key)}: {len(listed)} mã"
+                          + (f" ({', '.join(listed)})" if key in ("mismatch", "empty", "no_bars") else ""))
+        if result.stopped:
+            console.print(f"[red]Đã dừng vì TCBS từ chối: {escape(result.stopped)}. Chạy lại sau để làm tiếp.[/red]")
+    _print_rows(["Ngày", "Mã có nến", "Số nến", "Mã có từng lệnh khớp", "Số lệnh khớp", "Lệch khối lượng"],
+                collector.status(config), title="Dữ liệu đã thu thập")
+    if collector.db_path(config).exists():
+        console.print(f"[dim]{collector.db_path(config)} ({collector.db_path(config).stat().st_size / 1e6:.1f} MB)[/dim]")
 
 
 def _print_review(review, holdings) -> None:
