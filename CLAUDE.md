@@ -86,7 +86,7 @@ vnstock and vnstock_quant are installed from vnstocks.com's own index (`--extra-
   - Every sub-account answers `806003` around midnight (overnight processing).
   - `matching-details` keeps only the current day's trades: capture them during the session (`executions --capture`).
   - No research, no recommendations, no odd-lot board data.
-  - The website's report list answers scripts with Cloudflare's 403 and opens in a real browser; its PDFs download with a plain request.
+  - The website's report list (`research.LISTING_URL`) answers scripts with Cloudflare's 403 and opens in a real browser; its PDFs download with a plain request. So `evening` skips the list unless given `--reports` (`research.scan_listing`, one try, shows the gap), and a "quét báo cáo" request goes through the user's Chrome and `research-ingest --url`; do not work around the challenge.
   - Market data: 250 bars a call, walked back with `to`; one-minute bars reach about 27 sessions. The tape (`his/paging`, 100 a page) is the current day's only, main board only, undated. The portal asks for under 10 requests a second.
 - **vnstock Community tier:**
   - Works: 1-minute bars (past days too, prices in thousand VND), index bars, 8 quarters of statements.

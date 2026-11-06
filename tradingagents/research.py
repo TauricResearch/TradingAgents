@@ -27,10 +27,12 @@ import logging
 import re
 import shutil
 import unicodedata
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
+from html import unescape
 from pathlib import Path, PurePosixPath
 from typing import Literal
-from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, unquote, urlencode, urljoin, urlsplit, urlunsplit
 
 import requests
 from pydantic import BaseModel, Field
@@ -50,6 +52,9 @@ _VIEW_CHARS = 900            # what a card reads of a report's thesis
 _MAX_DOWNLOAD = 60 * 1024 * 1024
 _SYMBOL = re.compile(r"[A-Z0-9]{3,5}")
 _TRACKED_LINK = re.compile(r"^https?://[^/]*\.awstrack\.me/L0/([^/]+)")   # an email's click tracker around the link
+LISTING_URL = "https://www.tcbs.com.vn/thong-tin/bao-cao-phan-tich/"
+_LISTING_FILE = re.compile(r"^\d{8}_([A-Z0-9]{3,4})_")   # 20261103_HPG_Bao_cao...pdf
+_NOT_LISTINGS = {"TPVN"}     # TCBS's name for its bond market report
 # A broker's view of its own group is not independent: (words in its name, the listings of the group).
 _RELATED = ((("TCBS", "TECHCOM"), {"TCB", "TCX"}),)
 CALL_DAYS = 180              # a broker's call older than this is not read as current
@@ -330,6 +335,70 @@ def fetch_urls(config: dict, urls: list[str], inbox: Path | None = None, fetch=N
         if path is None:
             failed.append((clean_url(url), None, problem))
     return failed
+
+
+# --- the broker's list of reports ----------------------------------------------------------------
+
+@dataclass
+class Scan:
+    """One look at a broker's list: what it brought in, what it left out, what went wrong."""
+    read: list[dict] = field(default_factory=list)       # {file, title, symbols}
+    failed: list[dict] = field(default_factory=list)     # {file, problem}
+    seen: int = 0                                        # already read, so not fetched again
+    skipped: list[str] = field(default_factory=list)     # about listings neither in the basket nor held
+    problem: str = ""                                    # the list itself could not be read
+
+
+def listing_links(html: str, base: str = LISTING_URL) -> list[str]:
+    """The list's PDF links, in the page's order (newest first)."""
+    found = re.findall(r"""href\s*=\s*["']([^"']+?\.pdf(?:\?[^"']*)?)["']""", html, re.I)
+    return list(dict.fromkeys(urljoin(base, unescape(link)) for link in found))
+
+
+def _about(name: str) -> str | None:
+    """The listing a report's file name says it is about; None for a market or sector report."""
+    match = _LISTING_FILE.match(name)
+    return match.group(1) if match and match.group(1) not in _NOT_LISTINGS else None
+
+
+def scan_listing(config: dict, symbols: list[str], llm=None, fetch=None, url: str = LISTING_URL,
+                 limit: int = 10) -> Scan:
+    """Read what is new on a broker's list: a report on a listing of ``symbols``, and every market
+    or sector report, at most ``limit``. One already read is known by its file name and is not
+    fetched at all. A list that cannot be read is said so in ``problem``, with no retry."""
+    result = Scan()
+    try:
+        body, _final = (fetch or _fetch)(url)
+        links = listing_links(body.decode("utf-8", errors="replace"), url)
+    except Exception as exc:  # noqa: BLE001 — the routine goes on and shows the gap
+        result.problem = str(exc)
+        return result
+    if not links:
+        result.problem = "the page lists no PDF"
+        return result
+    known = {n.get("source") for n in load_notes(config)}
+    wanted, upper = [], {s.upper() for s in symbols}
+    for link in links:
+        name = _file_name(link)
+        about = _about(name)
+        if name in known:
+            result.seen += 1
+        elif about is not None and about not in upper:
+            result.skipped.append(about)
+        else:
+            wanted.append(link)
+    folder = research_dir(config) / "scan"
+    for link in wanted[:limit]:
+        _path, problem = download(link, folder, fetch)
+        if problem:
+            result.failed.append({"file": _file_name(link), "problem": problem})
+    for name, note, problem in ingest(config, llm=llm, inbox=folder):
+        if note is None:
+            result.failed.append({"file": name, "problem": problem})
+        else:
+            result.read.append({"file": name, "title": note.title,
+                                "symbols": [c.symbol for c in note.calls] + [m.symbol for m in note.mentions]})
+    return result
 
 
 # --- what the rankings read ----------------------------------------------------------------------

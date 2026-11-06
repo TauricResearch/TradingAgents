@@ -319,6 +319,86 @@ def test_reread_only_the_named_reports(config):
     assert len(llm.prompts) == 1 and len(research.load_notes(config)) == 2
 
 
+PAGE = """<a href="/wp-content/uploads/2026/11/20261106_HPG_Bao_cao.pdf">Tải</a>
+<a href='https://www.tcbs.com.vn/wp-content/uploads/2026/11/20261106_HPG_Bao_cao.pdf'>Xem</a>
+<a href="https://www.tcbs.com.vn/wp-content/uploads/2026/11/20261106_XYZ_Bao_cao.pdf">Tải</a>
+<a href="https://www.tcbs.com.vn/wp-content/uploads/2026/11/20261106_Bao_cao_nganh_Thep.pdf">Tải</a>
+<a href="https://www.tcbs.com.vn/wp-content/uploads/2026/11/20261106_TPVN_Trai_phieu.pdf">Tải</a>
+<a href="https://www.tcbs.com.vn/wp-content/uploads/2026/11/20261105_FPT_Bao_cao.pdf">Tải</a>
+<a href="/thong-tin/khac/">Khác</a>"""
+
+
+def _site(fetched):
+    def fetch(url):
+        fetched.append(url)
+        if url == research.LISTING_URL:
+            return PAGE.encode(), url
+        return b"%PDF-1.4 " + url.encode(), url
+    return fetch
+
+
+@pytest.fixture
+def pdf_text(monkeypatch):
+    monkeypatch.setattr(research, "read_text", lambda path: f"{path.name} " + REPORT)
+
+
+@pytest.mark.unit
+def test_the_list_s_links_are_absolute_and_once_each():
+    links = research.listing_links(PAGE)
+    assert links[0] == "https://www.tcbs.com.vn/wp-content/uploads/2026/11/20261106_HPG_Bao_cao.pdf" and len(links) == 5
+
+
+@pytest.mark.unit
+def test_a_scan_reads_what_matters_once_and_never_fetches_it_again(config, pdf_text):
+    _seed(config, _note())
+    research._save_notes(config, [{**research.load_notes(config)[0], "source": "20261105_FPT_Bao_cao.pdf"}])
+    fetched = []
+    llm = FakeLLM(lambda prompt, schema: _note("TCBS", "2026-11-06", (("HPG", "n/a", None),)))
+    scan = research.scan_listing(config, ["HPG", "FPT"], llm=llm, fetch=_site(fetched))
+    assert sorted(r["file"] for r in scan.read) == ["20261106_Bao_cao_nganh_Thep.pdf", "20261106_HPG_Bao_cao.pdf",
+                                                    "20261106_TPVN_Trai_phieu.pdf"]
+    assert scan.seen == 1 and scan.skipped == ["XYZ"] and not scan.failed and not scan.problem
+    assert not any("FPT" in u or "XYZ" in u for u in fetched)                          # not even downloaded
+    calls = len(llm.prompts)
+
+    fetched.clear()
+    again = research.scan_listing(config, ["HPG", "FPT"], llm=llm, fetch=_site(fetched))
+    assert fetched == [research.LISTING_URL] and again.read == [] and again.seen == 4
+    assert len(llm.prompts) == calls
+
+
+@pytest.mark.unit
+def test_a_scan_takes_at_most_its_limit_and_the_rest_wait_for_the_next(config, pdf_text):
+    llm = FakeLLM(lambda prompt, schema: _note("TCBS", "2026-11-06", (), kind="sector"))
+    first = research.scan_listing(config, ["HPG"], llm=llm, fetch=_site([]), limit=1)
+    assert [r["file"] for r in first.read] == ["20261106_HPG_Bao_cao.pdf"]
+    second = research.scan_listing(config, ["HPG"], llm=llm, fetch=_site([]), limit=1)
+    assert [r["file"] for r in second.read] == ["20261106_Bao_cao_nganh_Thep.pdf"] and second.seen == 1
+
+
+@pytest.mark.unit
+def test_a_blocked_list_is_reported_once_and_nothing_else_is_tried(config):
+    asked = []
+
+    def fetch(url):
+        asked.append(url)
+        raise OSError("403 Client Error: Forbidden")
+
+    scan = research.scan_listing(config, ["HPG"], llm=FakeLLM(lambda p, s: _note()), fetch=fetch)
+    assert scan.problem == "403 Client Error: Forbidden" and asked == [research.LISTING_URL] and not scan.read
+    assert "Không quét được danh sách báo cáo" in daily.reports_markdown(scan)
+    assert "Không có" not in daily.reports_markdown(research.Scan(seen=2))
+
+
+@pytest.mark.unit
+def test_the_page_says_what_the_evening_found():
+    text = daily.reports_markdown(research.Scan(
+        read=[{"file": "a.pdf", "title": "HPG Q3", "symbols": ["HPG"]}], failed=[{"file": "b.pdf", "problem": "unreadable"}],
+        seen=3, skipped=["XYZ"]))
+    assert "- HPG Q3 (HPG)" in text and "**Chưa đọc được** b.pdf: unreadable" in text
+    assert "Mới nạp 1; đã có từ trước 3; bỏ qua 1 báo cáo về mã ngoài rổ và ngoài danh mục (XYZ)." in text
+
+
 @pytest.mark.unit
 def test_a_broker_on_its_own_group_is_marked_as_not_independent(config):
     mention = research.StockMention(symbol="TCX", view="record profit")

@@ -25,13 +25,13 @@ import json
 import logging
 import re
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from tradingagents import global_markets, guard, paper, rank, screen
+from tradingagents import global_markets, guard, paper, rank, research, screen
 from tradingagents.agents.context import get_language_instruction
 from tradingagents.agents.structured import NO_EXTERNAL_TOOLS
 
@@ -316,6 +316,7 @@ class Evening:
     guarded: list[guard.Decision] = field(default_factory=list)
     paper: paper.Evening | None = None
     executions: list[dict] = field(default_factory=list)   # the real account's matched trades of the day
+    reports: research.Scan | None = None                   # the broker's list, looked at this evening
 
 
 def evening(config: dict, basket: str = "VN30", book=None, today: str | None = None,
@@ -323,10 +324,11 @@ def evening(config: dict, basket: str = "VN30", book=None, today: str | None = N
             rows: list[dict] | None = None, holdings: bool = True, llm=None, metrics: Callable | None = None,
             deep: int = 0, graph: Callable | None = None, progress: Callable[[str], None] | None = None,
             paper_bar: Callable | None = None, paper_minutes: Callable | None = None,
-            executions: Callable | None = None) -> Evening:
+            executions: Callable | None = None, reports: Callable | None = None) -> Evening:
     """The day's record after the close (see the module's docstring). With ``holdings`` and a book,
     each listing held is reviewed on the day's closes (one quick model call); the first ``deep``
-    listings that call for it are analysed in full."""
+    listings that call for it are analysed in full. ``reports(config, symbols)`` reads what is new
+    on the broker's list about the basket and the holdings (one quick model call per report)."""
     today = today or date.today().isoformat()
     bars_of = index_bars or rank._index_bars
     say = progress or (lambda _msg: None)
@@ -411,6 +413,13 @@ def evening(config: dict, basket: str = "VN30", book=None, today: str | None = N
         if result.paper is not None:
             record["paper"] = {"equity": result.paper.equity, "return": result.paper.account_return,
                                "trades": result.paper.trades, "expired": result.paper.expired}
+    if reports is not None:
+        say("looking for new research reports")
+        try:
+            result.reports = reports(config, sorted({r["symbol"] for r in rows} | set(rank.held_codes(book))))
+        except Exception as exc:  # noqa: BLE001 — the evening goes on and shows the gap
+            result.reports = research.Scan(problem=str(exc))
+        record["reports"] = asdict(result.reports)
     write_day(config, basket, today, "evening", record)
     _sync_warehouse(config, basket, today)
     return result
@@ -683,8 +692,6 @@ def morning(config: dict, basket: str = "VN30", book=None, today: str | None = N
     since = next((r["morning"].get("written_at") for d, r in reversed(journal(config, basket))
                   if d < today and r.get("morning")), None)
     try:
-        from tradingagents import research
-
         planned = held + [p["symbol"] for p in (w.picks if w else [])]
         result.research = research.new_since(config, since, planned)
         record["research"] = [n["note"] for n in result.research]
@@ -932,6 +939,17 @@ def morning_parts(r: Morning) -> list:
     return parts
 
 
+def reports_markdown(scan: research.Scan) -> str:
+    """What the evening's look at the broker's list found, with what it could not do in plain view."""
+    if scan.problem:
+        return f"**Không quét được danh sách báo cáo**: {scan.problem}. Báo cáo mới trong ngày chưa được nạp."
+    lines = [f"- {r['title']}" + (f" ({', '.join(r['symbols'])})" if r["symbols"] else "") for r in scan.read]
+    lines += [f"- **Chưa đọc được** {f['file']}: {f['problem']}" for f in scan.failed]
+    lines.append(f"Mới nạp {len(scan.read)}; đã có từ trước {scan.seen}; bỏ qua {len(scan.skipped)} báo cáo về mã "
+                 "ngoài rổ và ngoài danh mục" + (f" ({', '.join(scan.skipped)})." if scan.skipped else "."))
+    return "\n".join(lines)
+
+
 def evening_parts(r: Evening) -> list:
     """The evening's report in reading order."""
     b = r.breadth
@@ -962,6 +980,9 @@ def evening_parts(r: Evening) -> list:
         parts.append(("III. Mã đang giữ", "3_holdings", held))
     if r.watch is not None:
         parts.append((f"{'IV' if held else 'III'}. Kế hoạch", "4_plan", [("Kế hoạch", "plan.md", plan_markdown(r.watch))]))
+    if r.reports is not None:
+        number = ("I", "II", "III", "IV", "V")[len(parts)]
+        parts.append((f"{number}. Báo cáo phân tích", "5_reports", [("Báo cáo mới của TCBS", "reports.md", reports_markdown(r.reports))]))
     return parts
 
 

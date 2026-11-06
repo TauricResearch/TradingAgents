@@ -390,3 +390,33 @@ def test_the_review_is_unchanged_when_docgraph_has_nothing():
     holding = {"symbol": "TCB", "shares": 100, "cost": 21_855, "price": 21_400, "profit": -0.02, "weight": None,
                "plan": "hold", "screen": "s", "levels": "", "brokers": "", "prior": "", "recalled": "", "news": []}
     assert "Earlier analyses" not in daily._holding_block(holding)
+
+
+@pytest.mark.unit
+def test_the_evening_looks_at_the_list_for_the_basket_and_the_holdings_and_records_it(tmp_path):
+    from tradingagents import research
+
+    config = {"results_dir": str(tmp_path)}
+    asked = []
+
+    def reports(_config, symbols):
+        asked.append(symbols)
+        return research.Scan(read=[{"file": "a.pdf", "title": "HPG Q3", "symbols": ["HPG"]}], seen=2)
+
+    result = _evening(config, "2026-10-30", reports=reports)
+    assert asked[0] == sorted(r["symbol"] for r in ROWS)
+    assert daily.read_day(config, "VN30", "2026-10-30")["evening"]["reports"]["seen"] == 2
+    assert "HPG Q3" in str(daily.evening_parts(result))
+
+
+@pytest.mark.unit
+def test_a_failed_look_at_the_list_does_not_stop_the_evening(tmp_path):
+    config = {"results_dir": str(tmp_path)}
+
+    def reports(_config, _symbols):
+        raise RuntimeError("no network")
+
+    result = _evening(config, "2026-10-30", reports=reports)
+    assert result.reports.problem == "no network"
+    assert daily.read_day(config, "VN30", "2026-10-30")["evening"]["breadth"]
+    assert _evening(config, "2026-11-02").reports is None                               # off unless asked

@@ -383,7 +383,11 @@ tradingagents research-ingest --reread --only MWG --only VCB  # chỉ đọc l�
 - báo cáo của TCBS về TCB và TCX được đánh dấu là không độc lập (cùng nhóm), để hội đồng không coi đó là ý kiến bên ngoài; công ty chứng khoán khác thì không bị đánh dấu;
 - Market Strategist đọc tối đa 5 báo cáo chiến lược và 3 báo cáo ngành trong 30 ngày.
 
-Trang danh sách báo cáo của TCBS trả về 403 với lệnh tự động (Cloudflare); PDF thì tải thẳng được, nên hãy dán link trong email vào `--url`.
+**Lấy báo cáo mới của TCBS:** [trang danh sách](https://www.tcbs.com.vn/thong-tin/bao-cao-phan-tich/) trả về 403 với lệnh tự động (Cloudflare) nên `evening` mặc định không quét. Có hai cách:
+- Trong phiên Claude Code, nói "quét báo cáo": Claude mở trang bằng Chrome của bạn, lấy link mới rồi nạp bằng `--url`, bỏ qua báo cáo đã có.
+- Tự dán link trong email vào `research-ingest --url`.
+
+`evening --reports` vẫn thử trang một lần; nếu bị chặn, báo cáo của `evening` sẽ ghi rõ.
 
 `morning` liệt kê các báo cáo mới nạp về mã đang giữ hoặc trong kế hoạch, kể cả báo cáo chỉ nhắc đến mã đó. Phần xem xét từng mã đang giữ cũng đọc luận điểm và rủi ro như trên.
 

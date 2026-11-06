@@ -1044,11 +1044,14 @@ def evening(
     as_of: Annotated[str | None, typer.Option("--as-of", help="The day (YYYY-MM-DD); today by default")] = None,
     open_page: Annotated[bool | None, typer.Option("--open/--no-open", help="Open the HTML report in a browser "
                                                                             "without asking (default: ask at a terminal)")] = None,
+    reports: Annotated[bool, typer.Option("--reports/--no-reports", help="Try TCBS's list of reports (Cloudflare answers "
+                                                                         "scripts with 403 for now); one quick model "
+                                                                         "call per report read")] = False,
 ):
     """After the close (before TCBS's overnight processing): the basket screened on the day's
     closes, its breadth recorded, the plan checked, the account against it, the morning's orders
     checked, the return since the plan began, and whether to rank again."""
-    from tradingagents import daily
+    from tradingagents import daily, research
     from tradingagents.dataflows.config import get_config
 
     book = _book_or_none(portfolio)
@@ -1056,7 +1059,8 @@ def evening(
         with console.status(f"Evening {basket.upper()}: screening on today's closes...") as status:
             result = daily.evening(get_config(), basket, book, today=as_of, holdings=holdings, deep=deep,
                                    progress=lambda msg: status.update(f"Evening {basket.upper()}: {msg}"),
-                                   executions=_tcbs_matches(portfolio, as_of))
+                                   executions=_tcbs_matches(portfolio, as_of),
+                                   reports=research.scan_listing if reports else None)
     except Exception as exc:  # noqa: BLE001 — one line for a failed evening
         console.print(f"[red]{escape(str(exc))}[/red]")
         raise typer.Exit(code=1) from None
@@ -1064,6 +1068,10 @@ def evening(
 
     if not ranking.session_closed(result.day):
         console.print("[yellow]Phiên chưa đóng cửa: số liệu này là tạm thời và tài khoản ảo chưa được khớp. Chạy lại sau 15:00.[/yellow]\n")
+    if result.reports is not None:
+        console.print(("[yellow]" if result.reports.problem or result.reports.failed else "")
+                      + escape(daily.reports_markdown(result.reports).replace("**", ""))
+                      + ("[/yellow]" if result.reports.problem or result.reports.failed else "") + "\n")
     b = result.breadth
     share = lambda v: "n/a" if v is None else f"{v:.0%}"  # noqa: E731
     closes = ", ".join(f"{k} {v:,.2f}" for k, v in result.closes.items())

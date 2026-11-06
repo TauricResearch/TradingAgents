@@ -187,7 +187,15 @@ def evening_text(e) -> str:
     lines += ["", plan_text(e.watch, e.plan, e.guarded)]
     lines += review_text(e.review)
     lines += ["", ("Nên xếp hạng lại: " + "; ".join(e.signals)) if e.signals else "Kế hoạch giữ nguyên, chưa cần xếp hạng lại."]
+    if e.reports is not None:
+        lines += ["", reports_text(e.reports)]
     return "\n".join(lines)
+
+
+def reports_text(scan) -> str:
+    from tradingagents import daily
+
+    return daily.reports_markdown(scan).replace("**", "")
 
 
 # --- the commands ---------------------------------------------------------------------------------
