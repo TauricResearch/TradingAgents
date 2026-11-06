@@ -360,22 +360,32 @@ Gõ `/` trong chat để xem danh sách lệnh gợi ý; bot tự đăng ký dan
 
 ## 3k. Báo cáo phân tích của công ty chứng khoán
 
-Tải báo cáo PDF từ trang của các công ty chứng khoán (Vietcap, SSI Research, VNDIRECT, MBS, KBSV, BSC…) hoặc từ TCInvest, bỏ vào `~/.tradingagents/research/inbox/`, rồi chạy:
+Có hai cách nạp báo cáo. Nếu email có link tải (như email của TCBS), dán link vào lệnh. Nếu đã có file PDF từ trang của các công ty chứng khoán (Vietcap, SSI Research, VNDIRECT, MBS, KBSV, BSC…) hoặc từ TCInvest, bỏ file vào `~/.tradingagents/research/inbox/`.
 
 ```bash
-uv pip install --python .venv/bin/python "pypdf>=5.0"   # một lần, để đọc PDF
-tradingagents research-ingest
+uv pip install --python .venv/bin/python "pdfplumber>=0.11"   # một lần, để đọc PDF
+tradingagents research-ingest                                 # đọc các file trong inbox
+tradingagents research-ingest --url 'link1, link2'            # tải theo link rồi đọc; nhớ để link trong dấu nháy đơn
+tradingagents research-ingest --reread                        # đọc lại toàn bộ archive, tốn một lần gọi model cho mỗi báo cáo
+tradingagents research-ingest --reread --only MWG --only VCB  # chỉ đọc lại các file có tên chứa từ này
 ```
 
-- Mỗi báo cáo tốn một lần gọi model nhẹ để trích ra: công ty chứng khoán, ngày, từng mã với khuyến nghị và giá mục tiêu, nhận định thị trường (với báo cáo chiến lược), luận điểm, rủi ro.
+- Link theo dõi trong email được gỡ tự động để tải thẳng file gốc. Link cần đăng nhập hoặc không trả về PDF sẽ được báo trong cột "Vấn đề"; khi đó hãy tải tay rồi bỏ vào inbox.
+- Mỗi báo cáo tốn một lần gọi model nhẹ để trích ra: công ty chứng khoán, ngày, từng mã với khuyến nghị và giá mục tiêu, các mã được nhắc đến nhưng không có khuyến nghị (như bảng so sánh trong báo cáo ngành), nhận định thị trường (với báo cáo chiến lược), luận điểm, rủi ro.
+- Báo cáo đã đọc rồi không tốn thêm lần gọi model nào, kể cả khi đổi tên file. Nếu model lỗi giữa chừng, những báo cáo đã đọc vẫn được giữ, báo cáo lỗi nằm lại trong inbox để lần sau đọc tiếp.
+- File không phải PDF, markdown hay text được báo trong cột "Vấn đề" và giữ nguyên trong inbox.
 - Kết quả lưu ở `~/.tradingagents/research/reports/` (markdown, có kèm toàn văn để DocGraph index nếu bạn thêm thư mục này vào watcher) và `index.json`. File gốc được chuyển vào `archive/`.
 - PDF dạng ảnh scan không có chữ thì không đọc được; file đó được giữ lại trong inbox.
 
 `rank` dùng các báo cáo này như sau:
-- thẻ mã, hội đồng và CIO thấy khuyến nghị hiện hành của từng công ty chứng khoán (mỗi công ty lấy báo cáo mới nhất trong 180 ngày, chỉ những báo cáo có ngày trước ngày xếp hạng), mức đồng thuận, và giá mục tiêu trung bình so với giá hiện tại;
-- Market Strategist đọc các báo cáo chiến lược trong 30 ngày.
+- thẻ mã, hội đồng và CIO thấy khuyến nghị hiện hành của từng công ty chứng khoán kèm luận điểm và rủi ro (mỗi công ty lấy báo cáo mới nhất trong 180 ngày, chỉ những báo cáo có ngày trước ngày xếp hạng; báo cáo ra đúng ngày chạy phải chờ đến hôm sau), mức đồng thuận, và giá mục tiêu trung bình so với giá hiện tại. Báo cáo không có khuyến nghị hiện là "no rating" và không được tính như một khuyến nghị;
+- thẻ của một mã cũng thấy các báo cáo khác nói gì về mã đó, nếu có nhắc đến (tối đa 4 báo cáo mới nhất);
+- báo cáo của TCBS về TCB và TCX được đánh dấu là không độc lập (cùng nhóm), để hội đồng không coi đó là ý kiến bên ngoài; công ty chứng khoán khác thì không bị đánh dấu;
+- Market Strategist đọc tối đa 5 báo cáo chiến lược và 3 báo cáo ngành trong 30 ngày.
 
-`morning` liệt kê các báo cáo mới nạp về mã đang giữ hoặc trong kế hoạch.
+Trang danh sách báo cáo của TCBS trả về 403 với lệnh tự động (Cloudflare); PDF thì tải thẳng được, nên hãy dán link trong email vào `--url`.
+
+`morning` liệt kê các báo cáo mới nạp về mã đang giữ hoặc trong kế hoạch, kể cả báo cáo chỉ nhắc đến mã đó. Phần xem xét từng mã đang giữ cũng đọc luận điểm và rủi ro như trên.
 
 ---
 
@@ -477,7 +487,7 @@ Mỗi ô là một lượt phân tích đầy đủ, tốn token. Kết quả ch
 | Báo cáo tài chính, P/E, P/B, EPS, ROE | vnstock (cần `VNSTOCK_API_KEY`); chỉ số do vnstock_quant tính (không có thì tự tính) từ báo cáo đã nộp, số cổ phiếu và giá TCBS, kèm số Yahoo để đối chiếu | SEC EDGAR, rồi Yahoo |
 | Tin doanh nghiệp | Trang tin theo mã của CafeF (bài báo và công bố thông tin, lùi được vài tháng), rồi RSS CafeF, Vietstock, VnEconomy, VnExpress, VTV, Thanh Niên, Tuổi Trẻ | Yahoo |
 | Nhận định thị trường | RSS Vietstock: Nhận định thị trường, Phân tích kỹ thuật, Ý kiến chuyên gia | |
-| Báo cáo công ty chứng khoán | PDF bạn tự tải, qua `research-ingest` | |
+| Báo cáo công ty chứng khoán | PDF bạn tự tải hoặc link trong email, qua `research-ingest` | |
 | Thị trường thế giới trong `morning` và `rank` | Yahoo | |
 | Nến 1 phút, chỉ số VN-Index/VN30 | vnstock | |
 | Lưu trữ nến 1 phút và từng lệnh khớp (`collect`) | TCBS | |

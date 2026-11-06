@@ -43,7 +43,7 @@ bedrock = [
 ]
 # Brokers' research reports as PDFs (`tradingagents research-ingest`).
 research = [
-    "pypdf>=5.0",
+    "pdfplumber>=0.11",
 ]
 
 [project.scripts]

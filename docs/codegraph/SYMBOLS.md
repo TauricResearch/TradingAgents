@@ -64,15 +64,15 @@ Every class (with its public methods) and top-level function: `L<line>` and its 
 - L938 `def _write_daily_report(config, kind, basket, day, parts, open_page)` Write the routine's markdown and HTML report, say where, and offer the page.
 - L958 `def morning(basket, portfolio, news, holdings, deep, as_of, open_page)` Before the session: the plan's state, the orders for the day on the real account, and the overnight news that…
 - L1038 `def evening(basket, portfolio, holdings, deep, as_of, open_page)` After the close (before TCBS's overnight processing): the basket screened on the day's closes, its breadth re…
-- L1108 `def research_ingest(inbox)` Read the brokers' research reports (PDF, markdown or text) dropped in the inbox into notes the rankings read:…
-- L1143 `def screen_backtest(basket, start, end, every, top, csv)` Score the basket at each grid date as that day could have, and measure what the top and bottom picks returned…
-- L1194 `def portfolio(ticker)` Show the TCBS account's stock holdings and cash (needs `login tcbs`); pass `--portfolio tcbs` to a run to hav…
-- L1276 `def tickers(basket, plain)` List the Vietnamese tickers in a TCBS basket with today's quote (needs `login tcbs`).
-- L1313 `def docgraph_sync(url, replace)` Index every saved analysis under results_dir into DocGraph, for later runs to recall.
-- L1338 `def _login_tcbs()` Exchange a TCInvest API key and a Smart OTP for the JWT the TCBS vendor sends.
-- L1362 `def _login_claude()` Sign in to Anthropic through the Anthropic CLI (`ant auth login`).
-- L1376 `def login(plan)` Sign in with your ChatGPT Plus or Pro plan (chatgpt), your Anthropic account (claude), or to the TCBS data AP…
-- L1398 `def logout(plan)` Sign out of your ChatGPT plan (revoke this machine's access and forget it), or forget the TCBS token.
+- L1108 `def research_ingest(inbox, url, reread, only)` Read the brokers' research reports (PDF, markdown or text), from the inbox or by link, into notes the ranking…
+- L1155 `def screen_backtest(basket, start, end, every, top, csv)` Score the basket at each grid date as that day could have, and measure what the top and bottom picks returned…
+- L1206 `def portfolio(ticker)` Show the TCBS account's stock holdings and cash (needs `login tcbs`); pass `--portfolio tcbs` to a run to hav…
+- L1288 `def tickers(basket, plain)` List the Vietnamese tickers in a TCBS basket with today's quote (needs `login tcbs`).
+- L1325 `def docgraph_sync(url, replace)` Index every saved analysis under results_dir into DocGraph, for later runs to recall.
+- L1350 `def _login_tcbs()` Exchange a TCInvest API key and a Smart OTP for the JWT the TCBS vendor sends.
+- L1374 `def _login_claude()` Sign in to Anthropic through the Anthropic CLI (`ant auth login`).
+- L1388 `def login(plan)` Sign in with your ChatGPT Plus or Pro plan (chatgpt), your Anthropic account (claude), or to the TCBS data AP…
+- L1410 `def logout(plan)` Sign out of your ChatGPT plan (revoke this machine's access and forget it), or forget the TCBS token.
 
 ## cli/models.py
 
@@ -259,8 +259,8 @@ Every class (with its public methods) and top-level function: `L<line>` and its 
 - L865 `def history_rows(history, holdings)` One row per listing held: since when, how many evenings, its price then and now, its range, its cost and its…
 - L879 `def holdings_entries(review, holdings, history, suggested, runs)` The holdings section's entries: the strategy, the history, the full analyses.
 - L898 `def morning_parts(r)` The morning's report in reading order, as ``reporting`` lays sections out.
-- L933 `def evening_parts(r)` The evening's report in reading order.
-- L966 `def write_report(config, kind, basket, day, parts)` The routine's report as markdown in ``final_reports_dir`` (DAILY-<BASKET>-<kind>_<date>_<time>.md, for DocGra…
+- L935 `def evening_parts(r)` The evening's report in reading order.
+- L968 `def write_report(config, kind, basket, day, parts)` The routine's report as markdown in ``final_reports_dir`` (DAILY-<BASKET>-<kind>_<date>_<time>.md, for DocGra…
 
 ## tradingagents/default_config.py
 
@@ -456,21 +456,34 @@ Every class (with its public methods) and top-level function: `L<line>` and its 
 
 ## tradingagents/research.py
 
-- L45 `class StockCall(BaseModel)`
-- L56 `class ResearchNote(BaseModel)`
-- L69 `def research_dir(config)` ``research_dir`` (the default config puts it at ~/.tradingagents/research), else a folder in ``results_dir``.
-- L77 `def read_text(path)` A report's text: a PDF's text layer (pypdf), or a markdown or text file as it is.
-- L88 `def extract(llm, text, filename)` What a report says, as a note; None when the model's answer cannot be read.
-- L105 `def _slug(text)`
-- L109 `def render(note, text, source)` The note as markdown: a header the rankings and DocGraph can read, then the report's text.
-- L127 `def _valid_date(value, fallback)`
-- L136 `def load_notes(config)`
-- L145 `def _save_notes(config, notes)`
-- L151 `def ingest(config, llm, inbox)` Read every report in the inbox into a note; returns ``(file, note, problem)`` for each, ``problem`` empty whe…
-- L197 `def calls_for(config, symbol, as_of, days)` Each broker's latest call on the listing dated on or before ``as_of`` and within ``days``, newest first: ``{b…
-- L212 `def broker_views(config, symbol, as_of, price_vnd)` The brokers' current calls on the listing, one line each, with the consensus and the mean target's distance f…
-- L235 `def market_reports(config, as_of, days, limit)` The brokers' market and macro views of the last ``days`` before ``as_of``, newest first.
-- L245 `def new_since(config, since, symbols)` The notes ingested after ``since`` (an ISO time; every note when None) that rate one of ``symbols`` or read t…
+- L59 `class StockCall(BaseModel)`
+- L70 `class StockMention(BaseModel)`
+- L75 `class ResearchNote(BaseModel)`
+- L91 `def research_dir(config)` ``research_dir`` (the default config puts it at ~/.tradingagents/research), else a folder in ``results_dir``.
+- L99 `def read_text(path)` A report's text: a PDF's text layer (pdfplumber), or a markdown or text file as it is.
+- L113 `def extract(llm, text, filename)` What a report says, as a note; None when the model's answer cannot be read.
+- L134 `def _slug(text)`
+- L138 `def render(note, text, source)` The note as markdown: a header the rankings and DocGraph can read, then the report's text.
+- L159 `def _valid_date(value, fallback)`
+- L168 `def load_notes(config)`
+- L177 `def _save_notes(config, notes)`
+- L181 `def _digest(path)`
+- L185 `def _archive(path, root, digest)` Move a report to the archive; an identical copy already there is dropped, and another report of the same name…
+- L200 `def _clean_note(note, fallback_date)`
+- L209 `def ingest(config, llm, inbox, reread, only)` Read every report in the inbox into a note; returns ``(file, note, problem)`` for each, ``problem`` empty whe…
+- L275 `def split_urls(values)` The links in what was pasted: one per value, or several separated by commas or spaces.
+- L280 `def clean_url(url)` The report's own link: an email tracker's wrapper taken off, and the utm_ parameters.
+- L291 `def _fetch(url)`
+- L302 `def _file_name(url)`
+- L307 `def download(url, folder, fetch)` A report's PDF saved in ``folder``: ``(path, "")``, or ``(None, problem)``.
+- L323 `def fetch_urls(config, urls, inbox, fetch)` Download each link into the inbox, ready to read; returns the ones that failed, in the shape ``ingest`` repor…
+- L337 `def calls_for(config, symbol, as_of, days)` Each broker's latest call on the listing dated before ``as_of`` and within ``days``, newest first: ``{broker,…
+- L353 `def mentions_for(config, symbol, as_of, days, limit)` What the reports naming the listing without rating it say of it, newest first and, on a day, a market or sect…
+- L365 `def _short(text, limit)`
+- L370 `def _not_independent(broker, symbol)`
+- L375 `def broker_views(config, symbol, as_of, price_vnd)` The brokers' current calls on the listing, each with its thesis and risks, then the consensus of those that r…
+- L415 `def market_reports(config, as_of, days, limit, sectors)` The brokers' market and macro views of the last ``days`` before ``as_of``, newest first, then their sector re…
+- L427 `def new_since(config, since, symbols)` The notes ingested after ``since`` (an ISO time; every note when None) that rate or name one of ``symbols``,…
 
 ## tradingagents/scan.py
 
@@ -1079,14 +1092,13 @@ Every class (with its public methods) and top-level function: `L<line>` and its 
 
 ## tradingagents/llm_clients/anthropic_client.py
 
-- L37 `def _supports_effort(model)` Whether Anthropic accepts the ``effort`` parameter for this model.
-- L51 `class NormalizedChatAnthropic(ChatAnthropic)` ChatAnthropic with normalized content output.
-  - L59 `.invoke(input, config, **kwargs)`
-  - L62 `.with_structured_output(schema, *, method, **kwargs)`
-- L73 `class SignedInChatAnthropic(NormalizedChatAnthropic)` ChatAnthropic that sends the person's Anthropic sign-in, never an API key.
-- L111 `class AnthropicClient(BaseLLMClient)` Client for Anthropic Claude models.
-  - L122 `.get_llm()` Return configured ChatAnthropic instance.
-  - L154 `.validate_model()` Validate model for Anthropic.
+- L34 `def _supports_effort(model)` Whether Anthropic accepts the ``effort`` parameter for this model.
+- L48 `class NormalizedChatAnthropic(ChatAnthropic)` ChatAnthropic with normalized content output.
+  - L56 `.invoke(input, config, **kwargs)`
+- L60 `class SignedInChatAnthropic(NormalizedChatAnthropic)` ChatAnthropic that sends the person's Anthropic sign-in, never an API key.
+- L98 `class AnthropicClient(BaseLLMClient)` Client for Anthropic Claude models.
+  - L109 `.get_llm()` Return configured ChatAnthropic instance.
+  - L137 `.validate_model()` Validate model for Anthropic.
 
 ## tradingagents/llm_clients/api_key_env.py
 
@@ -1181,8 +1193,8 @@ Every class (with its public methods) and top-level function: `L<line>` and its 
 
 ## tradingagents/llm_clients/model_catalog.py
 
-- L233 `def get_model_options(provider, mode)` Return shared model options for a provider and selection mode.
-- L251 `def get_known_models()` Build known model names from the shared CLI catalog plus legacy IDs.
+- L232 `def get_model_options(provider, mode)` Return shared model options for a provider and selection mode.
+- L250 `def get_known_models()` Build known model names from the shared CLI catalog plus legacy IDs.
 
 ## tradingagents/llm_clients/openai_client.py
 

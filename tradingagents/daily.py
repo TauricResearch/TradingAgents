@@ -920,7 +920,9 @@ def morning_parts(r: Morning) -> list:
         news.append(("Báo cáo phân tích mới", "research.md", "\n".join(
             f"- {n['broker']} {n['report_date']}: {n['title']}"
             + "".join(f"; {c['symbol']} {c['rating']}" + (f" {c['target_price']:,.0f}" if c.get("target_price") else "")
-                      for c in n.get("calls") or []) for n in r.research)))
+                      for c in n.get("calls") or [])
+            + (f"; nhắc đến {', '.join(m['symbol'] for m in n['mentions'])}" if n.get("mentions") else "")
+            for n in r.research)))
     if r.commentary:
         news.append(("Nhận định thị trường", "commentary.md", "\n".join(f"- {c}" for c in r.commentary)))
     if news:

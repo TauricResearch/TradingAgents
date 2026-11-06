@@ -21,7 +21,7 @@ uvx ruff check tradingagents cli tests         # lint (a few old warnings in scr
 .venv/bin/tradingagents --help                 # the CLI: rank, rank-watch, morning, scan, evening, collect, telegram, paper, executions, db, research-ingest, housekeeping, backup
 ```
 
-vnstock and vnstock_quant are installed from vnstocks.com's own index (`--extra-index-url https://vnstocks.com/api/packages`) and are not dependencies of the package. PDF research needs the `research` extra (`pypdf`).
+vnstock and vnstock_quant are installed from vnstocks.com's own index (`--extra-index-url https://vnstocks.com/api/packages`) and are not dependencies of the package. PDF research needs the `research` extra (`pdfplumber`: `pypdf` splits Vietnamese words around their diacritics).
 
 ## Architecture (Vietnam layer)
 
@@ -53,7 +53,7 @@ vnstock and vnstock_quant are installed from vnstocks.com's own index (`--extra-
    - `upkeep.py`: housekeeping and backup.
 5. **Inputs:**
    - Vendors in `dataflows/vendors/`: `tcbs.py` (account, quotes, bars), `vnstock_source.py` (statements, bars, index bars), `vnstock_quant_engine.py` (indicators and ratios), `vnnews.py` (Vietnamese press RSS and market commentary).
-   - `research.py`: broker PDFs read into notes.
+   - `research.py`: broker PDFs, from the inbox or by link, read into notes; cards read their calls, thesis and risks, and what sector reports say of a listing.
    - `memory/docgraph.py`: DocGraph recall.
 
 ## Rules the layer keeps
@@ -86,6 +86,7 @@ vnstock and vnstock_quant are installed from vnstocks.com's own index (`--extra-
   - Every sub-account answers `806003` around midnight (overnight processing).
   - `matching-details` keeps only the current day's trades: capture them during the session (`executions --capture`).
   - No research, no recommendations, no odd-lot board data.
+  - The website's report list answers scripts with Cloudflare's 403 and opens in a real browser; its PDFs download with a plain request.
   - Market data: 250 bars a call, walked back with `to`; one-minute bars reach about 27 sessions. The tape (`his/paging`, 100 a page) is the current day's only, main board only, undated. The portal asks for under 10 requests a second.
 - **vnstock Community tier:**
   - Works: 1-minute bars (past days too, prices in thousand VND), index bars, 8 quarters of statements.

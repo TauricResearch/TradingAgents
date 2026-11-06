@@ -441,7 +441,7 @@ def regime_table(indices: dict[str, dict], width: dict) -> str:
 
 def market_views(as_of: str, days: int = 3, config: dict | None = None) -> str:
     """Analysts' and experts' views on the Vietnamese market in the press over the last few days,
-    and, with ``config``, the brokers' strategy reports of the last month from the research notes."""
+    and, with ``config``, the brokers' strategy and sector reports of the last month from the research notes."""
     from tradingagents import research
     from tradingagents.dataflows.vendors import vnnews
 
@@ -454,7 +454,7 @@ def market_views(as_of: str, days: int = 3, config: dict | None = None) -> str:
     if config is not None:
         try:
             reports = research.market_reports(config, as_of)
-            parts.append(f"Brokers' strategy reports:\n{reports}" if reports else "")
+            parts.append(f"Brokers' strategy and sector reports:\n{reports}" if reports else "")
         except Exception as exc:  # noqa: BLE001
             logger.warning("Research notes unreadable: %s", exc)
     return "\n\n".join(p for p in parts if p)

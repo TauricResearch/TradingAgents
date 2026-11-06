@@ -1047,7 +1047,7 @@ def evening(
 ):
     """After the close (before TCBS's overnight processing): the basket screened on the day's
     closes, its breadth recorded, the plan checked, the account against it, the morning's orders
-    checked, the return since the plan began, and whether to rank again. No model runs."""
+    checked, the return since the plan began, and whether to rank again."""
     from tradingagents import daily
     from tradingagents.dataflows.config import get_config
 
@@ -1108,10 +1108,17 @@ def evening(
 def research_ingest(
     inbox: Annotated[str | None, typer.Option("--inbox", help="Folder of reports to read; <research_dir>/inbox by "
                                                               "default")] = None,
+    url: Annotated[list[str] | None, typer.Option("--url", help="A report's link, as the email gives it, quoted; "
+                                                                "repeat it, or paste several separated by commas")] = None,
+    reread: Annotated[bool, typer.Option("--reread", help="Read the archive again and replace those reports' notes; "
+                                                          "one model call per report")] = False,
+    only: Annotated[list[str] | None, typer.Option("--only", help="With --reread, only the files whose name holds "
+                                                                  "this word, e.g. MWG; repeat it")] = None,
 ):
-    """Read the brokers' research reports (PDF, markdown or text) dropped in the inbox into notes the
-    rankings read: each listing's rating and target price, the market view, the thesis and the
-    risks. One quick model call per report; each report read is moved to the archive."""
+    """Read the brokers' research reports (PDF, markdown or text), from the inbox or by link, into
+    notes the rankings read: each listing's rating and target price, the listings named without a
+    rating, the market view, the thesis and the risks. One quick model call per report; each
+    report read is moved to the archive, and one already read is not paid for twice."""
     from rich.table import Table
 
     from tradingagents import research
@@ -1119,20 +1126,25 @@ def research_ingest(
 
     config = get_config()
     root = research.research_dir(config)
+    if reread and (url or inbox):
+        console.print("[red]--reread reads the archive: leave out --url and --inbox.[/red]")
+        raise typer.Exit(code=1)
     try:
-        results = research.ingest(config, inbox=inbox)
+        failed = research.fetch_urls(config, url, inbox) if url else []
+        results = failed + research.ingest(config, inbox=inbox, reread=reread, only=only)
     except Exception as exc:  # noqa: BLE001 — one line for a failed pass
         console.print(f"[red]{escape(str(exc))}[/red]")
         raise typer.Exit(code=1) from None
     if not results:
-        console.print(f"No report in {inbox or root / 'inbox'}: drop the brokers' PDFs there and run again.")
+        console.print(f"No report in {inbox or root / 'inbox'}: drop the brokers' PDFs there, or pass --url.")
         return
     table = Table(title="Báo cáo đã đọc")
     for column in ("File", "Công ty CK", "Ngày", "Loại", "Khuyến nghị", "Vấn đề"):
         table.add_column(column)
     for name, note, problem in results:
         calls = "" if note is None else ", ".join(
-            f"{c.symbol} {c.rating}" + (f" {c.target_price:,.0f}" if c.target_price else "") for c in note.calls)
+            [*(f"{c.symbol} {c.rating}" + (f" {c.target_price:,.0f}" if c.target_price else "") for c in note.calls),
+             *(f"{m.symbol} (nhắc đến)" for m in note.mentions)])
         table.add_row(escape(name), "" if note is None else escape(note.broker), "" if note is None else note.report_date,
                       "" if note is None else note.kind, escape(calls), f"[yellow]{escape(problem)}[/yellow]" if problem else "")
     console.print(table)
