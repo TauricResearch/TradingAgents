@@ -12,11 +12,13 @@ symbol TCBS cannot hold (a dotted non-Vietnamese suffix, a future, an index
 alias) is reported as no data without a request, so the chain moves on.
 
 Signing in: an API key generated on TCInvest, with a Smart OTP from the app, is
-exchanged once for a JWT (``tradingagents login tcbs``; ``TCBS_API_KEY`` saves
-typing the key, the OTP is always asked for). The token lives in
-``~/.tradingagents/tcbs-auth.json``, readable only by its owner, or in
-``TCBS_TOKEN``. When TCBS refuses it, the vendor reports itself as not
-configured and the run goes on with the next vendor.
+exchanged once for a JWT. Either ``tradingagents login tcbs`` or
+``vnstock auth tcbs`` works — TCBS allows only one session per API key, so the
+two sides share the same token: tradingagents reads vnstock's stored session as
+a fallback, and ``tradingagents login tcbs`` writes its token back to vnstock's
+store. The token lives in ``~/.tradingagents/tcbs-auth.json``, vnstock's
+keyring / state directory, or ``TCBS_TOKEN``. When TCBS refuses it, the vendor
+reports itself as not configured and the run goes on with the next vendor.
 """
 
 from __future__ import annotations
@@ -68,7 +70,7 @@ AUTH_FILE = Path(_TRADINGAGENTS_HOME) / "tcbs-auth.json"
 TIMEOUT = 15.0
 # Five years of daily bars, the span the Yahoo cache holds, with room for holidays.
 COUNT_BACK = 1500
-LOGIN_HINT = "Not signed in to TCBS; run `tradingagents login tcbs` (or set TCBS_TOKEN)."
+LOGIN_HINT = "Not signed in to TCBS; run `vnstock auth tcbs` or `tradingagents login tcbs`."
 
 _EXCHANGES = {"001": "HOSE", "002": "HNX", "005": "UPCOM"}
 # TCBS's basket ids for the quote endpoint's ``index`` parameter.
@@ -199,9 +201,50 @@ def _write_auth(data: dict) -> None:
         raise
 
 
+def _vnstock_session() -> tuple[str | None, float]:
+    """The TCBS token and its obtained_at from vnstock's store, or (None, 0)."""
+    try:
+        from vnstock_oapi.core.session_store import SessionStore
+
+        data = SessionStore("tcbs", "default").get()
+        if data and isinstance(data.get("access_token"), str) and data["access_token"]:
+            expires_at = float(data.get("expires_at", 0))
+            if expires_at > time.time():
+                return data["access_token"], float(data.get("obtained_at", 0))
+    except Exception:  # noqa: BLE001
+        pass
+    return None, 0
+
+
+def _share_to_vnstock(jwt: str, now: float) -> None:
+    """Write the JWT into vnstock's session store so both sides share one token."""
+    try:
+        from vnstock_oapi.core.auth import jwt_expiry
+        from vnstock_oapi.core.session_store import SessionStore
+
+        expires_at = jwt_expiry(jwt)
+        if expires_at <= 0:
+            expires_at = now + 24 * 3600
+        SessionStore("tcbs", "default").put({
+            "access_token": jwt, "expires_at": expires_at,
+            "refresh_token": "", "refresh_expires_at": 0.0, "obtained_at": now,
+        })
+    except Exception:  # noqa: BLE001
+        logger.debug("Could not share TCBS token to vnstock store")
+
+
 def token() -> str | None:
-    """The JWT to send: ``TCBS_TOKEN`` when set, else the one signed in with."""
-    return os.environ.get("TCBS_TOKEN") or _read_auth().get("token") or None
+    """The JWT, newest wins: ``TCBS_TOKEN`` env → the newer of own file / vnstock store."""
+    env = os.environ.get("TCBS_TOKEN")
+    if env:
+        return env
+    own = _read_auth()
+    own_token, own_at = own.get("token"), float(own.get("signed_in_at", 0))
+    vn_token, vn_at = _vnstock_session()
+    if vn_token and vn_at > own_at:
+        _write_auth({"token": vn_token, "signed_in_at": vn_at})
+        return vn_token
+    return own_token or vn_token
 
 
 def signed_in() -> bool:
@@ -243,8 +286,10 @@ def sign_in(api_key: str, otp: str) -> dict:
         body = None
     if not isinstance(body, dict) or not isinstance(body.get("token"), str) or not body["token"]:
         raise VendorUnavailableError("TCBS's answer to the sign-in could not be read; try again.")
-    record = {"token": body["token"], "signed_in_at": time.time(), "api_key_expires": api_key_expiry(api_key)}
+    now = time.time()
+    record = {"token": body["token"], "signed_in_at": now, "api_key_expires": api_key_expiry(api_key)}
     _write_auth(record)
+    _share_to_vnstock(body["token"], now)
     return record
 
 

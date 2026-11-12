@@ -67,6 +67,8 @@ tradingagents logout tcbs|claude|chatgpt
 
 Token TCBS sống 24 giờ tính từ lúc đăng nhập, và mỗi lần đăng nhập cần OTP. Nếu hôm qua đăng nhập lúc 14:00 thì hôm nay token hết hạn lúc 14:00, giữa phiên, nên hãy đăng nhập lại trước giờ mở cửa. Khi lệnh báo "Not signed in to TCBS" thì đăng nhập lại.
 
+**Chỉ cần đăng nhập 1 lần:** `tradingagents login tcbs` hoặc `vnstock auth tcbs` đều được — token tự đồng bộ giữa hai bên. Không cần đăng nhập riêng cho vnstock nữa.
+
 ---
 
 ## 2. Tra cứu nhanh

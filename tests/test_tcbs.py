@@ -293,6 +293,28 @@ def test_the_env_token_wins_over_the_file(monkeypatch):
 
 
 @pytest.mark.unit
+def test_the_newer_token_wins_between_own_file_and_vnstock(monkeypatch):
+    """One login is enough: whichever side logged in last, its token wins."""
+    monkeypatch.delenv("TCBS_TOKEN")
+    # tradingagents signed in at t=1000, vnstock signed in later at t=2000
+    tcbs._write_auth({"token": "jwt-old", "signed_in_at": 1000})
+    monkeypatch.setattr(tcbs, "_vnstock_session", lambda: ("jwt-new", 2000))
+    assert tcbs.token() == "jwt-new"
+    # the newer token is synced back into the own file
+    assert json.loads(tcbs.AUTH_FILE.read_text())["token"] == "jwt-new"
+
+    # when own file is newer, it wins
+    tcbs._write_auth({"token": "jwt-own", "signed_in_at": 3000})
+    monkeypatch.setattr(tcbs, "_vnstock_session", lambda: ("jwt-vn", 2000))
+    assert tcbs.token() == "jwt-own"
+
+    # when vnstock has no token, own file is used
+    tcbs._write_auth({"token": "jwt-only", "signed_in_at": 1000})
+    monkeypatch.setattr(tcbs, "_vnstock_session", lambda: (None, 0))
+    assert tcbs.token() == "jwt-only"
+
+
+@pytest.mark.unit
 def test_cli_login_and_logout_tcbs(monkeypatch):
     import cli.main as m
 
