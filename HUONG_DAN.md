@@ -427,6 +427,36 @@ File sao lưu gồm: nhật ký, tài khoản ảo, các lần xếp hạng, log
 
 ---
 
+## 3m. Giao diện web: `ui`
+
+Một trang web chạy trên máy bạn, chỉ đọc, không đặt lệnh.
+
+```bash
+uv pip install --python .venv/bin/python -e ".[ui]"     # một lần
+cd ui && npm install && npm run build && cd ..          # một lần, và sau mỗi lần cập nhật giao diện
+tradingagents ui --open                                 # http://127.0.0.1:8700
+```
+
+- **Tổng quan**: VN-Index, VN30, độ rộng, khối ngoại, bốn ô tài khoản (tổng tài sản, lãi/lỗ chưa chốt, hôm nay, nếu bán hết), chart nhỏ của mã đang giữ và mã trong kế hoạch (vùng mua tô xanh, mức cắt lỗ đường đứt), kế hoạch, thị trường thế giới, và cột cảnh báo.
+- **Tài khoản**: từng mã với số lượng (phần bán được), giá vốn, lãi/lỗ hôm nay và chưa chốt, tỷ trọng, lãi/lỗ nếu chạm mức cắt lỗ; kéo thanh để xem lãi/lỗ khi giá một mã hay cả danh mục thay đổi.
+- **Cảnh báo**: bấm **Cảnh báo** trên thanh điều hướng hoặc **Xem tất cả →** ở Tổng quan để xem toàn bộ cảnh báo hôm nay. Lọc theo mã hoặc mức độ (action, watch, info); bấm vào dòng cảnh báo để mở biểu đồ.
+- **Backtest**: bấm **Backtest** trên thanh điều hướng để phát lại dữ liệu 1 phút từ market.db qua hệ thống paper account. Đặt vốn, bấm Bắt đầu, xem đường equity so với mua-và-giữ VN30. Tốc độ ×1 đến ×100. Bấm vào thanh tiến trình để nhảy đến phiên bất kỳ. Kết quả chỉ mang tính tham khảo.
+- **Chạy lệnh**: trên trang Trạng thái, bấm Morning / Evening / Collect. Morning và evening gọi model (tốn tiền) nên cần xác nhận trước. Chỉ chạy được một lệnh tại một thời điểm; khi xong hiện giờ hoàn tất hoặc lỗi.
+- **Trạng thái**: vòng quét, thời hạn đăng nhập TCBS, DocGraph, lần `collect` gần nhất.
+
+Trong phiên (09:00–15:00, thứ Hai đến thứ Sáu), giao diện tự chạy `scan` mỗi 2 phút (không gọi model), đọc tài khoản TCBS và đẩy số mới lên trang. Cảnh báo, giá và lệnh khớp trong ngày được ghi vào nhật ký như khi bạn chạy `scan`. Ngoài phiên, trang đọc số của `morning`/`evening`. Mỗi số có nhãn "giá đang khớp", "giá quét cuối phiên" (sau 15:00 trước khi `evening` chạy), hoặc "giá đóng cửa" và giờ.
+
+- **Tài khoản - giả định giá**: thanh trượt cho phép kéo giá một mã hay toàn danh mục để xem lãi/lỗ tức thời. Khi đang xem giá giả định, trang hiện dải "GIẢ ĐỊNH" và các nhãn có kèm "(giả định)"; "Đặt lại" hoặc "Tải lại" trở về số thực. Khi không đặt giả định, trang Tài khoản tự tải lại số thật mỗi 2 phút.
+- **Biểu đồ mã**: bấm vào ô mã trên trang Tổng quan để xem biểu đồ nến ngày, các mức giá (cắt lỗ, chốt lời, giá vốn, vùng mua), lệnh khớp thật và giả lập, cảnh báo trong phiên. Trong phiên, nến hôm nay cập nhật mỗi 2 phút theo giá quét; ngoài phiên dùng nến 1 phút đã thu thập. Mã không nằm trong kế hoạch hoặc danh mục thì không có biểu đồ.
+- **Làm dừng**: Ctrl+C dừng server trong vài giây, kể cả khi trang đang mở.
+- **An toàn**: trang chỉ nghe trên 127.0.0.1 hoặc localhost, từ chối yêu cầu từ máy khác.
+- TCBS hết đăng nhập: trang giữ số cũ kèm giờ và nhắc `tradingagents login tcbs`.
+- Quá 5 phút không quét được trong phiên: màn Tổng quan hiện dải báo "Số liệu cũ" kèm giờ quét thành công cuối. Lỗi 3 lần liên tiếp: dải báo đỏ.
+- Ngày lễ: sau 9:20 nếu chỉ số chưa có phiên hôm nay, giao diện dừng quét đến hôm sau.
+- Lãi/lỗ chưa trừ lãi vay margin (API không trả dư nợ), dùng phí 0,15% mỗi chiều và thuế 0,1% (đổi phí trong `risk_limits.fee_pct`).
+
+---
+
 ## 4. Phân tích sâu một mã
 
 ```bash

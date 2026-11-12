@@ -1,0 +1,264 @@
+"""The UI's web server: read-only routes over ``views``, a server-sent event stream that carries
+the overview after each scan, and the React build. The CLI binds it to 127.0.0.1; it has no
+route that writes, and none that places an order."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import math
+from collections.abc import AsyncIterator, Awaitable, Callable
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from tradingagents import rank
+from tradingagents.ui import views
+
+logger = logging.getLogger(__name__)
+
+HOST = "127.0.0.1"
+DIST = Path(__file__).resolve().parents[2] / "ui" / "dist"
+POLL_S = 1.0          # how often the stream looks at the loop's version (in this process, no request)
+KEEPALIVE_S = 15.0
+
+
+def parse_moves(params) -> dict:
+    """``all=<pct>``, ``pct.<CODE>=<pct>``, ``price.<CODE>=<VND>`` as ``views.account``'s moves;
+    anything else, or a value that is not a number, is a 400."""
+    moves: dict = {"all_pct": None, "pct": {}, "price": {}}
+    for key, value in params.items():
+        try:
+            number = float(value)
+        except ValueError:
+            raise HTTPException(400, f"{key}: không phải số") from None
+        if not math.isfinite(number):
+            raise HTTPException(400, f"{key}: không phải số hữu hạn")
+        if (key == "all" or key.startswith("pct.")) and number <= -100:
+            raise HTTPException(400, f"{key}: phải lớn hơn -100%")
+        if key.startswith("price.") and number <= 0:
+            raise HTTPException(400, f"{key}: giá phải dương")
+        if key == "all":
+            moves["all_pct"] = number
+        elif key.startswith("pct.") and len(key) > 4:
+            moves["pct"][key[4:].upper()] = number
+        elif key.startswith("price.") and len(key) > 6:
+            moves["price"][key[6:].upper()] = number
+        else:
+            raise HTTPException(400, f"tham số không hợp lệ: {key}")
+    return moves
+
+
+async def sse_stream(version: Callable[[], int], build: Callable[[], dict],
+                     disconnected: Callable[[], Awaitable[bool]], sleep=asyncio.sleep,
+                     poll_s: float = POLL_S, keepalive_s: float = KEEPALIVE_S) -> AsyncIterator[str]:
+    """The overview each time the loop's ``version`` moves, and a comment now and then so that
+    nothing between the browser and here closes a quiet connection."""
+    seen, quiet = version(), 0.0
+    while not await disconnected():
+        await sleep(poll_s)
+        v = version()
+        if v != seen:
+            seen, quiet = v, 0.0
+            payload = await asyncio.to_thread(build)
+            chart = payload.pop("_chart", None)  # the chart rides on the build, and goes out as its own event
+            try:
+                text = json.dumps(payload, ensure_ascii=False, default=str, allow_nan=False)
+            except ValueError:
+                logger.warning("overview not sent: it holds a value JSON cannot carry")
+                continue
+            yield "event: overview\ndata: " + text + "\n\n"
+            if chart is not None:
+                try:
+                    yield "event: chart\ndata: " + json.dumps(chart, ensure_ascii=False, default=str,
+                                                              allow_nan=False) + "\n\n"
+                except ValueError:
+                    logger.warning("chart not sent: it holds a value JSON cannot carry")
+        else:
+            quiet += poll_s
+            if quiet >= keepalive_s:
+                quiet = 0.0
+                yield ": keepalive\n\n"
+
+
+async def _sse_with_replay(version: Callable[[], int], build: Callable[[], dict],
+                           disconnected: Callable[[], Awaitable[bool]],
+                           poll_s: float = POLL_S, keepalive_s: float = KEEPALIVE_S) -> AsyncIterator[str]:
+    seen, quiet = version(), 0.0
+    while not await disconnected():
+        await asyncio.sleep(poll_s)
+        v = version()
+        if v != seen:
+            seen, quiet = v, 0.0
+            payload = await asyncio.to_thread(build)
+            chart = payload.pop("_chart", None)
+            replay_snap = payload.pop("_replay", None)
+            try:
+                text = json.dumps(payload, ensure_ascii=False, default=str, allow_nan=False)
+            except ValueError:
+                logger.warning("overview not sent: it holds a value JSON cannot carry")
+                continue
+            yield "event: overview\ndata: " + text + "\n\n"
+            if chart is not None:
+                try:
+                    yield "event: chart\ndata: " + json.dumps(chart, ensure_ascii=False, default=str,
+                                                              allow_nan=False) + "\n\n"
+                except ValueError:
+                    logger.warning("chart not sent: it holds a value JSON cannot carry")
+            if replay_snap is not None:
+                try:
+                    yield "event: replay\ndata: " + json.dumps(replay_snap, ensure_ascii=False, default=str,
+                                                               allow_nan=False) + "\n\n"
+                except ValueError:
+                    logger.warning("replay not sent: it holds a value JSON cannot carry")
+        else:
+            quiet += poll_s
+            if quiet >= keepalive_s:
+                quiet = 0.0
+                yield ": keepalive\n\n"
+
+
+def create_app(config: dict, basket: str = "VN30", loop=None, now: Callable = rank.hanoi_now,
+               dist: Path = DIST, allowed_hosts: tuple[str, ...] = ("127.0.0.1", "localhost"),
+               replay=None, runner=None) -> FastAPI:
+    app = FastAPI(title="TradingAgents", docs_url=None, redoc_url=None, openapi_url=None)
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(allowed_hosts))  # against DNS rebinding
+
+    @app.get("/api/overview")
+    def overview():
+        return views.overview(config, basket, loop, now())
+
+    @app.get("/api/account")
+    def account():
+        return views.account(config, basket, loop, now())
+
+    @app.get("/api/account/whatif")
+    def whatif(request: Request):
+        return views.account(config, basket, loop, now(), moves=parse_moves(request.query_params))
+
+    @app.get("/api/status")
+    def status():
+        return views.status(config, loop, now())
+
+    @app.get("/api/chart/{symbol}")
+    def chart_view(symbol: str, tf: str = "day", days: int | None = None):
+        data = views.chart(config, basket, symbol.upper(), loop, now(), tf=tf, days=days)
+        if data is None:
+            return JSONResponse(status_code=404, content={"detail": "Mã không trong danh mục hoặc kế hoạch"})
+        return data
+
+    @app.get("/api/events")
+    async def events(request: Request, symbol: str | None = None):
+        sym = symbol.upper() if symbol else None
+
+        if replay is not None:
+            def combined_version():
+                v = loop.version if loop is not None else 0
+                return v + replay.version
+
+            def build_with_replay():
+                payload = views.overview(config, basket, loop, now())
+                if sym:
+                    chart_data = views.chart(config, basket, sym, loop, now())
+                    if chart_data is not None:
+                        payload["_chart"] = chart_data
+                snap = replay.snapshot()
+                if snap.get("status") != "idle":
+                    payload["_replay"] = snap
+                return payload
+
+            stream = _sse_with_replay(combined_version, build_with_replay, request.is_disconnected)
+        else:
+            def build():
+                payload = views.overview(config, basket, loop, now())
+                if sym:
+                    chart_data = views.chart(config, basket, sym, loop, now())
+                    if chart_data is not None:
+                        payload["_chart"] = chart_data
+                return payload
+
+            stream = sse_stream(lambda: loop.version if loop is not None else 0, build, request.is_disconnected)
+        return StreamingResponse(stream, media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+    # -- Replay / Backtest routes -----------------------------------------------
+
+    @app.get("/api/replay")
+    def replay_state():
+        if replay is None:
+            return {"status": "idle"}
+        return replay.snapshot()
+
+    @app.post("/api/replay/start")
+    async def replay_start(request: Request):
+        if replay is None:
+            raise HTTPException(503, "replay engine not configured")
+        body = await request.json() if await request.body() else {}
+        capital = body.get("capital", 10_000_000)
+        speed = body.get("speed", 1)
+        replay.start(config, basket, capital=capital, speed=speed)
+        return replay.snapshot()
+
+    @app.post("/api/replay/pause")
+    def replay_pause():
+        if replay is None:
+            raise HTTPException(503, "replay engine not configured")
+        replay.pause()
+        return replay.snapshot()
+
+    @app.post("/api/replay/resume")
+    def replay_resume():
+        if replay is None:
+            raise HTTPException(503, "replay engine not configured")
+        replay.resume()
+        return replay.snapshot()
+
+    @app.post("/api/replay/speed")
+    async def replay_speed(request: Request):
+        if replay is None:
+            raise HTTPException(503, "replay engine not configured")
+        body = await request.json()
+        replay.set_speed(body.get("speed", 1))
+        return replay.snapshot()
+
+    @app.post("/api/replay/seek")
+    async def replay_seek(request: Request):
+        if replay is None:
+            raise HTTPException(503, "replay engine not configured")
+        body = await request.json()
+        replay.seek(body.get("day_index", 0))
+        return replay.snapshot()
+
+    @app.post("/api/replay/stop")
+    def replay_stop():
+        if replay is None:
+            raise HTTPException(503, "replay engine not configured")
+        replay.stop()
+        return replay.snapshot()
+
+    # -- Run command routes ----------------------------------------------------
+
+    @app.get("/api/run")
+    def run_status():
+        if runner is None:
+            return {"status": "idle", "command": None, "started_at": None, "finished_at": None, "error": None}
+        return runner.status()
+
+    @app.post("/api/run/{command}")
+    def run_command(command: str):
+        if runner is None:
+            raise HTTPException(503, "runner not configured")
+        try:
+            return runner.start(command, config, basket)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from None
+        except RuntimeError as exc:
+            raise HTTPException(409, str(exc)) from None
+
+    if (Path(dist) / "index.html").is_file():
+        app.mount("/", StaticFiles(directory=dist, html=True), name="ui")
+    return app
