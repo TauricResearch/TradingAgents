@@ -47,9 +47,15 @@ BASKETS = ("VN30",)
 PACE_SECONDS = 3.2
 RETRY_SECONDS = 20
 MIN_FACTORS = {"short": 4, "long": 3}     # fewer known factors give no score for that horizon
-PROFIT_ROWS = ("Profit After Tax for Shareholders of Parent Company", "Net Profit After Tax")
-REVENUE_ROWS = ("Net Revenue", "Revenue", "Net Interest Income")
-EQUITY_ROWS = ("Owners Equity", "Equity")
+PROFIT_ROWS = ("Profit After Tax for Shareholders of Parent Company", "Net Profit After Tax",
+               "Lợi nhuận sau thuế của cổ đông công ty mẹ", "LỢI NHUẬN SAU THUẾ THU NHẬP DOANH NGHIỆP")
+PROFIT_IDS = ("IS_PROFIT_AFTER_TAX_FOR_SHAREHOLDERS_OF_PARENT_COMPANY", "IS_NET_PROFIT_AFTER_TAX")
+REVENUE_ROWS = ("Net Revenue", "Revenue", "Net Interest Income",
+                "Doanh thu thuần về bán hàng và cung cấp dịch vụ", "DOANH THU BÁN HÀNG VÀ CUNG CẤP DỊCH VỤ",
+                "Thu nhập lãi thuần")
+REVENUE_IDS = ("IS_NET_REVENUE", "IS_REVENUE", "IS_NET_INTEREST_INCOME", "IS_TOTAL_OPERATING_INCOME")
+EQUITY_ROWS = ("Owners Equity", "Equity", "VỐN CHỦ SỞ HỮU", "Vốn chủ sở hữu")
+EQUITY_IDS = ("BS_OWNERS_EQUITY", "BS_EQUITY")
 # Factor -> (horizon, higher is better). RSI is scored by its own curve below.
 FACTORS = {
     "ret_20d": ("short", True), "ret_60d": ("short", True), "above_ma50": ("short", True),
@@ -74,10 +80,7 @@ def universe(basket: str = "VN30") -> list[str]:
             return [row["symbol"] for row in tcbs.list_symbols(key)]
         except VendorError as exc:
             logger.warning("TCBS could not list %s: %s", key, exc)
-    import vnstock
-
-    frame = vnstock.Reference().equity.by_group(key)
-    return sorted(str(s).upper() for s in frame["symbol"].tolist())
+    raise VendorError(f"TCBS is not signed in; the basket listing for {key} needs a TCBS session")
 
 
 def day_quotes(basket: str) -> dict[str, dict]:
@@ -160,10 +163,17 @@ def momentum_metrics(bars: pd.DataFrame) -> dict:
             "above_ma200": above(200), "rsi": rsi, "rsi_band": rsi_band(rsi), "volume_ratio": vol_ratio}
 
 
-def _series(statement: pd.DataFrame, names: tuple[str, ...]) -> dict[str, float]:
-    """``{period: value}`` for the first of ``names`` the statement carries, latest first."""
+def _series(statement: pd.DataFrame, names: tuple[str, ...], ids: tuple[str, ...] = ()) -> dict[str, float]:
+    """``{period: value}`` for the first match the statement carries, latest first.
+    Tries ``id`` column first (stable across languages), then ``name``."""
     if statement is None or statement.empty or not {"period", "name", "value"} <= set(statement.columns):
         return {}
+    if ids and "id" in statement.columns:
+        for row_id in ids:
+            rows = statement[statement["id"] == row_id].dropna(subset=["value"])
+            if not rows.empty:
+                series = {str(p): float(v) for p, v in zip(rows["period"], rows["value"])}
+                return dict(sorted(series.items(), reverse=True))
     for name in names:
         rows = statement[statement["name"] == name].dropna(subset=["value"])
         if not rows.empty:
@@ -206,9 +216,9 @@ def fundamental_metrics(income: pd.DataFrame, balance: pd.DataFrame, shares: flo
     and the price in VND: P/E and P/B on trailing figures, ROE, and growth. With ``as_of``,
     only the periods filed by then count, so a dated pass sees what that day could."""
     income, balance = _filed_by(income, as_of), _filed_by(balance, as_of)
-    profit = _series(income, PROFIT_ROWS)
-    revenue = _series(income, REVENUE_ROWS)
-    equity = _series(balance, EQUITY_ROWS)
+    profit = _series(income, PROFIT_ROWS, PROFIT_IDS)
+    revenue = _series(income, REVENUE_ROWS, REVENUE_IDS)
+    equity = _series(balance, EQUITY_ROWS, EQUITY_IDS)
     ttm = sum(list(profit.values())[:4]) if len(profit) >= 4 else None
     latest_equity = next(iter(equity.values()), None)
     market_cap = shares * price_vnd if shares and price_vnd else None
@@ -222,11 +232,72 @@ def fundamental_metrics(income: pd.DataFrame, balance: pd.DataFrame, shares: flo
     }
 
 
+def _statements_cache_path(code: str) -> Path:
+    return Path(get_config()["data_cache_dir"]) / "statements" / f"{code.upper()}.json"
+
+
+def _expected_quarter(as_of: str) -> str:
+    """The latest quarter whose filing deadline has passed by *as_of* (Circular 96/2020:
+    Q1 by 30 Apr, Q2 by 30 Jul, Q3 by 30 Oct, Q4 by 28 Feb next year)."""
+    d = pd.Timestamp(as_of)
+    deadlines = [(1, 30, 4), (2, 30, 7), (3, 30, 10)]
+    for q, day, month in reversed(deadlines):
+        if d >= pd.Timestamp(year=d.year, month=month, day=day):
+            return f"{d.year}-Q{q}"
+    if d >= pd.Timestamp(year=d.year, month=2, day=28):
+        return f"{d.year - 1}-Q4"
+    # before 28 Feb → previous year Q3 is the latest available
+    return f"{d.year - 1}-Q3"
+
+
+def _load_statements(code: str, as_of: str) -> tuple[pd.DataFrame | None, pd.DataFrame | None, list[str]]:
+    """Income statement and balance sheet for *code*, cached on disk until a newer
+    quarter's filing deadline passes."""
+    cache = _statements_cache_path(code)
+    expected_q = _expected_quarter(as_of)
+    if cache.is_file():
+        try:
+            blob = json.loads(cache.read_text(encoding="utf-8"))
+            if blob.get("quarter", "") >= expected_q:
+                income = pd.DataFrame(blob["income"]) if blob.get("income") else None
+                balance = pd.DataFrame(blob["balance"]) if blob.get("balance") else None
+                return income, balance, []
+        except (OSError, ValueError, KeyError):
+            pass
+
+    from tradingagents.dataflows.vendors import vnstock_source as vs
+    notes: list[str] = []
+    try:
+        vn = vs._vnstock()
+        equity = vn.Fundamental(source="fhsc").equity(code)
+        income = vs._call(f"{code} income", lambda: equity.income_statement(period="quarter", format="long"))
+        balance = vs._call(f"{code} balance", lambda: equity.balance_sheet(period="quarter", format="long"))
+    except (VendorError, KeyError, ValueError, TypeError) as exc:
+        notes.append(f"statements: {exc}")
+        return None, None, notes
+
+    latest_q = ""
+    for df in (income, balance):
+        if df is not None and not df.empty and "period" in df.columns:
+            periods = sorted(df["period"].astype(str).unique(), reverse=True)
+            if periods and periods[0] > latest_q:
+                latest_q = periods[0]
+
+    blob = {
+        "quarter": latest_q,
+        "fetched_at": datetime.now().isoformat(timespec="seconds"),
+        "income": income.to_dict(orient="list") if income is not None else None,
+        "balance": balance.to_dict(orient="list") if balance is not None else None,
+    }
+    os.makedirs(cache.parent, exist_ok=True)
+    replace_file(cache, lambda temp: Path(temp).write_text(json.dumps(blob, default=str), encoding="utf-8"))
+    return income, balance, notes
+
+
 def load_listing(code: str, start: str, end: str, shares: float | None = None) -> dict:
     """Everything a listing's scores are computed from, read once: its daily bars over
-    ``[start, end]``, its quarterly income statement and balance sheet (vnstock serves
-    the latest eight quarters), and its share count (given, else one more vnstock
-    request). A source that fails is None and named in ``notes``."""
+    ``[start, end]``, its quarterly income statement and balance sheet (cached until
+    a newer quarter's filing deadline passes), and its share count."""
     from tradingagents.dataflows.vendors import vnstock_source as vs
 
     data: dict = {"symbol": code, "bars": None, "income": None, "balance": None, "shares": shares, "notes": []}
@@ -237,18 +308,19 @@ def load_listing(code: str, start: str, end: str, shares: float | None = None) -
         data["bars"] = bars
     except (VendorError, KeyError, ValueError) as exc:
         data["notes"].append(f"prices: {exc}")
-    try:
-        vn = vs._vnstock()
-        equity = vn.Fundamental().equity(code)
-        data["income"] = vs._call(f"{code} income", lambda: equity.income_statement(period="quarter", lang="en", format="long"))
-        data["balance"] = vs._call(f"{code} balance", lambda: equity.balance_sheet(period="quarter", lang="en", format="long"))
-        if data["shares"] is None:
-            overview = vs._call(f"{code} overview", lambda: vn.Reference().company(code).overview(lang="en"))
-            if isinstance(overview, pd.DataFrame) and not overview.empty and "issued_share" in overview.columns:
-                value = overview.iloc[0]["issued_share"]
-                data["shares"] = float(value) if value is not None and not (isinstance(value, float) and math.isnan(value)) else None
-    except (VendorError, KeyError, ValueError, TypeError) as exc:
-        data["notes"].append(f"statements: {exc}")
+
+    income, balance, notes = _load_statements(code, end)
+    data["income"] = income
+    data["balance"] = balance
+    data["notes"].extend(notes)
+
+    if data["shares"] is None:
+        from tradingagents.dataflows.vendors import tcbs
+        try:
+            info = tcbs.fetch_security(code).get("securitiesInfo") or {}
+            data["shares"] = tcbs._number(info.get("listingQtty"))
+        except VendorError as exc:
+            logger.warning("TCBS listing for %s unavailable: %s", code, exc)
     return data
 
 

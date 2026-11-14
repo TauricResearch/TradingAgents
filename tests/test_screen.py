@@ -95,11 +95,9 @@ def test_the_reasons_name_the_numbers():
 def test_a_listing_s_metrics_combine_bars_the_quote_and_statements(monkeypatch):
     from tradingagents.dataflows.vendors import vnstock_source as vs
 
-    overview = pd.DataFrame([{"symbol": "FPT", "issued_share": 10.0}])
     library = SimpleNamespace(
-        Fundamental=lambda: SimpleNamespace(equity=lambda c: SimpleNamespace(
-            income_statement=lambda **k: INCOME, balance_sheet=lambda **k: BALANCE)),
-        Reference=lambda: SimpleNamespace(company=lambda c: SimpleNamespace(overview=lambda lang: overview)))
+        Fundamental=lambda source="fhsc": SimpleNamespace(equity=lambda c: SimpleNamespace(
+            income_statement=lambda **k: INCOME, balance_sheet=lambda **k: BALANCE)))
     monkeypatch.setattr(vs, "_vnstock", lambda: library)
     monkeypatch.setattr(vs, "_exceptions", lambda: None)
     monkeypatch.setattr(vs, "fetch_bars", lambda code, start, end, kind="stock": _bars())
@@ -135,6 +133,73 @@ def test_the_pass_is_cached_per_day(monkeypatch, tmp_path):
     assert cached[0]["as_of"] == "2026-10-24"
     screen.run_screen("VN30", as_of="2026-10-24", refresh=True)
     assert reads == ["A", "B", "A", "B"]
+
+
+@pytest.mark.unit
+def test_expected_quarter():
+    assert screen._expected_quarter("2026-11-01") == "2026-Q3"   # after 30 Oct
+    assert screen._expected_quarter("2026-10-29") == "2026-Q2"   # before 30 Oct
+    assert screen._expected_quarter("2026-08-01") == "2026-Q2"   # after 30 Jul
+    assert screen._expected_quarter("2026-05-01") == "2026-Q1"   # after 30 Apr
+    assert screen._expected_quarter("2026-03-01") == "2025-Q4"   # after 28 Feb
+    assert screen._expected_quarter("2026-02-01") == "2025-Q3"   # before 28 Feb
+
+
+@pytest.mark.unit
+def test_statements_cache_skips_fetch_when_fresh(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    from tradingagents.dataflows.vendors import vnstock_source as vs
+
+    set_config({"data_cache_dir": str(tmp_path)})
+    fetch_count = []
+
+    library = SimpleNamespace(
+        Fundamental=lambda source="fhsc": SimpleNamespace(equity=lambda c: SimpleNamespace(
+            income_statement=lambda **k: (fetch_count.append(1), INCOME)[1],
+            balance_sheet=lambda **k: BALANCE)))
+    monkeypatch.setattr(vs, "_vnstock", lambda: library)
+    monkeypatch.setattr(vs, "_exceptions", lambda: None)
+
+    inc1, bal1, notes1 = screen._load_statements("FPT", "2026-10-01")
+    assert len(fetch_count) == 1 and notes1 == []
+    assert inc1 is not None and not inc1.empty
+
+    inc2, bal2, notes2 = screen._load_statements("FPT", "2026-10-01")
+    assert len(fetch_count) == 1  # no second fetch — cache hit (Q2 >= expected Q2)
+    assert inc2 is not None
+
+
+@pytest.mark.unit
+def test_statements_cache_refreshes_when_new_quarter(monkeypatch, tmp_path):
+    set_config({"data_cache_dir": str(tmp_path)})
+
+    # Seed cache with Q2 data (latest period in INCOME is 2026-Q2)
+    cache_dir = tmp_path / "statements"
+    cache_dir.mkdir()
+    blob = {"quarter": "2026-Q2", "fetched_at": "2026-08-01T00:00:00",
+            "income": INCOME.to_dict(orient="list"), "balance": BALANCE.to_dict(orient="list")}
+    (cache_dir / "FPT.json").write_text(json.dumps(blob))
+
+    # as_of in Q2's window → cache hit
+    inc, bal, notes = screen._load_statements("FPT", "2026-10-29")
+    assert inc is not None and notes == []
+
+    # as_of after Q3 deadline → cache stale, needs fetch
+    from types import SimpleNamespace
+
+    from tradingagents.dataflows.vendors import vnstock_source as vs
+    fetch_count = []
+    q3_income = _statement([("2026-Q3", "Profit After Tax for Shareholders of Parent Company", 15)])
+    library = SimpleNamespace(
+        Fundamental=lambda source="fhsc": SimpleNamespace(equity=lambda c: SimpleNamespace(
+            income_statement=lambda **k: (fetch_count.append(1), q3_income)[1],
+            balance_sheet=lambda **k: BALANCE)))
+    monkeypatch.setattr(vs, "_vnstock", lambda: library)
+    monkeypatch.setattr(vs, "_exceptions", lambda: None)
+
+    inc3, bal3, notes3 = screen._load_statements("FPT", "2026-11-01")
+    assert len(fetch_count) == 1  # fetched because Q3 expected
 
 
 @pytest.mark.unit
