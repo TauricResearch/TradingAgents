@@ -328,8 +328,12 @@ def test_replay_without_engine(client):
 def run_client(tmp_path, monkeypatch):
     from tradingagents.ui.runner import CommandRunner
 
-    monkeypatch.setattr("tradingagents.daily.morning", lambda config, basket: None)
-    monkeypatch.setattr("tradingagents.daily.evening", lambda config, basket: None)
+    from types import SimpleNamespace
+    monkeypatch.setattr("tradingagents.daily.morning", lambda config, basket, book=None, **kw: SimpleNamespace(basket=basket, day="2026-11-12"))
+    monkeypatch.setattr("tradingagents.daily.evening", lambda config, basket, book=None, **kw: SimpleNamespace(basket=basket, day="2026-11-12"))
+    monkeypatch.setattr("tradingagents.daily.morning_parts", lambda r: [])
+    monkeypatch.setattr("tradingagents.daily.evening_parts", lambda r: [])
+    monkeypatch.setattr("tradingagents.daily.write_report", lambda *a, **kw: (None, None))
     monkeypatch.setattr("tradingagents.dataflows.vendors.tcbs.list_symbols", lambda basket: [])
     monkeypatch.setattr("tradingagents.rank.held_codes", lambda book: [])
     monkeypatch.setattr("tradingagents.collect.run", lambda config, symbols, **kw: None)
@@ -364,3 +368,132 @@ def test_run_invalid(run_client):
 def test_run_without_runner(client):
     assert client.get("/api/run").json()["status"] == "idle"
     assert client.post("/api/run/morning").status_code == 503
+
+
+@pytest.mark.unit
+def test_run_log_when_idle(run_client):
+    r = run_client.get("/api/run/log")
+    assert r.json() == {"lines": [], "total": 0}
+
+
+@pytest.mark.unit
+def test_run_log_without_runner(client):
+    r = client.get("/api/run/log")
+    assert r.json() == {"lines": [], "total": 0}
+
+
+@pytest.mark.unit
+def test_research_blank_ticker(run_client):
+    r = run_client.post("/api/run/research", json={"ticker": ""})
+    assert r.status_code == 400
+
+
+@pytest.mark.unit
+def test_research_without_runner(client):
+    r = client.post("/api/run/research", json={"ticker": "TCB.VN"})
+    assert r.status_code == 503
+
+
+# -- Report routes -----------------------------------------------------------
+
+
+@pytest.fixture
+def reports_client(tmp_path):
+    reports_dir = tmp_path / "final_reports"
+    reports_dir.mkdir()
+    (reports_dir / "DAILY-VN30-morning_2026-11-12_07-00-35.md").write_text("# Morning report")
+    config = {"results_dir": str(tmp_path), "market_db_path": str(tmp_path / "m.db"),
+              "final_reports_dir": str(reports_dir)}
+    app = ui_app.create_app(config, "VN30", loop=None, dist=tmp_path / "no-build")
+    return TestClient(app, base_url="http://127.0.0.1")
+
+
+@pytest.mark.unit
+def test_reports_list(reports_client):
+    r = reports_client.get("/api/reports")
+    assert r.status_code == 200
+    data = r.json()
+    assert isinstance(data, list)
+    assert len(data) == 1
+    assert data[0]["type"] == "morning"
+
+
+@pytest.mark.unit
+def test_report_read(reports_client):
+    r = reports_client.get("/api/reports/DAILY-VN30-morning_2026-11-12_07-00-35.md")
+    assert r.status_code == 200
+    assert "Morning report" in r.json()["content"]
+
+
+@pytest.mark.unit
+def test_report_traversal(reports_client):
+    r = reports_client.get("/api/reports/..passwd")
+    assert r.status_code == 400
+
+
+@pytest.mark.unit
+def test_report_not_found(client):
+    r = client.get("/api/reports/nonexistent.md")
+    assert r.status_code == 404
+
+
+# -- Login routes ------------------------------------------------------------
+
+@pytest.fixture
+def login_client(tmp_path, monkeypatch):
+    from tradingagents.dataflows.vendors import tcbs
+    auth = tmp_path / "auth.json"
+    auth.write_text('{"token": "old", "api_key": "ak123", "signed_in_at": 1}')
+    monkeypatch.setattr(tcbs, "AUTH_FILE", auth)
+    config = {"results_dir": str(tmp_path), "market_db_path": str(tmp_path / "m.db")}
+    app = ui_app.create_app(config, "VN30", loop=None, dist=tmp_path / "no-build")
+    return TestClient(app, base_url="http://127.0.0.1")
+
+
+@pytest.mark.unit
+def test_login_ready_with_key(login_client):
+    r = login_client.get("/api/login/tcbs/ready")
+    assert r.json() == {"has_api_key": True}
+
+
+@pytest.mark.unit
+def test_login_ready_without_key(tmp_path, monkeypatch):
+    from tradingagents.dataflows.vendors import tcbs
+    auth = tmp_path / "auth.json"
+    auth.write_text('{"token": "old", "signed_in_at": 1}')
+    monkeypatch.setattr(tcbs, "AUTH_FILE", auth)
+    monkeypatch.delenv("TCBS_API_KEY", raising=False)
+    config = {"results_dir": str(tmp_path), "market_db_path": str(tmp_path / "m.db")}
+    app = ui_app.create_app(config, "VN30", loop=None, dist=tmp_path / "no-build")
+    c = TestClient(app, base_url="http://127.0.0.1")
+    assert c.get("/api/login/tcbs/ready").json() == {"has_api_key": False}
+
+
+@pytest.mark.unit
+def test_login_success(login_client, monkeypatch):
+    from tradingagents.dataflows.vendors import tcbs
+    monkeypatch.setattr(tcbs, "sign_in", lambda ak, otp: {"token": "new", "signed_in_at": 1.0})
+    r = login_client.post("/api/login/tcbs", json={"otp": "123456"})
+    assert r.status_code == 200
+    assert r.json()["ok"] is True
+
+
+@pytest.mark.unit
+def test_login_no_api_key(tmp_path, monkeypatch):
+    from tradingagents.dataflows.vendors import tcbs
+    auth = tmp_path / "auth.json"
+    auth.write_text('{"token": "old", "signed_in_at": 1}')
+    monkeypatch.setattr(tcbs, "AUTH_FILE", auth)
+    monkeypatch.delenv("TCBS_API_KEY", raising=False)
+    config = {"results_dir": str(tmp_path), "market_db_path": str(tmp_path / "m.db")}
+    app = ui_app.create_app(config, "VN30", loop=None, dist=tmp_path / "no-build")
+    c = TestClient(app, base_url="http://127.0.0.1")
+    r = c.post("/api/login/tcbs", json={"otp": "123456"})
+    assert r.status_code == 400
+    assert "API key" in r.json()["detail"]
+
+
+@pytest.mark.unit
+def test_login_no_otp(login_client):
+    r = login_client.post("/api/login/tcbs", json={})
+    assert r.status_code == 400

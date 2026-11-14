@@ -93,6 +93,13 @@ def write_top(config: dict, basket: str, day: str, key: str, value) -> None:
     _update_day(config, basket, day, lambda body: body.__setitem__(key, value))
 
 
+def update_top(config: dict, basket: str, day: str, key: str, change) -> None:
+    """Replace the day's ``key`` with ``change(its current value or None)``, read and written under
+    the lock, so that writers which add to it (scans from the CLI, the bot and the UI) never drop
+    each other's additions."""
+    _update_day(config, basket, day, lambda body: body.__setitem__(key, change(body.get(key))))
+
+
 def journal(config: dict, basket: str) -> list[tuple[str, dict]]:
     """Every recorded day of the basket, oldest first."""
     return [(p.stem, read_day(config, basket, p.stem)) for p in sorted(rank.journal_dir(config, basket).glob("*.json"))]
@@ -332,6 +339,7 @@ def evening(config: dict, basket: str = "VN30", book=None, today: str | None = N
     today = today or date.today().isoformat()
     bars_of = index_bars or rank._index_bars
     say = progress or (lambda _msg: None)
+    say(f"evening {basket} ngày {today}")
     if rows is None:
         seen = []
 
@@ -339,7 +347,9 @@ def evening(config: dict, basket: str = "VN30", book=None, today: str | None = N
             seen.append(code)
             say(f"screening {code} ({len(seen)})")
 
+        say("chạy screen…")
         rows = screen.run_screen(basket, as_of=today, refresh=True, progress=step)
+    say("tính breadth và triggers…")
     width = rank.breadth(rows)
     history = [(d, b) for d, b in rank.breadth_history(config, basket) if d != today] + [(today, width)]
     w = rank.watch(config, basket, today, index_bars=bars_of, breadth=history)
@@ -354,6 +364,7 @@ def evening(config: dict, basket: str = "VN30", book=None, today: str | None = N
         if not bars.empty:
             closes[code] = float(bars["Close"].iloc[-1])
             vn30 = bars if code == "VN30" else vn30
+    say("đọc chỉ số và kế hoạch…")
     result = Evening(basket.upper(), today, width, w, closes=closes)
     record: dict = {"breadth": width, "closes": closes}
     if executions is not None:
@@ -669,12 +680,16 @@ def morning(config: dict, basket: str = "VN30", book=None, today: str | None = N
             llm=None, index_bars: Callable | None = None, price: Callable | None = None,
             fetch_news: Callable | None = None, world_closes: Callable | None = None,
             commentary: Callable | None = None, holdings: bool = True, metrics: Callable | None = None,
-            deep: int = 0, graph: Callable | None = None) -> Morning:
+            deep: int = 0, graph: Callable | None = None, progress: Callable[[str], None] | None = None) -> Morning:
     """The day's orders and news before the session (see the module's docstring)."""
     today = today or date.today().isoformat()
+    say = progress or (lambda _msg: None)
+    say(f"morning {basket} ngày {today}")
+    say("đọc kế hoạch…")
     w = rank.watch(config, basket, today, index_bars=index_bars)
     last = next((r["evening"] for d, r in reversed(journal(config, basket)) if d < today and r.get("evening")), {})
     result = Morning(basket.upper(), today, w, yesterday=last)
+    say("đọc thị trường thế giới…")
     result.world = global_markets.snapshot(today, world_closes)
     record: dict = {"world": result.world}
     if news:
@@ -702,11 +717,14 @@ def morning(config: dict, basket: str = "VN30", book=None, today: str | None = N
 
         llm = create_tier_client(config, "quick").get_llm()
     if news and (w is not None or held):
+        say("đọc tin tức qua đêm…")
         symbols = list(dict.fromkeys(held + [p["symbol"] for p in (w.picks if w else [])]))
         result.headlines = overnight_news(symbols, today, fetch_news)
+        say("phân tích tin tức (gọi model)…")
         result.alerts = news_alerts(llm, result.headlines, _plan_context(w, held) if w else {}, today)
         record["alerts"] = [a.model_dump() for a in result.alerts]
     if holdings and held:
+        say("review danh mục (gọi model)…")
         result.history = position_history(config, basket, today, held)
         result.holdings = holding_inputs(config, book, result.plan, w, today, result.headlines, metrics, result.history,
                                          recall=True)
