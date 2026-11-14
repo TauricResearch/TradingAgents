@@ -17,24 +17,24 @@ def market_db(tmp_path):
         "CREATE TABLE bars_1m "
         "(symbol TEXT, ts TEXT, day TEXT, open REAL, high REAL, low REAL, close REAL, volume INT)"
     )
-    # HDB on 2026-10-01: two bars, prices in thousand VND
+    # HDB on 2026-10-01: two bars, prices in VND (collect stores full VND)
     con.execute(
         "INSERT INTO bars_1m VALUES "
-        "('HDB','2026-10-01 09:15','2026-10-01', 22.0, 22.5, 21.8, 22.3, 1000)"
+        "('HDB','2026-10-01 09:15','2026-10-01', 22000, 22500, 21800, 22300, 1000)"
     )
     con.execute(
         "INSERT INTO bars_1m VALUES "
-        "('HDB','2026-10-01 09:16','2026-10-01', 22.3, 22.4, 22.1, 22.2, 800)"
+        "('HDB','2026-10-01 09:16','2026-10-01', 22300, 22400, 22100, 22200, 800)"
     )
     # TCB on 2026-10-01
     con.execute(
         "INSERT INTO bars_1m VALUES "
-        "('TCB','2026-10-01 09:15','2026-10-01', 21.0, 21.5, 20.8, 21.3, 500)"
+        "('TCB','2026-10-01 09:15','2026-10-01', 21000, 21500, 20800, 21300, 500)"
     )
     # HDB on 2026-10-02
     con.execute(
         "INSERT INTO bars_1m VALUES "
-        "('HDB','2026-10-02 09:15','2026-10-02', 22.5, 23.0, 22.4, 22.8, 900)"
+        "('HDB','2026-10-02 09:15','2026-10-02', 22500, 23000, 22400, 22800, 900)"
     )
     con.commit()
     con.close()
@@ -58,7 +58,7 @@ def test_db_minutes_returns_vnd(market_db):
     con = sqlite3.connect(market_db)
     mins = _db_minutes(con, "HDB", "2026-10-01")
     assert mins is not None and len(mins) == 2
-    assert mins[0]["close"] == 22_300.0  # ×1000
+    assert mins[0]["close"] == 22_300.0
     assert mins[0]["time"] == "09:15"
     con.close()
 

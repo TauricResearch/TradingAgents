@@ -11,7 +11,7 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-VND_FACTOR = 1000.0  # vnstock stores prices in thousand VND
+VND_FACTOR = 1.0  # collect stores prices in VND (TCBS API, not vnstock's thousand-VND)
 
 
 # ---------------------------------------------------------------------------
@@ -92,7 +92,7 @@ class ReplayEngine:
         self._pause_event.set()  # not paused
         self._stop_flag = threading.Event()
         self._thread: threading.Thread | None = None
-        self._state: dict[str, Any] = {"status": "idle"}
+        self._state: dict[str, Any] = _idle_state()
         self._version = 0
 
     @property
