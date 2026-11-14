@@ -5,7 +5,6 @@ guest tier, another market's symbol). The library is a fake here.
 
 from __future__ import annotations
 
-import os
 from datetime import date
 from types import SimpleNamespace
 from unittest import mock
@@ -64,23 +63,19 @@ INCOME = _long([
     ("2025-Q4", "Net revenue", 14_000), ("2025-Q4", "Net profit", 2_000),
 ])
 
-OVERVIEW = pd.DataFrame([{"symbol": "FPT", "name": "FPT Corporation", "short_name": "FPT", "sector": "Technology",
-                          "profile": "Vietnam's largest IT services company.", "listing_date": "2006-12-13",
-                          "issued_share": 1_470_000_000}])
+OVERVIEW = pd.DataFrame([{"symbol": "FPT", "name": "FPT Corporation", "sector": "Technology",
+                          "profile": "Vietnam's largest IT services company.", "name_en": "FPT Corporation"}])
 
 
 class _Fake:
-    """A stand-in for the vnstock module."""
+    """A stand-in for the vnstock module.  v6: Market/Fundamental/Reference take source=."""
 
     def __init__(self, statement=INCOME, overview=OVERVIEW, bars=None, ratio=None):
         ratio = EntitlementError("guest") if ratio is None else ratio
         self.calls = []
         self._statement, self._overview, self._bars, self._ratio = statement, overview, bars, ratio
 
-    def login(self, key):
-        self.calls.append(("login", key))
-
-    def Fundamental(self):
+    def Fundamental(self, source="fhsc"):
         fake = self
 
         class Equity:
@@ -102,13 +97,13 @@ class _Fake:
 
         return SimpleNamespace(equity=Equity)
 
-    def Reference(self):
+    def Reference(self, source="fhsc"):
         fake = self
         return SimpleNamespace(company=lambda code: SimpleNamespace(
-            overview=lambda lang="vi": fake._overview,
+            overview=lambda: fake._overview,
             insider_trading=lambda: pd.DataFrame()))
 
-    def Market(self):
+    def Market(self, source="tcbs"):
         fake = self
         return SimpleNamespace(equity=lambda code: SimpleNamespace(
             ohlcv=lambda start, end: fake._bars))
@@ -119,7 +114,6 @@ def fake(monkeypatch):
     library = _Fake()
     monkeypatch.setattr(vs, "_vnstock", lambda: library)
     monkeypatch.setattr(vs, "_exceptions", lambda: ERRORS)
-    monkeypatch.delenv("VNSTOCK_API_KEY", raising=False)
     return library
 
 
@@ -150,7 +144,7 @@ def test_a_run_dated_today_reads_every_period_as_a_table(fake):
     assert out.startswith("# Income Statement data for FPT (quarterly, vnstock; values in VNĐ)")
     assert "name,2026-Q3,2026-Q2,2026-Q1,2025-Q4" in out
     assert "Net revenue,17000,16000,15000,14000" in out
-    assert fake.calls[-1] == ("income_statement", "FPT", {"period": "quarter", "lang": "en", "format": "long"})
+    assert fake.calls[-1] == ("income_statement", "FPT", {"period": "quarter", "format": "long"})
 
 
 @pytest.mark.unit
@@ -170,17 +164,16 @@ def test_an_annual_statement_is_asked_for_by_year(fake):
 
 
 @pytest.mark.unit
-def test_the_guest_tier_is_reported_as_not_configured_with_the_key_hint(fake):
-    fake._statement = EntitlementError("không thuộc quyền của cấp Khách")
-    with pytest.raises(VendorNotConfiguredError, match="VNSTOCK_API_KEY"):
+def test_an_auth_failure_is_reported_as_not_configured(fake):
+    fake._statement = EntitlementError("không thuộc quyền")
+    with pytest.raises(VendorNotConfiguredError, match="vnstock source not authenticated"):
         vs.get_cashflow("FPT", "quarterly", None)
 
 
 @pytest.mark.unit
-def test_a_keyed_account_below_the_needed_tier_is_told_which_tier(fake, monkeypatch):
-    monkeypatch.setenv("VNSTOCK_API_KEY", "vn-key")
-    fake._statement = EntitlementError("không thuộc quyền của cấp Cộng đồng")
-    with pytest.raises(VendorNotConfiguredError, match="Sponsor tier"):
+def test_an_auth_error_is_reported_as_not_configured(fake):
+    fake._statement = AuthError("source not set up")
+    with pytest.raises(VendorNotConfiguredError, match="vnstock source not authenticated"):
         vs.get_cashflow("FPT", "quarterly", None)
 
 
@@ -198,36 +191,7 @@ def test_source_failures_are_unavailable_and_bad_input_is_no_data(fake):
 
 
 @pytest.mark.unit
-def test_the_key_is_used_once_per_process(monkeypatch):
-    monkeypatch.setattr(vs, "_signed_in", False)
-    monkeypatch.setenv("VNSTOCK_API_KEY", "vn-key")
-    library = _Fake()
-    with mock.patch.dict("sys.modules", {"vnstock": library}):
-        assert vs._vnstock() is library
-        vs._vnstock()
-    assert library.calls == [("login", "vn-key")]
-
-
-@pytest.mark.unit
-def test_an_empty_key_in_the_environment_is_unset_so_the_guest_tier_serves(monkeypatch):
-    monkeypatch.setattr(vs, "_signed_in", False)
-    monkeypatch.setenv("VNSTOCK_API_KEY", "   ")
-    library = _Fake()
-    with mock.patch.dict("sys.modules", {"vnstock": library}):
-        vs._vnstock()
-    assert "VNSTOCK_API_KEY" not in os.environ and library.calls == []
-
-
-@pytest.mark.unit
-def test_a_refused_key_is_not_configured(fake):
-    fake._statement = AuthError("Biến môi trường VNSTOCK_API_KEY đang trống")
-    with pytest.raises(VendorNotConfiguredError, match="VNSTOCK_API_KEY"):
-        vs.get_income_statement("FPT", "quarterly", None)
-
-
-@pytest.mark.unit
-def test_without_the_library_the_vendor_is_not_configured(monkeypatch):
-    monkeypatch.setattr(vs, "_signed_in", False)
+def test_without_the_library_the_vendor_is_not_configured():
     with mock.patch.dict("sys.modules", {"vnstock": None}), pytest.raises(VendorNotConfiguredError, match="pip install"):
         vs._vnstock()
 
@@ -261,20 +225,22 @@ def test_fundamentals_today_is_the_overview_with_computed_valuation(fake, priced
     fake._statement = STATEMENT
     out = vs.get_fundamentals("FPT.VN", None)
     assert out.startswith("# Company Fundamentals for FPT (vnstock)")
-    assert "Name: FPT Corporation" in out and "Sector: Technology" in out and "Issued Share: 1,470,000,000" in out
-    # The four quarters of INCOME sum to 42, equity is 200 (no BALANCE here: the fake has none).
+    assert "Name: FPT Corporation" in out and "Sector: Technology" in out
     assert "Valuation (computed from statements filed through 2026-Q3" in out
     assert "market cap: 600 VND" in out and "Net profit, trailing 4 quarters (parent shareholders): 42 VND" in out
     assert "P/E (TTM): 14.3" in out and "EPS (TTM): 4 VND" in out and "P/B: 3.00" in out and "ROE (TTM): 21.0%" in out
     assert "Yahoo Finance, trailing, for comparison: P/E 14.5; P/B 3.10; EPS 4 VND; ROE 20.0%" in out
-    assert "Sponsor tier" in out and "VNSTOCK_API_KEY" not in out
+    assert "FHSC" in out
 
 
 @pytest.mark.unit
 def test_fundamentals_lists_the_latest_ratios_when_served(fake):
-    fake._ratio = _long([("2026-Q2", "P/E", 20.5), ("2026-Q3", "P/E", 21.0), ("2026-Q3", "ROE", 0.27)])
+    fake._ratio = pd.DataFrame([
+        {"year": 2026, "quarter": 2, "pe": 20.5, "roe": 0.25},
+        {"year": 2026, "quarter": 3, "pe": 21.0, "roe": 0.27},
+    ])
     out = vs.get_fundamentals("FPT", None)
-    assert "Ratios for 2026-Q3:" in out and "P/E: 21.0" in out and "ROE: 0.27" in out and "20.5" not in out
+    assert "Ratios for 2026-Q3:" in out and "Pe: 21.0" in out and "Roe: 0.27" in out and "20.5" not in out
 
 
 @pytest.mark.unit
@@ -294,6 +260,29 @@ def test_bars_are_read_in_hanoi_dates(fake):
     })
     out = vs.get_stock_data("FPT.VN", "2026-10-20", "2026-10-21")
     assert "thousand VND" in out and "2026-10-20,57.0,58.0,56.5,57.5,5000000" in out
+
+
+@pytest.mark.unit
+def test_bars_fall_back_to_fhsc_when_tcbs_refuses(fake, monkeypatch):
+    good_bars = pd.DataFrame({
+        "time": pd.to_datetime(["2026-10-20 07:00:00+07:00"]),
+        "open": [57.0], "high": [58.0], "low": [56.5], "close": [57.5], "volume": [5_000_000],
+    })
+    call_sources = []
+    original_market = fake.Market
+
+    def tracking_market(source="tcbs"):
+        call_sources.append(source)
+        if source == "tcbs":
+            return SimpleNamespace(equity=lambda code: SimpleNamespace(
+                ohlcv=lambda start, end: (_ for _ in ()).throw(NetworkError("403 Forbidden"))))
+        fake._bars = good_bars
+        return original_market(source)
+
+    fake.Market = tracking_market
+    out = vs.fetch_bars("FPT", "2026-10-20", "2026-10-20")
+    assert not out.empty and len(out) == 1
+    assert call_sources == ["tcbs", "fhsc"]
 
 
 # --- in the chain ---------------------------------------------------------------------------

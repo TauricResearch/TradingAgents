@@ -1,15 +1,16 @@
 """Vietnamese company statements and profiles through the ``vnstock`` library.
 
-vnstock (vnstocks.com) reads Vietnamese market data from VCI, KBS and others. It
-is not on PyPI; install it from its own index::
+vnstock 6 (vnstocks.com) reads Vietnamese market data through broker Open APIs.
+Each source is authenticated separately (``vnstock keys set <source>`` or
+``vnstock auth <source>``); no global API key is needed.  The library's licence
+covers personal research; each person installs and registers for themselves,
+which is why vnstock is not a dependency of this package.
 
-    pip install --extra-index-url https://vnstocks.com/api/packages vnstock
+Sources used here:
 
-The guest tier serves prices and the company overview. The statements need a
-free Community account: set ``VNSTOCK_API_KEY`` (vnstocks.com/account#api-key)
-and this vendor signs in once per process. Ratios need the Sponsor tier. The
-library's licence covers personal research; each person installs and registers
-for themselves, which is why vnstock is not a dependency of this package.
+- **TCBS** — prices (equity, index, futures), order books, quotes.
+- **FHSC** (Finhay Securities) — financial statements, company overview,
+  insider trading, ratios.
 
 Point in time: vnstock dates a statement by the period it covers, not by when it
 was published. Vietnamese issuers file quarterly statements within 20 days of
@@ -27,7 +28,6 @@ from __future__ import annotations
 
 import logging
 import numbers
-import os
 import re
 from datetime import date, timedelta
 from typing import Annotated
@@ -51,38 +51,31 @@ logger = logging.getLogger(__name__)
 
 INSTALL_HINT = ("vnstock is not installed; run "
                 "`pip install --extra-index-url https://vnstocks.com/api/packages vnstock`.")
-KEY_HINT = ("vnstock's guest tier does not serve this; register a free account at vnstocks.com, "
-            "take the API key from vnstocks.com/account#api-key and set VNSTOCK_API_KEY.")
-TIER_HINT = ("not in your vnstock tier; statements need the Community tier, ratios and the company's "
-             "events, officers and insider deals the Sponsor tier (vnstocks.com/insiders-program).")
+SOURCE_HINT = ("vnstock source not authenticated; run `vnstock keys set <source>` "
+               "or `vnstock auth <source>` for TCBS and FHSC.")
 # Days after a period's end by which its statement must be filed (Circular 96/2020).
 FILING_DAYS = {"quarter": 30, "half_year": 45, "year": 90}
 
 _PERIOD = re.compile(r"^(?P<year>\d{4})(?:-Q(?P<quarter>[1-4]))?$")
-_signed_in = False
 
 
 # --- the library -----------------------------------------------------------------------
 
+_vnstock_warned = False
+
+
 def _vnstock():
-    """The vnstock module, signed in with ``VNSTOCK_API_KEY`` once per process."""
-    global _signed_in
+    """The vnstock module.  v6 authenticates per source (keyring / .env); no global login."""
+    global _vnstock_warned
     try:
         import vnstock
     except ImportError:
         raise VendorNotConfiguredError(INSTALL_HINT) from None
-    key = os.environ.get("VNSTOCK_API_KEY")
-    if key is not None and not key.strip():
-        # An empty value (a .env line left blank) makes the library refuse even
-        # guest calls; unset it so the guest tier serves what it can.
-        os.environ.pop("VNSTOCK_API_KEY", None)
-        key = None
-    if key and not _signed_in:
-        try:
-            vnstock.login(key)
-        except Exception as exc:  # noqa: BLE001 — a refused key reads as not configured below
-            raise VendorNotConfiguredError(f"vnstock refused VNSTOCK_API_KEY ({type(exc).__name__}: {exc})") from None
-        _signed_in = True
+    if not _vnstock_warned:
+        import warnings
+        warnings.filterwarnings("ignore", message="VNSTOCK_VAS_IDENTITY")
+        warnings.filterwarnings("ignore", message="VNSTOCK_TAXONOMY_UNAVAILABLE")
+        _vnstock_warned = True
     return vnstock
 
 
@@ -103,8 +96,7 @@ def _call(what: str, func):
     try:
         return func()
     except (errors.EntitlementError, errors.AuthError) as exc:
-        hint = TIER_HINT if os.environ.get("VNSTOCK_API_KEY") else KEY_HINT
-        raise VendorNotConfiguredError(f"{what}: {hint} ({exc})") from None
+        raise VendorNotConfiguredError(f"{what}: {SOURCE_HINT} ({exc})") from None
     except errors.UnsupportedError as exc:
         raise VendorUnavailableError(f"vnstock no longer serves {what}: {exc}") from None
     except errors.NetworkError as exc:
@@ -138,7 +130,7 @@ def futures_quote(code: str) -> dict:
     """The contract's live quote: the HNX code it resolves to, last, basis to the VN30
     index, open interest, volume, foreign buy and sell, reference, ceiling, floor."""
     vn = _vnstock()
-    q = _call(f"{code} futures quote", lambda: vn.Market().futures(code).quote())
+    q = _call(f"{code} futures quote", lambda: vn.Market(source="tcbs").futures(code).quote())
     if not isinstance(q, pd.DataFrame) or q.empty:
         raise NoMarketDataError(code, code, "vnstock has no quote for the contract")
     row = q.iloc[0]
@@ -192,12 +184,23 @@ def _frame(df) -> pd.DataFrame:
     return frame.dropna(subset=["Date"]).sort_values("Date").drop_duplicates("Date", keep="last").reset_index(drop=True)
 
 
+_BARS_SOURCES = ("tcbs", "fhsc")
+
+
 def fetch_bars(code: str, start: str, end: str, kind: str = "stock") -> pd.DataFrame:
-    """Daily bars between the dates, as VCI reports them: thousand VND for a listing,
-    index points for a VN30 future or an index (VNINDEX, VN30)."""
+    """Daily bars between the dates, thousand VND for a listing, index points for
+    a future or index.  Tries TCBS first, falls back to FHSC on auth/network errors."""
     vn = _vnstock()
-    market = getattr(vn.Market(), kind if kind in ("futures", "index") else "equity")(code)
-    return _frame(_call(f"{code} prices", lambda: market.ohlcv(start=start, end=end)))
+    asset = kind if kind in ("futures", "index") else "equity"
+    last_exc: Exception | None = None
+    for source in _BARS_SOURCES:
+        try:
+            market = getattr(vn.Market(source=source), asset)(code)
+            return _frame(_call(f"{code} prices", lambda m=market: m.ohlcv(start=start, end=end)))
+        except (VendorNotConfiguredError, VendorUnavailableError) as exc:
+            logger.warning("bars %s from %s failed, trying next source: %s", code, source, exc)
+            last_exc = exc
+    raise last_exc  # type: ignore[misc]
 
 
 def load_ohlcv(symbol: str, as_of_date: str, fill_gaps: bool = True) -> pd.DataFrame:
@@ -294,8 +297,8 @@ def _statement(method: str, title: str, symbol: str, freq: str, as_of_date: str 
     code = _code(symbol)
     vn = _vnstock()
     period = "year" if freq.lower().startswith("a") or freq.lower() == "year" else "quarter"
-    equity = vn.Fundamental().equity(code)
-    df = _call(f"{code} {title.lower()}", lambda: getattr(equity, method)(period=period, lang="en", format="long"))
+    equity = vn.Fundamental(source="fhsc").equity(code)
+    df = _call(f"{code} {title.lower()}", lambda: getattr(equity, method)(period=period, format="long"))
     if not isinstance(df, pd.DataFrame) or df.empty or not {"period", "name", "value"} <= set(df.columns):
         raise NoMarketDataError(symbol, code, f"vnstock has no {title.lower()} for it")
     periods = sorted({str(p) for p in df["period"]}, key=lambda p: period_end(p) or date.min, reverse=True)
@@ -345,7 +348,7 @@ def get_fundamentals(ticker, as_of_date: str | None = None) -> str:
     if withheld:
         return withheld
     vn = _vnstock()
-    overview = _call(f"{code} overview", lambda: vn.Reference().company(code).overview(lang="en"))
+    overview = _call(f"{code} overview", lambda: vn.Reference(source="fhsc").company(code).overview())
     if not isinstance(overview, pd.DataFrame) or overview.empty:
         raise NoMarketDataError(ticker, code, "vnstock has no company overview for it")
     row = overview.iloc[0]
@@ -364,18 +367,22 @@ def get_fundamentals(ticker, as_of_date: str | None = None) -> str:
         lines.append(f"{column.replace('_', ' ').title()}: {text}")
     lines += valuation_lines(code, as_of_date)
     try:
-        ratios = _call(f"{code} ratios", lambda: vn.Fundamental().equity(code).ratio(period="quarter", lang="en",
-                                                                                      format="long"))
+        ratios = _call(f"{code} ratios", lambda: vn.Fundamental(source="fhsc").equity(code).ratio(period="quarter"))
     except VendorNotConfiguredError:
-        ratios, note = None, "\n\n(vnstock's own ratio table needs its Sponsor tier; the valuation above is computed here.)"
+        ratios, note = None, "\n\n(vnstock ratios need an FHSC source; the valuation above is computed here.)"
     else:
         note = ""
-    if isinstance(ratios, pd.DataFrame) and not ratios.empty and {"period", "name", "value"} <= set(ratios.columns):
-        latest = max((str(p) for p in ratios["period"]), key=lambda p: period_end(p) or date.min)
-        lines.append(f"\nRatios for {latest}:")
-        for _, r in ratios[ratios["period"].astype(str) == latest].iterrows():
-            if pd.notna(r["value"]):
-                lines.append(f"{r['name']}: {r['value']}")
+    if isinstance(ratios, pd.DataFrame) and not ratios.empty and "year" in ratios.columns and "quarter" in ratios.columns:
+        ratios = ratios.sort_values(["year", "quarter"], ascending=False)
+        latest_row = ratios.iloc[0]
+        label = f"{int(latest_row['year'])}-Q{int(latest_row['quarter'])}"
+        lines.append(f"\nRatios for {label}:")
+        for col in ratios.columns:
+            if col in ("year", "quarter"):
+                continue
+            v = latest_row[col]
+            if pd.notna(v):
+                lines.append(f"{col.replace('_', ' ').title()}: {v}")
     return f"# Company Fundamentals for {code} (vnstock)\n\n" + "\n".join(lines) + note
 
 
@@ -398,11 +405,13 @@ def _price_and_shares(code: str) -> tuple[float | None, float | None, str]:
         bars = fetch_bars(code, (date.today() - timedelta(days=20)).isoformat(), date.today().isoformat())
         price = float(bars["Close"].iloc[-1]) * 1000 if not bars.empty else None
     if shares is None:
-        vn = _vnstock()
-        overview = _call(f"{code} overview", lambda: vn.Reference().company(code).overview(lang="en"))
-        if isinstance(overview, pd.DataFrame) and not overview.empty and "issued_share" in overview.columns:
-            value = overview.iloc[0]["issued_share"]
-            shares = float(value) if value is not None and not pd.isna(value) else None
+        try:
+            info = tcbs.fetch_security(code).get("securitiesInfo") or {}
+            shares = tcbs._number(info.get("listingQtty"))
+            if shares is not None:
+                source = "TCBS"
+        except VendorError as exc:
+            logger.warning("TCBS listing quantity for %s unavailable: %s", code, exc)
     return price, shares, source
 
 
@@ -428,10 +437,10 @@ def valuation_lines(code: str, as_of_date: str | None = None) -> list[str]:
     from tradingagents.screen import _filed_by, fundamental_metrics
 
     vn = _vnstock()
-    equity = vn.Fundamental().equity(code)
+    equity = vn.Fundamental(source="fhsc").equity(code)
     try:
-        income = _call(f"{code} income", lambda: equity.income_statement(period="quarter", lang="en", format="long"))
-        balance = _call(f"{code} balance", lambda: equity.balance_sheet(period="quarter", lang="en", format="long"))
+        income = _call(f"{code} income", lambda: equity.income_statement(period="quarter", format="long"))
+        balance = _call(f"{code} balance", lambda: equity.balance_sheet(period="quarter", format="long"))
     except VendorError as exc:
         return [f"\nValuation: not computed ({exc})"]
     try:
@@ -472,7 +481,7 @@ def get_insider_transactions(ticker, as_of_date: str | None = None) -> str:
     if withheld:
         return withheld
     vn = _vnstock()
-    deals = _call(f"{code} insider deals", lambda: vn.Reference().company(code).insider_trading())
+    deals = _call(f"{code} insider deals", lambda: vn.Reference(source="fhsc").company(code).insider_trading())
     if not isinstance(deals, pd.DataFrame) or deals.empty:
         return f"No insider transactions reported for symbol '{code}'"
     return f"# Insider Transactions data for {code} (vnstock)\n" + deals.head(50).to_csv(index=False)
