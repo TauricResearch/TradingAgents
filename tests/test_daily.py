@@ -183,7 +183,7 @@ def test_the_commands_print_the_day(tmp_path, monkeypatch):
     out = CliRunner().invoke(app, ["evening", "VN30", "--portfolio", "tcbs", "--as-of", "2026-11-03", "--no-holdings", "--no-open"]).output
     assert "VN30 ngày 2026-11-03" in out and "trên MA50 50%" in out and "Lệnh sáng nay: 0/2 đã thực hiện" in out
     assert "Kế hoạch vẫn giữ nguyên" in out and "HTML report:" in out
-    assert sorted(p.name.split("_")[0] for p in (tmp_path / "final").glob("*.md")) == [
+    assert sorted(p.name.split("_")[0] for p in (tmp_path / "final").iterdir() if p.is_dir()) == [
         "DAILY-VN30-evening", "DAILY-VN30-morning"]
 
 
@@ -233,13 +233,16 @@ def test_the_routines_write_markdown_for_docgraph_and_an_html_page(tmp_path):
     config = {"results_dir": str(tmp_path / "logs"), "final_reports_dir": str(tmp_path / "final")}
     _plan(config)
     result = _evening(config, "2026-11-02", book=_book(10_000_000, TCB=433), prices={"HDB": 21_800, "TCB": 21_400})
-    md, page = daily.write_report(config, "evening", "VN30", "2026-11-02", daily.evening_parts(result))
-    text = md.read_text()
-    assert md.parent.name == "final" and md.name.startswith("DAILY-VN30-evening_2026-11-02_")
-    assert "- Analysis date: 2026-11-02" in text and "## I. Phiên hôm nay" in text and "## III. Kế hoạch" in text
-    assert "| TCB | không có trong kế hoạch: bán | 433 |" in text and "BÁN" in text
+    report_dir, page = daily.write_report(config, "evening", "VN30", "2026-11-02", daily.evening_parts(result))
+    assert report_dir.is_dir() and report_dir.parent.name == "final"
+    assert report_dir.name.startswith("DAILY-VN30-evening_2026-11-02_")
+    index = (report_dir / "_index.md").read_text()
+    assert "- Analysis date: 2026-11-02" in index
+    # Content is either inlined or in sub-files; collect all text from the directory.
+    all_text = "\n".join(p.read_text() for p in report_dir.rglob("*.md"))
+    assert "Phiên hôm nay" in all_text and "Kế hoạch" in all_text
+    assert "| TCB | không có trong kế hoạch: bán | 433 |" in all_text and "BÁN" in all_text
     assert page.name == "complete_report.html" and "Tài khoản so với kế hoạch" in page.read_text()
-    # The rankings' recall reads VN30_*.md: the daily reports stay out of it.
     assert not list((tmp_path / "final").glob("VN30_*.md"))
     assert daily.write_report({**config, "final_reports_dir": None}, "evening", "VN30", "2026-11-02",
                               daily.evening_parts(result))[0] is None
@@ -326,10 +329,10 @@ def test_the_evening_reviews_the_holdings_on_the_closes_and_reports_them(tmp_pat
     assert result.deep_suggested == [{"symbol": "TCB", "why": [f"{result.holdings[0]['weight']:.0f}% of capital"]}]
     body = daily.read_day(config, "VN30", "2026-11-02")["evening"]
     assert body["account"]["positions"]["TCB"]["cost"] == 22_909 and body["holdings_review"]["positions"][0]["action"] == "trim"
-    md, _page = daily.write_report(config, "evening", "VN30", "2026-11-02", daily.evening_parts(result))
-    text = md.read_text()
-    assert "## III. Mã đang giữ" in text and "### Lịch sử vị thế" in text and "### Phân tích sâu" in text
-    assert "`tradingagents --ticker TCB.VN --portfolio tcbs`" in text and "## IV. Kế hoạch" in text
+    report_dir, _page = daily.write_report(config, "evening", "VN30", "2026-11-02", daily.evening_parts(result))
+    all_text = "\n".join(p.read_text() for p in report_dir.rglob("*.md"))
+    assert "Mã đang giữ" in all_text and "Lịch sử vị thế" in all_text and "Phân tích sâu" in all_text
+    assert "`tradingagents --ticker TCB.VN --portfolio tcbs`" in all_text and "Kế hoạch" in all_text
 
 
 @pytest.mark.unit

@@ -1004,30 +1004,59 @@ def evening_parts(r: Evening) -> list:
     return parts
 
 
+_INLINE_THRESHOLD = 500
+
+
+def write_parts_dir(dir_path: Path, header: str, parts: list) -> None:
+    """Write *parts* as a directory tree with an ``_index.md`` at the root.
+
+    Each section ``(heading, folder, entries)`` becomes a subfolder unless every
+    entry is shorter than ``_INLINE_THRESHOLD`` chars, in which case its content
+    is inlined in ``_index.md``.  Empty sections are skipped.
+    """
+    dir_path.mkdir(parents=True, exist_ok=True)
+    index_lines = [header, ""]
+    for heading, folder, entries in parts:
+        if not entries:
+            continue
+        all_short = all(len(text) < _INLINE_THRESHOLD for _agent, _fn, text in entries)
+        if all_short:
+            index_lines.append(f"## {heading}\n")
+            for agent, _fn, text in entries:
+                index_lines.append(f"### {agent}\n{text}\n")
+        else:
+            sub = dir_path / folder
+            sub.mkdir(parents=True, exist_ok=True)
+            index_lines.append(f"## {heading}\n")
+            for agent, filename, text in entries:
+                (sub / filename).write_text(text, encoding="utf-8")
+                index_lines.append(f"- [{agent}]({folder}/{filename})")
+            index_lines.append("")
+    (dir_path / "_index.md").write_text("\n".join(index_lines) + "\n", encoding="utf-8")
+
+
 def write_report(config: dict, kind: str, basket: str, day: str, parts: list) -> tuple:
-    """The routine's report as markdown in ``final_reports_dir`` (DAILY-<BASKET>-<kind>_<date>_<time>.md,
-    for DocGraph's watcher; the name keeps it apart from the analyses and rankings) and as an HTML page
-    under ``results_dir/reports``. Returns (markdown, page); either is None when it was not written."""
+    """The routine's report as a directory in ``final_reports_dir`` and as an HTML page
+    under ``results_dir/reports``. Returns (dir_path, page); either is None when not written."""
     from pathlib import Path
 
     from tradingagents.report_html import render_report
 
     generated = datetime.now()
     name = f"DAILY-{basket.upper()}-{kind}"
-    md_path = None
+    dir_path = None
     if config.get("final_reports_dir") and parts:
-        head = [f"# Daily {kind} report: {basket.upper()}", "", f"- Analysis date: {day}",
-                f"- Generated: {generated.strftime('%Y-%m-%d %H:%M:%S')}"]
-        sections = ["## " + heading + "\n\n" + "\n\n".join(f"### {agent}\n{text}" for agent, _f, text in written)
-                    for heading, _folder, written in parts]
+        header = "\n".join([f"# Daily {kind} report: {basket.upper()}", "",
+                            f"- Analysis date: {day}",
+                            f"- Generated: {generated.strftime('%Y-%m-%d %H:%M:%S')}"])
         dest = Path(config["final_reports_dir"]).expanduser()
         dest.mkdir(parents=True, exist_ok=True)
-        md_path = dest / f"{name}_{day}_{generated.strftime('%H-%M-%S')}.md"
-        md_path.write_text("\n".join(head) + "\n\n" + "\n\n".join(sections) + "\n", encoding="utf-8")
+        dir_path = dest / f"{name}_{day}_{generated.strftime('%H-%M-%S')}"
+        write_parts_dir(dir_path, header, parts)
     page = None
     if parts:
         page_dir = Path(config["results_dir"]).expanduser() / "reports" / f"{name}_{generated.strftime('%Y%m%d_%H%M%S')}"
         page_dir.mkdir(parents=True, exist_ok=True)
         page = page_dir / "complete_report.html"
         page.write_text(render_report(f"{basket.upper()} {kind}", {"trade_date": day}, None, parts), encoding="utf-8")
-    return md_path, page
+    return dir_path, page
