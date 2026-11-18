@@ -95,3 +95,77 @@ a.alert-row:hover { background: var(--line); border-radius: 4px; }
 .run-buttons button:hover:not(:disabled) { background: var(--bg); }
 .run-buttons button:disabled { opacity: 0.5; cursor: not-allowed; }
 .run-status { font-size: 13px; margin-top: 4px; }
+.run-log { max-height: 300px; overflow-y: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px; margin-top: 8px; }
+.run-log pre { margin: 0; font-size: 12px; white-space: pre-wrap; word-break: break-all; }
+.research-input { display: flex; gap: 8px; margin-top: 8px; }
+.research-input input { flex: 1; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text); font-size: 13px; }
+.research-input button { padding: 6px 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text); cursor: pointer; font-size: 13px; }
+.research-input button:hover:not(:disabled) { background: var(--bg); }
+.research-input button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* Reports screen */
+.reports-screen { display: flex; flex-direction: column; gap: 8px; }
+.reports-filters { display: flex; gap: 6px; flex-wrap: wrap; }
+.reports-layout { display: flex; gap: 12px; min-height: 400px; }
+.reports-list { width: 280px; min-width: 200px; overflow-y: auto; max-height: 70vh; display: flex; flex-direction: column; gap: 4px; }
+.reports-content { flex: 1; overflow-y: auto; max-height: 70vh; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 16px; }
+.report-item { padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; background: var(--panel); }
+.report-item:hover { background: var(--bg); }
+.report-item-active { border-color: var(--up); background: var(--bg); }
+.report-item-head { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.report-item-date { color: var(--muted); }
+.report-item-name { font-size: 13px; margin-top: 2px; }
+.report-badge { padding: 1px 6px; border-radius: 3px; font-size: 11px; text-transform: uppercase; background: var(--line); }
+.report-badge-morning { background: #26a69a33; color: var(--up); }
+.report-badge-evening { background: #ef535033; color: var(--down); }
+.report-badge-ranking { background: #42a5f533; color: #42a5f5; }
+.report-badge-research { background: #ab47bc33; color: #ab47bc; }
+.markdown-body { font-size: 14px; line-height: 1.6; }
+.markdown-body h1 { font-size: 20px; margin: 0 0 12px; }
+.markdown-body h2 { font-size: 17px; margin: 16px 0 8px; border-bottom: 1px solid var(--line); padding-bottom: 4px; }
+.markdown-body h3 { font-size: 15px; margin: 12px 0 6px; }
+.markdown-body ul, .markdown-body ol { padding-left: 20px; }
+.markdown-body table { border-collapse: collapse; width: 100%; margin: 8px 0; }
+.markdown-body th, .markdown-body td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; font-size: 13px; }
+.markdown-body pre { background: var(--bg); padding: 8px; border-radius: 4px; overflow-x: auto; }
+@media (max-width: 600px) { .reports-layout { flex-direction: column; } .reports-list { width: 100%; max-height: 200px; } }
+
+/* Dashboard */
+.dashboard-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; margin-bottom: 12px; }
+.dashboard-table { width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 12px; }
+.dashboard-table th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 4px 8px; border-bottom: 1px solid var(--line); }
+.dashboard-table td { padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.dashboard-table tr:hover { background: var(--bg); }
+.dashboard-table tr.alert td:first-child { border-left: 2px solid var(--down); }
+.target-col { min-width: 180px; }
+.dashboard-bottom { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.dashboard-alerts, .dashboard-market { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+@media (max-width: 600px) { .dashboard-bottom { grid-template-columns: 1fr; } }
+
+/* Control */
+.control-login { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.control-login-form { display: flex; align-items: center; gap: 8px; }
+.control-buttons { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
+.control-buttons .separator { width: 1px; height: 24px; background: var(--line); margin: 0 4px; }
+.control-main { display: grid; grid-template-columns: 1fr 280px; gap: 12px; min-height: 360px; }
+.control-main:has(.control-tree-sidebar) { grid-template-columns: 200px 1fr 280px; }
+.control-tree-sidebar { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px; overflow-y: auto; max-height: 600px; font-size: 13px; }
+.control-content { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; overflow: auto; max-height: 600px; }
+.control-log { max-height: 500px; overflow: auto; font-size: 12px; }
+.control-log pre { margin: 0; white-space: pre-wrap; word-break: break-word; }
+.control-reports { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; overflow-y: auto; max-height: 600px; }
+@media (max-width: 600px) { .control-main { grid-template-columns: 1fr; } .control-main:has(.control-tree-sidebar) { grid-template-columns: 1fr; } }
+
+.report-tree { list-style: none; padding-left: 0; margin: 0; }
+.report-tree .report-tree { padding-left: 14px; }
+.tree-folder summary { cursor: pointer; font-weight: 600; padding: 2px 0; }
+.tree-file { cursor: pointer; padding: 2px 4px; border-radius: 4px; }
+.tree-file:hover { background: var(--bg); }
+
+/* StatusBar */
+.statusbar { display: flex; flex-wrap: wrap; gap: 8px 20px; padding: 10px 0; border-top: 1px solid var(--line); font-size: 11px; color: var(--muted); margin-top: 16px; }
+.statusbar .tcbs-expired { color: var(--down); text-decoration: none; font-weight: 600; }
+.statusbar .tcbs-expired:hover { text-decoration: underline; }
+.statusbar .tcbs-ok { color: var(--up); }
+.chip-active { background: var(--panel); color: var(--text); border-color: var(--text); font-weight: 600; }
+.chip-full { width: 100%; margin-bottom: 6px; }

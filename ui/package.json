@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "lightweight-charts": "^5.2.1",
+    "marked": "^18.2.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

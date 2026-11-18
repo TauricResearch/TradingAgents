@@ -10,6 +10,7 @@ export type Tile = {
   symbol: string; held: boolean; price: number | null; ref: number | null; points: [string, number][];
   kind: PriceKind; as_of?: string | null; stop: number | null; zone: [number, number] | null; cost: number | null;
   weight: number | null; alert: boolean;
+  action: string | null; buy_on: number | null; entry_zone: [number, number] | null;
 };
 export type ScanStatus = {
   running: boolean; in_session?: boolean; last_ok?: string | null; last_try?: string | null;
@@ -105,6 +106,7 @@ export type RunStatus = {
   started_at: string | null;
   finished_at: string | null;
   error: string | null;
+  report: string | null;
 };
 
 export function getRun(): Promise<RunStatus> {
@@ -116,6 +118,75 @@ export function postRun(command: string): Promise<RunStatus> {
     if (!r.ok) throw new Error(`run/${command}: ${r.status}`);
     return r.json() as Promise<RunStatus>;
   });
+}
+
+export type RunLog = { lines: string[]; total: number };
+
+export function getRunLog(since = 0): Promise<RunLog> {
+  return getJSON(`/api/run/log?since=${since}`);
+}
+
+export function postResearch(ticker: string): Promise<RunStatus> {
+  return fetch("/api/run/research", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ticker }),
+  }).then((r) => {
+    if (!r.ok) throw new Error(`research: ${r.status}`);
+    return r.json() as Promise<RunStatus>;
+  });
+}
+
+export type Report = {
+  filename: string;
+  name: string;
+  type: string;
+  date: string;
+  ticker: string | null;
+  basket: string | null;
+  is_dir: boolean;
+};
+
+export type TreeNode = {
+  type: "file" | "dir";
+  name: string;
+  path: string;
+  children?: TreeNode[];
+};
+
+export function getReports(): Promise<Report[]> {
+  return getJSON("/api/reports");
+}
+
+export function getReportContent(filename: string): Promise<{ content: string }> {
+  return getJSON(`/api/reports/${encodeURIComponent(filename)}`);
+}
+
+export function getReportTree(name: string): Promise<TreeNode[]> {
+  return getJSON(`/api/reports/${encodeURIComponent(name)}/tree`);
+}
+
+export function getReportFile(name: string, path: string): Promise<{ content: string }> {
+  return getJSON(`/api/reports/${encodeURIComponent(name)}/${path}`);
+}
+
+export function getReportFull(name: string): Promise<{ content: string }> {
+  return getJSON(`/api/reports/${encodeURIComponent(name)}/full`);
+}
+
+export function postLogin(otp: string): Promise<{ ok: boolean; expires_at: string | null }> {
+  return fetch("/api/login/tcbs", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ otp }),
+  }).then((r) => {
+    if (!r.ok) return r.json().then((b: { detail?: string }) => { throw new Error(b.detail || `login: ${r.status}`); });
+    return r.json();
+  });
+}
+
+export function getLoginReady(): Promise<{ has_api_key: boolean }> {
+  return getJSON("/api/login/tcbs/ready");
 }
 
 /** The overview: a GET on every (re)connect, then whatever the server pushes; the newest answer wins. */

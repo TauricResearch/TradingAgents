@@ -161,6 +161,59 @@ Các skill của superpowers 5.0.7 đã cài và bật, nhưng có thể không 
 - Không truyền tham số cho lệnh (dùng config mặc định).
 - Không streaming log — chỉ status.
 
+## Dự án F: chưa commit, chưa chạy thật
+
+- **Spec:** `docs/superpowers/specs/2026-11-12-reports-streaming-research-design.md`
+- **Plan:** `docs/superpowers/plans/2026-11-12-reports-streaming-research.md`
+- **SDD ledger:** `.superpowers/sdd/2026-11-12-reports-streaming-research/progress.md`
+
+### Đã làm
+- **Backend:**
+  - `tradingagents/ui/runner.py`: mở rộng `CommandRunner` — thêm `_LogWriter(io.TextIOBase)` bắt stdout/stderr vào `deque(maxlen=500)`, `log(since)` trả log mới, `portfolio` param (default None; cli truyền "tcbs"), command `"research"` gọi `cli.run.run_analysis`, `_find_report()` tìm file `.md` mới nhất sau khi chạy xong.
+  - `tradingagents/ui/reports.py` (mới): `report_type()`, `list_reports(config)`, `read_report(config, filename)` — traverse guard, glob `*.md`, sort newest first.
+  - `app.py`: thêm `GET /api/run/log`, `POST /api/run/research`, `GET /api/reports`, `GET /api/reports/{filename}` (trước wildcard `/api/run/{command}`).
+  - `cli/main.py`: `CommandRunner(portfolio="tcbs")`.
+- **Frontend:**
+  - `api.ts`: types `RunLog`, `Report`; hàm `getRunLog()`, `postResearch()`, `getReports()`, `getReportContent()`. `RunStatus` thêm `report`.
+  - `Status.tsx`: log panel (auto-scroll, poll 1s khi running), research input + confirm, report link "Xem báo cáo" khi done.
+  - `Reports.tsx` (mới): danh sách report bên trái (type badge, date, ticker/basket), markdown render bên phải (`marked` npm), filter chips (All/Morning/Evening/Ranking/Research). Route `#/reports`, tab "Báo cáo". URL param `?file=` auto-select.
+  - `styles.css`: thêm `.run-log`, `.research-input`, `.reports-*`, `.report-*`, `.markdown-body`.
+- **Tests:** 13 test `test_ui_runner.py`, 40 test `test_ui_app.py`, 6 test `test_ui_reports.py`, 91 Vitest (gồm 5 Reports, 11 Status, 4 App). 1955 pytest đạt.
+- **Docs:** mục 3m `HUONG_DAN.md` cập nhật (Báo cáo, streaming log, research), `codegraph` cập nhật.
+
+### Còn mở trong dự án F (nhỏ)
+- Chưa chạy thật trên Chrome.
+- `marked` render markdown nguyên bản, chưa sanitize HTML — an toàn vì chỉ 127.0.0.1 và nội dung do chính hệ thống tạo.
+- Research chưa truyền `--portfolio` qua `run_analysis` flags (book truyền qua param).
+
+## Dự án G: chưa commit, chưa chạy thật
+
+- **Spec:** `docs/superpowers/specs/2026-11-12-ux-redesign-design.md`
+- **Plan:** `docs/superpowers/plans/2026-11-12-ux-redesign.md`
+- **SDD ledger:** `.superpowers/sdd/2026-11-12-ux-redesign/progress.md`
+
+### Đã làm
+- **Backend:**
+  - `tcbs.py`: thêm `stored_api_key()` trả API key đã lưu từ lần sign-in trước.
+  - `app.py`: thêm `GET /api/login/tcbs/ready` và `POST /api/login/tcbs` (nhập OTP, không lưu password trên browser).
+  - `views.py`: tiles thêm `action`, `buy_on`, `entry_zone` từ ranking picks.
+- **Frontend:**
+  - Gộp 6 tab thành 3 màn: **Dashboard** (`#/`), **Điều khiển** (`#/control`), **Backtest** (`#/replay`).
+  - `Dashboard.tsx`: summary cards, holdings table với cột "Mục tiêu hôm nay", alerts, market.
+  - `Control.tsx`: TCBS OTP login banner, run buttons (Morning/Evening/Collect/Research), streaming log, report list với filter chips.
+  - `StatusBar.tsx`: TCBS countdown/expiry, scan status, DocGraph, collect — ở cuối mỗi màn.
+  - `App.tsx`: 3 tab, old hash redirects (`#/status` → `#/control`, `#/alerts` → `#/`, `#/reports` → `#/control`), `#/account` hidden route.
+  - Xóa: `Overview.tsx`, `Status.tsx`, `Reports.tsx`, `Alerts.tsx` và tests tương ứng.
+  - `api.ts`: thêm `postLogin()`, `getLoginReady()`, Tile mở rộng.
+- **Tests:** 65 Vitest đạt (10 file), 1965 pytest đạt (1 pre-existing fail `test_vnnews`), build thành công.
+- **Docs:** mục 3m `HUONG_DAN.md` cập nhật, `codegraph` cập nhật.
+
+### Còn mở trong dự án G (nhỏ)
+- Chưa chạy thật trên Chrome.
+- Dashboard chưa có chart nhỏ (vẫn dùng link `#/chart/SYM`).
+- Account (`#/account`) là hidden route, không có tab — truy cập bằng URL trực tiếp.
+- `StatusBarView` chưa test auto-refresh (chỉ test pure view).
+
 ## Các dự án con tiếp theo
 
 | # | Dự án con | Phụ thuộc | Ghi chú |
@@ -168,7 +221,9 @@ Các skill của superpowers 5.0.7 đã cài và bật, nhưng có thể không 
 | **B** | ~~Màn chart đầy đủ~~ **Đã xong, chưa commit** | A | Xem phần "Dự án B" ở trên |
 | **C** | ~~Màn cảnh báo: lọc theo mã và mức, bấm mở chart~~ **Đã xong, chưa commit** | A, B | Xem phần "Dự án C" ở dưới |
 | **D** | ~~Bot trên dữ liệu test: phát lại market.db, equity vs VN30~~ **Đã xong, chưa commit** | A, B | Xem phần "Dự án D" ở trên |
-| **E** | ~~Nút chạy morning/evening/collect có xác nhận~~ **Đã xong, chưa commit** | A | Xem phần "Dự án E" ở dưới |
+| **E** | ~~Nút chạy morning/evening/collect có xác nhận~~ **Đã xong, chưa commit** | A | Xem phần "Dự án E" ở trên |
+| **F** | ~~Xem báo cáo, streaming log, research mã~~ **Đã xong, chưa commit** | E | Xem phần "Dự án F" ở trên |
+| **G** | ~~UX redesign: gộp 6 tab thành 3 màn + status bar + TCBS OTP login~~ **Đã xong, chưa commit** | A–F | Xem phần "Dự án G" ở trên |
 
 ## Việc khác chưa commit trong cây làm việc
 - Phần BTC: xu hướng 5 và 20 phiên cùng Bitcoin trong `global_markets.py` và test của nó, và `docs/todo-btc.md`.

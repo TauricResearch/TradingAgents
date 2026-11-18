@@ -2,27 +2,56 @@ import { render, screen } from "@testing-library/react";
 import { beforeEach, test, expect, vi } from "vitest";
 import App from "./App";
 
-vi.mock("./Overview", () => ({ default: () => { throw new Error("boom"); } }));
-vi.mock("./Alerts", () => ({ default: () => <div>Cảnh báo hôm nay</div> }));
+vi.mock("./Dashboard", () => ({ default: () => <div>Dashboard screen</div> }));
+vi.mock("./Control", () => ({ default: () => <div>Control screen</div> }));
 vi.mock("./Replay", () => ({ default: () => <div>Backtest screen</div> }));
+vi.mock("./StatusBar", () => ({ default: () => <div data-testid="statusbar">status</div> }));
+vi.mock("./Account", () => ({ default: () => <div>Account screen</div> }));
+vi.mock("./Chart", () => ({ default: ({ symbol }: { symbol: string }) => <h1>{symbol}</h1> }));
 
-test("a screen that throws leaves the nav and a plain message", () => {
-  vi.spyOn(console, "error").mockImplementation(() => {});
-  vi.spyOn(console, "warn").mockImplementation(() => {});
+beforeEach(() => { window.location.hash = "#/"; });
+
+test("3 tabs in nav: Dashboard, Điều khiển, Backtest", () => {
   render(<App />);
-  expect(screen.getByText(/Có lỗi khi hiển thị trang này/)).toBeInTheDocument();
-  expect(screen.getByRole("navigation")).toBeInTheDocument();
-  expect(screen.getByText("Tài khoản")).toBeInTheDocument();
+  expect(screen.getByText("Dashboard")).toBeInTheDocument();
+  expect(screen.getByText("Điều khiển")).toBeInTheDocument();
+  expect(screen.getByText("Backtest")).toBeInTheDocument();
+  expect(screen.queryByText("Tổng quan")).toBeNull();
+  expect(screen.queryByText("Trạng thái")).toBeNull();
+  expect(screen.queryByText("Báo cáo")).toBeNull();
+});
+
+test("statusbar is rendered", () => {
+  render(<App />);
+  expect(screen.getByTestId("statusbar")).toBeInTheDocument();
+});
+
+test("old hash #/status redirects to #/control", () => {
+  window.location.hash = "#/status";
+  render(<App />);
+  expect(window.location.hash).toBe("#/control");
+});
+
+test("old hash #/alerts redirects to #/", () => {
+  window.location.hash = "#/alerts";
+  render(<App />);
+  expect(window.location.hash).toBe("#/");
+});
+
+test("old hash #/reports redirects to #/control", () => {
+  window.location.hash = "#/reports";
+  render(<App />);
+  expect(window.location.hash).toBe("#/control");
+});
+
+test("#/account still works as hidden route", () => {
+  window.location.hash = "#/account";
+  render(<App />);
+  expect(screen.getByText("Account screen")).toBeInTheDocument();
 });
 
 test("chart route renders Chart component", () => {
   window.location.hash = "#/chart/TCB";
   render(<App />);
   expect(screen.getByRole("heading", { name: "TCB" })).toBeInTheDocument();
-});
-
-test("alerts route renders Alerts component", () => {
-  window.location.hash = "#/alerts";
-  render(<App />);
-  expect(screen.getByText(/Cảnh báo hôm nay/)).toBeInTheDocument();
 });

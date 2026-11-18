@@ -71,14 +71,14 @@ Every class (with its public methods) and top-level function: `L<line>` and its 
 - L1102 `def evening(basket, portfolio, holdings, deep, as_of, open_page, reports)` After the close (before TCBS's overnight processing): the basket screened on the day's closes, its breadth re…
 - L1180 `def research_ingest(inbox, url, reread, only)` Read the brokers' research reports (PDF, markdown or text), from the inbox or by link, into notes the ranking…
 - L1227 `def ui(basket, port, open_page)` The web UI on this machine: the overview, the real account's profit and loss, and the system's state, with a…
-- L1274 `def screen_backtest(basket, start, end, every, top, csv)` Score the basket at each grid date as that day could have, and measure what the top and bottom picks returned…
-- L1325 `def portfolio(ticker)` Show the TCBS account's stock holdings and cash (needs `login tcbs`); pass `--portfolio tcbs` to a run to hav…
-- L1407 `def tickers(basket, plain)` List the Vietnamese tickers in a TCBS basket with today's quote (needs `login tcbs`).
-- L1444 `def docgraph_sync(url, replace)` Index every saved analysis under results_dir into DocGraph, for later runs to recall.
-- L1469 `def _login_tcbs()` Exchange a TCInvest API key and a Smart OTP for the JWT the TCBS vendor sends.
-- L1493 `def _login_claude()` Sign in to Anthropic through the Anthropic CLI (`ant auth login`).
-- L1507 `def login(plan)` Sign in with your ChatGPT Plus or Pro plan (chatgpt), your Anthropic account (claude), or to the TCBS data AP…
-- L1529 `def logout(plan)` Sign out of your ChatGPT plan (revoke this machine's access and forget it), or forget the TCBS token.
+- L1278 `def screen_backtest(basket, start, end, every, top, csv)` Score the basket at each grid date as that day could have, and measure what the top and bottom picks returned…
+- L1329 `def portfolio(ticker)` Show the TCBS account's stock holdings and cash (needs `login tcbs`); pass `--portfolio tcbs` to a run to hav…
+- L1411 `def tickers(basket, plain)` List the Vietnamese tickers in a TCBS basket with today's quote (needs `login tcbs`).
+- L1448 `def docgraph_sync(url, replace)` Index every saved analysis under results_dir into DocGraph, for later runs to recall.
+- L1473 `def _login_tcbs()` Exchange a TCInvest API key and a Smart OTP for the JWT the TCBS vendor sends.
+- L1497 `def _login_claude()` Sign in to Anthropic through the Anthropic CLI (`ant auth login`).
+- L1511 `def login(plan)` Sign in with your ChatGPT Plus or Pro plan (chatgpt), your Anthropic account (claude), or to the TCBS data AP…
+- L1533 `def logout(plan)` Sign out of your ChatGPT plan (revoke this machine's access and forget it), or forget the TCBS token.
 
 ## cli/models.py
 
@@ -235,41 +235,41 @@ Every class (with its public methods) and top-level function: `L<line>` and its 
 - L284 `def _deep(config, holdings, review, alerts, day, book, deep, graph)` The suggestions (listings not yet analysed today) and the analyses: today's earlier ones for the listings tha…
 - L306 `class Evening`
 - L329 `def evening(config, basket, book, today, index_bars, price, rows, holdings, llm, metrics, deep, graph, progress, paper_bar, paper_minutes, executions, reports)` The day's record after the close (see the module's docstring).
-- L435 `def _sync_warehouse(config, basket, day)` Bring the warehouse up to date with the day just written; a failure only warns.
-- L445 `def share_text(width)`
-- L451 `def _performance(result, config, basket, ranked_on, record)` The account's return since the plan's first recorded evening, and the VN30's.
-- L469 `class NewsAlert(BaseModel)`
-- L477 `class NewsAlerts(BaseModel)`
-- L482 `class HoldingStrategy(BaseModel)` What to do with one listing held, and the levels that say so.
-- L496 `class HoldingsReview(BaseModel)`
-- L502 `class Morning`
-- L522 `def headlines(text)` The headlines of a news block, "title (outlet, when)".
-- L527 `def _since(day)` The first calendar day the morning's news covers: the last session's, so a Monday reads the weekend.
-- L534 `def overnight_news(symbols, day, fetch)` Each listing's headlines since the last session.
-- L549 `def news_alerts(llm, news, context, day)` The headlines that matter for the plan, read by one quick model call.
-- L571 `def _commentary(start, end)`
-- L581 `def _plan_context(w, held)`
-- L590 `def holding_inputs(config, book, plan, w, day, news, metrics, history, recall)` What the review reads about each listing held: shares, cost, price, profit, weight, what the plan does with i…
-- L630 `def _holding_block(h)`
-- L646 `def review_holdings(llm, holdings, day, cash, capital, context, session)` The strategy for each listing held: one quick model call over all of them.
-- L675 `def morning(config, basket, book, today, news, llm, index_bars, price, fetch_news, world_closes, commentary, holdings, metrics, deep, graph)` The day's orders and news before the session (see the module's docstring).
-- L761 `def vi(text)` The rebalance's plan and notes in Vietnamese.
-- L768 `def _table(headers, rows)`
-- L774 `def _money(v)`
-- L778 `def _pct(v, signed)`
-- L782 `def plan_markdown(w)` The plan: its stance, its triggers and their state, and each pick's share today.
-- L810 `def guard_text(d)`
-- L817 `def orders_markdown(plan, decisions)` The account against the plan, the orders that close the gap, what the risk guard lets through, and the cash a…
-- L834 `def executions_markdown(executions)` The real account's matched trades of the day.
-- L842 `def paper_orders_markdown(decisions)` The paper account's orders for the session, as the guard let them through.
-- L849 `def paper_evening_markdown(p)` The paper account after the day's fills: equity, returns, the fills and what expired.
-- L862 `def review_markdown(review, holdings)` The strategy for each listing held: a table of levels, then each one's reasons.
-- L879 `def history_rows(history, holdings)` One row per listing held: since when, how many evenings, its price then and now, its range, its cost and its…
-- L893 `def holdings_entries(review, holdings, history, suggested, runs)` The holdings section's entries: the strategy, the history, the full analyses.
-- L912 `def morning_parts(r)` The morning's report in reading order, as ``reporting`` lays sections out.
-- L949 `def reports_markdown(scan)` What the evening's look at the broker's list found, with what it could not do in plain view.
-- L960 `def evening_parts(r)` The evening's report in reading order.
-- L996 `def write_report(config, kind, basket, day, parts)` The routine's report as markdown in ``final_reports_dir`` (DAILY-<BASKET>-<kind>_<date>_<time>.md, for DocGra…
+- L439 `def _sync_warehouse(config, basket, day)` Bring the warehouse up to date with the day just written; a failure only warns.
+- L449 `def share_text(width)`
+- L455 `def _performance(result, config, basket, ranked_on, record)` The account's return since the plan's first recorded evening, and the VN30's.
+- L473 `class NewsAlert(BaseModel)`
+- L481 `class NewsAlerts(BaseModel)`
+- L486 `class HoldingStrategy(BaseModel)` What to do with one listing held, and the levels that say so.
+- L500 `class HoldingsReview(BaseModel)`
+- L506 `class Morning`
+- L526 `def headlines(text)` The headlines of a news block, "title (outlet, when)".
+- L531 `def _since(day)` The first calendar day the morning's news covers: the last session's, so a Monday reads the weekend.
+- L538 `def overnight_news(symbols, day, fetch)` Each listing's headlines since the last session.
+- L553 `def news_alerts(llm, news, context, day)` The headlines that matter for the plan, read by one quick model call.
+- L575 `def _commentary(start, end)`
+- L585 `def _plan_context(w, held)`
+- L594 `def holding_inputs(config, book, plan, w, day, news, metrics, history, recall)` What the review reads about each listing held: shares, cost, price, profit, weight, what the plan does with i…
+- L634 `def _holding_block(h)`
+- L650 `def review_holdings(llm, holdings, day, cash, capital, context, session)` The strategy for each listing held: one quick model call over all of them.
+- L679 `def morning(config, basket, book, today, news, llm, index_bars, price, fetch_news, world_closes, commentary, holdings, metrics, deep, graph, progress)` The day's orders and news before the session (see the module's docstring).
+- L772 `def vi(text)` The rebalance's plan and notes in Vietnamese.
+- L779 `def _table(headers, rows)`
+- L785 `def _money(v)`
+- L789 `def _pct(v, signed)`
+- L793 `def plan_markdown(w)` The plan: its stance, its triggers and their state, and each pick's share today.
+- L821 `def guard_text(d)`
+- L828 `def orders_markdown(plan, decisions)` The account against the plan, the orders that close the gap, what the risk guard lets through, and the cash a…
+- L845 `def executions_markdown(executions)` The real account's matched trades of the day.
+- L853 `def paper_orders_markdown(decisions)` The paper account's orders for the session, as the guard let them through.
+- L860 `def paper_evening_markdown(p)` The paper account after the day's fills: equity, returns, the fills and what expired.
+- L873 `def review_markdown(review, holdings)` The strategy for each listing held: a table of levels, then each one's reasons.
+- L890 `def history_rows(history, holdings)` One row per listing held: since when, how many evenings, its price then and now, its range, its cost and its…
+- L904 `def holdings_entries(review, holdings, history, suggested, runs)` The holdings section's entries: the strategy, the history, the full analyses.
+- L923 `def morning_parts(r)` The morning's report in reading order, as ``reporting`` lays sections out.
+- L960 `def reports_markdown(scan)` What the evening's look at the broker's list found, with what it could not do in plain view.
+- L971 `def evening_parts(r)` The evening's report in reading order.
+- L1007 `def write_report(config, kind, basket, day, parts)` The routine's report as markdown in ``final_reports_dir`` (DAILY-<BASKET>-<kind>_<date>_<time>.md, for DocGra…
 
 ## tradingagents/default_config.py
 
@@ -524,15 +524,18 @@ Every class (with its public methods) and top-level function: `L<line>` and its 
 - L185 `def _growth(series, span)` Growth of the latest ``span`` periods' sum on the ``span`` before (``span`` 1: the latest quarter on the same…
 - L202 `def _filed_by(statement, as_of)` The statement's rows for the periods filed by ``as_of`` (Circular 96/2020's deadlines, as the vnstock vendor…
 - L213 `def fundamental_metrics(income, balance, shares, price_vnd, as_of)` Value and growth from quarterly statements (vnstock's long format), the share count and the price in VND: P/E…
-- L235 `def load_listing(code, start, end, shares)` Everything a listing's scores are computed from, read once: its daily bars over ``[start, end]``, its quarter…
-- L267 `def metrics_as_of(data, as_of, quote)` A listing's factors as of a date, from what ``load_listing`` read: bars up to the date, statements filed by i…
-- L289 `def listing_metrics(code, quote, as_of)` Every number the scorer reads for one listing as of a date (today by default); a missing source leaves its fa…
-- L298 `def _throttled(row)` Whether a listing's notes say vnstock refused for the moment (quota), not for the tier.
-- L305 `def _ranks(values, higher_is_better)` Percentile rank of each value among the non-missing ones, 1 the best.
-- L322 `def score(rows)` Each listing's ``short``, ``long`` and ``combined`` scores (0 to 1, a percentile among peers), with the facto…
-- L340 `def reasons(row)` A few words on why a listing scores as it does.
-- L375 `def _cache_path(basket, as_of)`
-- L379 `def run_screen(basket, as_of, refresh, progress)` Score the basket as of ``as_of`` (today by default); cached per day.
+- L235 `def _statements_cache_path(code)`
+- L239 `def _expected_quarter(as_of)` The latest quarter whose filing deadline has passed by *as_of* (Circular 96/2020: Q1 by 30 Apr, Q2 by 30 Jul,…
+- L253 `def _load_statements(code, as_of)` Income statement and balance sheet for *code*, cached on disk until a newer quarter's filing deadline passes.
+- L297 `def load_listing(code, start, end, shares)` Everything a listing's scores are computed from, read once: its daily bars over ``[start, end]``, its quarter…
+- L327 `def metrics_as_of(data, as_of, quote)` A listing's factors as of a date, from what ``load_listing`` read: bars up to the date, statements filed by i…
+- L349 `def listing_metrics(code, quote, as_of)` Every number the scorer reads for one listing as of a date (today by default); a missing source leaves its fa…
+- L358 `def _throttled(row)` Whether a listing's notes say vnstock refused for the moment (quota), not for the tier.
+- L365 `def _ranks(values, higher_is_better)` Percentile rank of each value among the non-missing ones, 1 the best.
+- L382 `def score(rows)` Each listing's ``short``, ``long`` and ``combined`` scores (0 to 1, a percentile among peers), with the facto…
+- L400 `def reasons(row)` A few words on why a listing scores as it does.
+- L435 `def _cache_path(basket, as_of)`
+- L439 `def run_screen(basket, as_of, refresh, progress)` Score the basket as of ``as_of`` (today by default); cached per day.
 
 ## tradingagents/screen_backtest.py
 
@@ -897,42 +900,43 @@ Every class (with its public methods) and top-level function: `L<line>` and its 
 - L178 `def base_url()`
 - L182 `def _read_auth()`
 - L190 `def _write_auth(data)` Write the auth file whole, readable only by its owner.
-- L204 `def _vnstock_token()` Read the TCBS session that ``vnstock auth tcbs`` stored (keyring or file).
-- L219 `def _share_to_vnstock(jwt, now)` Write the JWT into vnstock's session store so both sides share one token.
-- L236 `def token()` The JWT: ``TCBS_TOKEN`` env → own auth file → vnstock's stored session.
-- L241 `def signed_in()`
-- L245 `def _error_text(response)`
-- L257 `def sign_in(api_key, otp)` Exchange a TCInvest API key and a Smart OTP for a JWT and keep it.
-- L287 `def api_key_expiry(api_key)` When the API key expires, as TCBS reports it, or None when it does not say.
-- L298 `def sign_out()` Forget the sign-in.
-- L308 `def _get(path, params)` A signed GET, with every failure typed for the router.
-- L341 `def _bars_frame(body)` TCBS's bars as the ``Date, Open, High, Low, Close, Volume`` frame the indicators read.
-- L360 `def fetch_bars(code, kind, to, count_back)` Daily bars ending at ``to`` (now by default), the latest ``count_back`` of them.
-- L368 `def load_ohlcv(symbol, as_of_date, fill_gaps)` Daily OHLCV up to ``as_of_date``, cached per symbol like the Yahoo loader.
-- L408 `def get_stock_data(symbol, start_date, end_date)` OHLCV between the dates as CSV, prices in VND.
-- L436 `def get_indicators(symbol, indicator, as_of_date, look_back_days)` An indicator window over TCBS bars, computed by vnstock_quant when it will, else stockstats.
-- L451 `def _number(value)`
-- L458 `def _fmt(value, unit)`
-- L466 `def _change(quote)`
-- L473 `def fetch_quote(code)` The day's quote for ``code`` and the trading date TCBS stamps it with.
-- L481 `def fetch_security(code)` The listing record for ``code``: issuer, board, listed quantity, foreign room.
-- L489 `def list_symbols(basket)` Every listing in a basket with its day's quote: ``symbol``, ``price`` (last match), ``change_percent``, ``vol…
-- L510 `def quote_snapshot(code)` The day's quote and listing facts as lines the analysts can read.
-- L555 `def get_fundamentals(ticker, as_of_date)` The listing and the day's quote, for a run dated today.
-- L572 `def token_claims()` The claims in the signed-in JWT, read without verification: TCBS issued it and the API verifies it; here it o…
-- L586 `def custody_code()` The custody account the sign-in belongs to (``105C...``), from the token.
-- L599 `def sub_accounts()` The stock sub-accounts of the signed-in custody account: ``accountNo``, ``accountType``, ``accountName``, ``s…
-- L619 `def holdings(account_no)` The securities held in a sub-account.
-- L663 `def _price_vnd(value)` A price in VND; a figure under 1,000 is read as thousands, as some TCBS answers quote it.
-- L669 `def matching_details(account_no)` The sub-account's matched trades as TCBS keeps them (the day's, until its overnight processing): each ``{acco…
-- L692 `def order_time(account_no, order_id)` When the order was placed, as TCBS writes ``txtime``; empty when it cannot be read.
-- L704 `def all_matches()` The matched trades of every stock sub-account, each once (by trade id), with when each order was placed (``or…
-- L717 `def cash(account_no)` The sub-account's cash balance in VND, or None when TCBS reports none.
-- L729 `def derivatives_account()` The derivative sub-account's cash and margin, and its open futures positions, or None when the custody accoun…
-- L766 `def book()` Everything the decision agents and the CLI read about the account: the stock sub-accounts, each with its hold…
-- L793 `def portfolio()` The signed-in account's book as a ``PortfolioContext`` for a run: positions summed across the stock sub-accou…
-- L801 `def portfolio_from_book(data)` ``portfolio()`` from a book already read with ``book()``, for a caller that keeps the book and should not rea…
-- L839 `def listing_code(ticker)` The exchange code when ``ticker`` is a Vietnamese listing, else None.
+- L204 `def stored_api_key()` The API key saved at the last sign-in, or ``None``.
+- L210 `def _vnstock_session()` The TCBS token and its obtained_at from vnstock's store, or (None, 0).
+- L225 `def _share_to_vnstock(jwt, now)` Write the JWT into vnstock's session store so both sides share one token.
+- L242 `def token()` The JWT, newest wins: ``TCBS_TOKEN`` env → the newer of own file / vnstock store.
+- L256 `def signed_in()`
+- L260 `def _error_text(response)`
+- L272 `def sign_in(api_key, otp)` Exchange a TCInvest API key and a Smart OTP for a JWT and keep it.
+- L302 `def api_key_expiry(api_key)` When the API key expires, as TCBS reports it, or None when it does not say.
+- L313 `def sign_out()` Forget the sign-in.
+- L323 `def _get(path, params)` A signed GET, with every failure typed for the router.
+- L356 `def _bars_frame(body)` TCBS's bars as the ``Date, Open, High, Low, Close, Volume`` frame the indicators read.
+- L375 `def fetch_bars(code, kind, to, count_back)` Daily bars ending at ``to`` (now by default), the latest ``count_back`` of them.
+- L383 `def load_ohlcv(symbol, as_of_date, fill_gaps)` Daily OHLCV up to ``as_of_date``, cached per symbol like the Yahoo loader.
+- L423 `def get_stock_data(symbol, start_date, end_date)` OHLCV between the dates as CSV, prices in VND.
+- L451 `def get_indicators(symbol, indicator, as_of_date, look_back_days)` An indicator window over TCBS bars, computed by vnstock_quant when it will, else stockstats.
+- L466 `def _number(value)`
+- L473 `def _fmt(value, unit)`
+- L481 `def _change(quote)`
+- L488 `def fetch_quote(code)` The day's quote for ``code`` and the trading date TCBS stamps it with.
+- L496 `def fetch_security(code)` The listing record for ``code``: issuer, board, listed quantity, foreign room.
+- L504 `def list_symbols(basket)` Every listing in a basket with its day's quote: ``symbol``, ``price`` (last match), ``change_percent``, ``vol…
+- L525 `def quote_snapshot(code)` The day's quote and listing facts as lines the analysts can read.
+- L570 `def get_fundamentals(ticker, as_of_date)` The listing and the day's quote, for a run dated today.
+- L587 `def token_claims()` The claims in the signed-in JWT, read without verification: TCBS issued it and the API verifies it; here it o…
+- L601 `def custody_code()` The custody account the sign-in belongs to (``105C...``), from the token.
+- L614 `def sub_accounts()` The stock sub-accounts of the signed-in custody account: ``accountNo``, ``accountType``, ``accountName``, ``s…
+- L634 `def holdings(account_no)` The securities held in a sub-account.
+- L678 `def _price_vnd(value)` A price in VND; a figure under 1,000 is read as thousands, as some TCBS answers quote it.
+- L684 `def matching_details(account_no)` The sub-account's matched trades as TCBS keeps them (the day's, until its overnight processing): each ``{acco…
+- L707 `def order_time(account_no, order_id)` When the order was placed, as TCBS writes ``txtime``; empty when it cannot be read.
+- L719 `def all_matches()` The matched trades of every stock sub-account, each once (by trade id), with when each order was placed (``or…
+- L732 `def cash(account_no)` The sub-account's cash balance in VND, or None when TCBS reports none.
+- L744 `def derivatives_account()` The derivative sub-account's cash and margin, and its open futures positions, or None when the custody accoun…
+- L781 `def book()` Everything the decision agents and the CLI read about the account: the stock sub-accounts, each with its hold…
+- L808 `def portfolio()` The signed-in account's book as a ``PortfolioContext`` for a run: positions summed across the stock sub-accou…
+- L816 `def portfolio_from_book(data)` ``portfolio()`` from a book already read with ``book()``, for a caller that keeps the book and should not rea…
+- L854 `def listing_code(ticker)` The exchange code when ``ticker`` is a Vietnamese listing, else None.
 
 ## tradingagents/dataflows/vendors/vnnews.py
 
@@ -971,22 +975,22 @@ Every class (with its public methods) and top-level function: `L<line>` and its 
 - L129 `def futures_quote(code)` The contract's live quote: the HNX code it resolves to, last, basis to the VN30 index, open interest, volume,…
 - L145 `def futures_snapshot(code)` The contract's facts and live quote as lines the analysts read.
 - L173 `def _frame(df)`
-- L187 `def fetch_bars(code, start, end, kind)` Daily bars between the dates, as VCI reports them: thousand VND for a listing, index points for a VN30 future…
-- L195 `def load_ohlcv(symbol, as_of_date, fill_gaps)` Five years of daily bars up to ``as_of_date``, for the indicator functions.
-- L215 `def get_stock_data(symbol, start_date, end_date)`
-- L240 `def get_indicators(symbol, indicator, as_of_date, look_back_days)`
-- L254 `def period_end(period)` The last day of a vnstock period label: ``2025`` or ``2025-Q3``.
-- L266 `def published_by(period)` The latest day a period's statement had to be filed, under Circular 96/2020.
-- L277 `def _periods_known_by(periods, as_of_date)` The periods whose statements were on file by ``as_of_date`` (all, when no date).
-- L285 `def _statement(method, title, symbol, freq, as_of_date)`
-- L309 `def get_balance_sheet(ticker, freq, as_of_date)` Balance sheet by period, limited to the periods filed by ``as_of_date``.
-- L314 `def get_income_statement(ticker, freq, as_of_date)` Income statement by period, limited to the periods filed by ``as_of_date``.
-- L319 `def get_cashflow(ticker, freq, as_of_date)` Cash flow statement by period, limited to the periods filed by ``as_of_date``.
-- L326 `def get_fundamentals(ticker, as_of_date)` The company overview (guest tier) and, on the Sponsor tier, the latest ratios.
-- L378 `def _price_and_shares(code)` The last price in VND and the listed share count: TCBS when signed in, else vnstock's last bar and the overvi…
-- L407 `def _yahoo_ratios(code)` Yahoo's trailing ratios for the listing, to set beside the computed ones; {} when unavailable.
-- L419 `def valuation_lines(code, as_of_date)` P/E, P/B, EPS, book value per share, ROE and growth, computed from the latest filed statements (vnstock), the…
-- L465 `def get_insider_transactions(ticker, as_of_date)` Insider deals as vnstock lists them, for a run dated today; the list carries no filing date, so a run dated i…
+- L190 `def fetch_bars(code, start, end, kind)` Daily bars between the dates, thousand VND for a listing, index points for a future or index.
+- L206 `def load_ohlcv(symbol, as_of_date, fill_gaps)` Five years of daily bars up to ``as_of_date``, for the indicator functions.
+- L226 `def get_stock_data(symbol, start_date, end_date)`
+- L251 `def get_indicators(symbol, indicator, as_of_date, look_back_days)`
+- L265 `def period_end(period)` The last day of a vnstock period label: ``2025`` or ``2025-Q3``.
+- L277 `def published_by(period)` The latest day a period's statement had to be filed, under Circular 96/2020.
+- L288 `def _periods_known_by(periods, as_of_date)` The periods whose statements were on file by ``as_of_date`` (all, when no date).
+- L296 `def _statement(method, title, symbol, freq, as_of_date)`
+- L320 `def get_balance_sheet(ticker, freq, as_of_date)` Balance sheet by period, limited to the periods filed by ``as_of_date``.
+- L325 `def get_income_statement(ticker, freq, as_of_date)` Income statement by period, limited to the periods filed by ``as_of_date``.
+- L330 `def get_cashflow(ticker, freq, as_of_date)` Cash flow statement by period, limited to the periods filed by ``as_of_date``.
+- L337 `def get_fundamentals(ticker, as_of_date)` The company overview (guest tier) and, on the Sponsor tier, the latest ratios.
+- L389 `def _price_and_shares(code)` The last price in VND and the listed share count: TCBS when signed in, else vnstock's last bar and the overvi…
+- L418 `def _yahoo_ratios(code)` Yahoo's trailing ratios for the listing, to set beside the computed ones; {} when unavailable.
+- L430 `def valuation_lines(code, as_of_date)` P/E, P/B, EPS, book value per share, ROE and growth, computed from the latest filed statements (vnstock), the…
+- L476 `def get_insider_transactions(ticker, as_of_date)` Insider deals as vnstock lists them, for a run dated today; the list carries no filing date, so a run dated i…
 
 ## tradingagents/dataflows/vendors/worldbank.py
 
@@ -1308,10 +1312,10 @@ Every class (with its public methods) and top-level function: `L<line>` and its 
 
 ## tradingagents/ui/app.py
 
-- L30 `def parse_moves(params)` ``all=<pct>``, ``pct.<CODE>=<pct>``, ``price.<CODE>=<VND>`` as ``views.account``'s moves; anything else, or a…
-- L56 `def sse_stream(version, build, disconnected, sleep, poll_s, keepalive_s)` The overview each time the loop's ``version`` moves, and a comment now and then so that nothing between the b…
-- L88 `def _sse_with_replay(version, build, disconnected, poll_s, keepalive_s)`
-- L125 `def create_app(config, basket, loop, now, dist, allowed_hosts, replay, runner)`
+- L31 `def parse_moves(params)` ``all=<pct>``, ``pct.<CODE>=<pct>``, ``price.<CODE>=<VND>`` as ``views.account``'s moves; anything else, or a…
+- L57 `def sse_stream(version, build, disconnected, sleep, poll_s, keepalive_s)` The overview each time the loop's ``version`` moves, and a comment now and then so that nothing between the b…
+- L89 `def _sse_with_replay(version, build, disconnected, poll_s, keepalive_s)`
+- L126 `def create_app(config, basket, loop, now, dist, allowed_hosts, replay, runner)`
 
 ## tradingagents/ui/pnl.py
 
@@ -1343,11 +1347,25 @@ Every class (with its public methods) and top-level function: `L<line>` and its 
 - L393 `def _empty_stats(capital)`
 - L400 `def _resolve_db(config)`
 
+## tradingagents/ui/reports.py
+
+- L10 `def report_type(filename)`
+- L22 `def _parse_report(filename)`
+- L39 `def list_reports(config)`
+- L51 `def read_report(config, filename)`
+
 ## tradingagents/ui/runner.py
 
-- L13 `class CommandRunner`
-  - L23 `.start(command, config, basket)`
-  - L40 `.status()`
+- L20 `class _LogWriter(io.TextIOBase)` A writable stream that appends each line to a deque.
+  - L27 `.write(s)`
+  - L35 `.flush()`
+  - L38 `.close()`
+- L45 `class _DequeHandler(logging.Handler)` Logging handler that appends formatted records to a deque.
+  - L52 `.emit(record)`
+- L59 `class CommandRunner`
+  - L73 `.start(command, config, basket, ticker)`
+  - L93 `.status()`
+  - L104 `.log(since)`
 
 ## tradingagents/ui/scanloop.py
 
@@ -1379,9 +1397,9 @@ Every class (with its public methods) and top-level function: `L<line>` and its 
 - L147 `def _plan(ranking, evenings)`
 - L157 `def _bars(config, symbols, day)` Each listing's minute closes of the latest collected day up to ``day``, as ``[HH:MM, close]``, and that day.
 - L183 `def _tiles(config, scans, acc, ranking, day, kind)` A tile per holding and pick.
-- L218 `def _tcbs(now)`
-- L230 `def overview(config, basket, loop, now)` The home screen: indices, plan, alerts, the account and a tile per listing, each with its time and kind.
-- L258 `def _last_collect(config)`
-- L274 `def status(config, loop, now)` The status page: the scan loop, the TCBS sign-in, DocGraph and the last collection.
-- L282 `def _candle(points, t)` One candle from ``[time, price]`` points (no volume is known for them).
-- L288 `def chart(config, basket, symbol, loop, now, tf, days)` Everything the chart of one listing draws: daily candles from ``market.db``, today's line (scan points, else…
+- L224 `def _tcbs(now)`
+- L236 `def overview(config, basket, loop, now)` The home screen: indices, plan, alerts, the account and a tile per listing, each with its time and kind.
+- L264 `def _last_collect(config)`
+- L280 `def status(config, loop, now)` The status page: the scan loop, the TCBS sign-in, DocGraph and the last collection.
+- L288 `def _candle(points, t)` One candle from ``[time, price]`` points (no volume is known for them).
+- L294 `def chart(config, basket, symbol, loop, now, tf, days)` Everything the chart of one listing draws: daily candles from ``market.db``, today's line (scan points, else…

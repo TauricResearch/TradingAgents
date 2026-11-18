@@ -4,6 +4,10 @@ TradingAgents (multi-agent LLM trading research) with a Vietnam-market layer on 
 VN30 rankings with a buying plan, daily morning and evening routines, a paper account, a risk guard, and
 a SQLite warehouse. The user-facing guide is `HUONG_DAN.md` (Vietnamese); update it with every feature.
 
+## Work in progress
+
+The web UI is built in sub-projects with the superpowers workflow. Before continuing it, read `docs/superpowers/HANDOFF.md` (state, conventions, next sub-projects).
+
 ## Reading the code
 
 Start from the generated code graph, not whole files:
@@ -18,7 +22,8 @@ Start from the generated code graph, not whole files:
 .venv/bin/python -m pytest -q                  # the suite (integration tests are deselected by default)
 uvx ruff check tradingagents cli tests         # lint (a few old warnings in screen.py, screen_backtest.py, test_screen.py, test_vnstock_source.py are upstream's)
 .venv/bin/python scripts/codegraph.py          # regenerate the code graph
-.venv/bin/tradingagents --help                 # the CLI: rank, rank-watch, morning, scan, evening, collect, telegram, paper, executions, db, research-ingest, housekeeping, backup
+cd ui && npm install && npm run build && npx vitest run   # the web UI (React); its tests
+.venv/bin/tradingagents --help                 # the CLI: up, down, status, ui, rank, rank-watch, morning, scan, evening, collect, telegram, paper, executions, db, research-ingest, housekeeping, backup
 ```
 
 vnstock and vnstock_quant are installed from vnstocks.com's own index (`--extra-index-url https://vnstocks.com/api/packages`) and are not dependencies of the package. PDF research needs the `research` extra (`pdfplumber`: `pypdf` splits Vietnamese words around their diacritics).
@@ -51,6 +56,8 @@ vnstock and vnstock_quant are installed from vnstocks.com's own index (`--extra-
    - `warehouse.py`: a SQLite file derived from the JSON records (`tradingagents db`).
    - `collect.py`: one-minute bars and the whole market's trade tape in `data/market.db`, a record that cannot be rebuilt (a tape exists only on its day); paced and resumable.
    - `upkeep.py`: housekeeping and backup.
+   - `services.py`: `up`, `down`, `status`: DocGraph and the bot apart from any terminal; `down` stops only what `up` started.
+   - `ui/` (React) and `tradingagents/ui/` (FastAPI): `tradingagents ui`, read only on 127.0.0.1; `scanloop` runs `scan.run` every 2 minutes in the session (no review), `views` builds each screen from the records, `pnl` computes the account's profit and loss.
 5. **Inputs:**
    - Vendors in `dataflows/vendors/`: `tcbs.py` (account, quotes, bars), `vnstock_source.py` (statements, bars, index bars), `vnstock_quant_engine.py` (indicators and ratios), `vnnews.py` (Vietnamese press RSS and market commentary).
    - `research.py`: broker PDFs, from the inbox or by link, read into notes; cards read their calls, thesis and risks, and what sector reports say of a listing.
@@ -76,6 +83,7 @@ vnstock and vnstock_quant are installed from vnstocks.com's own index (`--extra-
 
 - Unit tests use fakes passed as parameters (`price=`, `minutes=`, `index_bars=`, `llm=`, `rows=`, `fetch_news=`) and never reach the network.
 - `tests/conftest.py` blocks sockets and sets `rank.hanoi_now` to a far-off evening (a test of the session sets its own clock). It also isolates `results_dir`, cache, memory log, final reports, research and warehouse in a temp home, and disables vnstock_quant.
+- `tests/conftest.py` also points `tcbs.AUTH_FILE` at a temp file and unsets `TCBS_TOKEN`, so no test reads the user's TCBS sign-in.
 - Configs built in tests pass their own paths. Code that falls back to a default path must fall back under `results_dir`, never `~/.tradingagents`.
 - After a feature, run it once live on real data, read-only, or against a scratch `results_dir` when it would write records.
 

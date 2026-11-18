@@ -19,6 +19,23 @@ uv pip install --python .venv/bin/python --extra-index-url https://vnstocks.com/
 
 ---
 
+## Bật và tắt dịch vụ nền
+
+```bash
+tradingagents up              # bật DocGraph; chờ tối đa 90 giây tới khi sẵn sàng
+tradingagents up --telegram   # bật cả bot Telegram
+tradingagents status          # DocGraph, bot, hạn đăng nhập TCBS, ổ đĩa trống
+tradingagents down            # tắt những gì `up` đã bật
+```
+
+Lần đầu, thêm vào `.env` đường dẫn tới thư mục mã nguồn DocGraph: `TRADINGAGENTS_DOCGRAPH_DIR=...` (`up` tìm môi trường Poetry đã cài DocGraph của thư mục đó và chạy `docgraph serve`).
+
+- Hai dịch vụ này chạy độc lập với terminal, nên đóng terminal không làm chúng tắt. Khởi động lại máy thì chạy lại `up`.
+- Log và pid nằm ở `~/.tradingagents/run/`.
+- DocGraph không nạp sẵn mô hình xếp hạng lại (reranker) để đỡ tốn RAM, nên lần tìm kiếm đầu tiên cần tới nó sẽ chậm hơn. Muốn nạp sẵn thì đặt `DOCGRAPH_RERANK_PREWARM=true` trong shell trước khi chạy `up` (đặt trong `.env` của dự án này không có tác dụng).
+- DocGraph do nơi khác bật vẫn được nhận ra và dùng tiếp, nhưng `down` không tắt nó.
+- `up` không chạy `morning`, `evening` hay `collect`: các lệnh này vẫn do bạn chạy.
+
 ## Một ngày giao dịch
 
 | Lúc | Lệnh | Để làm gì |
@@ -186,7 +203,7 @@ tradingagents morning VN30 --portfolio tcbs --no-news --no-holdings   # không g
 ```
 
 Lệnh in:
-- **Thị trường thế giới** ở phiên đã đóng cửa gần nhất: S&P 500, Nasdaq, Nikkei, Hang Seng, dầu Brent, vàng, chỉ số USD, lợi suất Mỹ 10 năm, USD/VND.
+- **Thị trường thế giới** ở phiên đã đóng cửa gần nhất: S&P 500, Nasdaq, Nikkei, Hang Seng, dầu Brent, vàng, chỉ số USD, lợi suất Mỹ 10 năm, USD/VND, Bitcoin. Báo cáo ghi thay đổi so với phiên trước, 5 phiên và 20 phiên; Bitcoin giao dịch mọi ngày nên mỗi "phiên" của nó là một ngày. Các số này chỉ là bối cảnh cho cổ phiếu, hệ thống không giao dịch ngoại hối hay crypto.
 - **Nhận định thị trường** từ phiên trước (Vietstock).
 - **Báo cáo phân tích mới nạp** về mã đang giữ hoặc trong kế hoạch.
 - **Tín hiệu cần xếp hạng lại**, nếu tối qua có.
@@ -437,12 +454,13 @@ cd ui && npm install && npm run build && cd ..          # một lần, và sau m
 tradingagents ui --open                                 # http://127.0.0.1:8700
 ```
 
-- **Tổng quan**: VN-Index, VN30, độ rộng, khối ngoại, bốn ô tài khoản (tổng tài sản, lãi/lỗ chưa chốt, hôm nay, nếu bán hết), chart nhỏ của mã đang giữ và mã trong kế hoạch (vùng mua tô xanh, mức cắt lỗ đường đứt), kế hoạch, thị trường thế giới, và cột cảnh báo.
-- **Tài khoản**: từng mã với số lượng (phần bán được), giá vốn, lãi/lỗ hôm nay và chưa chốt, tỷ trọng, lãi/lỗ nếu chạm mức cắt lỗ; kéo thanh để xem lãi/lỗ khi giá một mã hay cả danh mục thay đổi.
-- **Cảnh báo**: bấm **Cảnh báo** trên thanh điều hướng hoặc **Xem tất cả →** ở Tổng quan để xem toàn bộ cảnh báo hôm nay. Lọc theo mã hoặc mức độ (action, watch, info); bấm vào dòng cảnh báo để mở biểu đồ.
-- **Backtest**: bấm **Backtest** trên thanh điều hướng để phát lại dữ liệu 1 phút từ market.db qua hệ thống paper account. Đặt vốn, bấm Bắt đầu, xem đường equity so với mua-và-giữ VN30. Tốc độ ×1 đến ×100. Bấm vào thanh tiến trình để nhảy đến phiên bất kỳ. Kết quả chỉ mang tính tham khảo.
-- **Chạy lệnh**: trên trang Trạng thái, bấm Morning / Evening / Collect. Morning và evening gọi model (tốn tiền) nên cần xác nhận trước. Chỉ chạy được một lệnh tại một thời điểm; khi xong hiện giờ hoàn tất hoặc lỗi.
-- **Trạng thái**: vòng quét, thời hạn đăng nhập TCBS, DocGraph, lần `collect` gần nhất.
+Ba màn chính, chuyển bằng thanh điều hướng:
+
+- **Dashboard** (`#/`): bốn ô tài khoản (tổng tài sản, lãi/lỗ chưa chốt, hôm nay, nếu bán hết), bảng danh mục với cột "Mục tiêu hôm nay" (hành động, đợt mua, vùng giá từ kế hoạch), cảnh báo và thị trường. Bấm vào mã để mở biểu đồ.
+- **Điều khiển** (`#/control`): chạy lệnh Morning / Evening / Collect / Research, streaming log, danh sách báo cáo (lọc theo loại). Nếu TCBS hết đăng nhập, nhập Smart OTP ngay trên trang (tài khoản và mật khẩu đã lưu từ CLI). Morning và evening gọi model (tốn tiền) nên cần xác nhận.
+- **Backtest** (`#/replay`): phát lại dữ liệu 1 phút từ market.db qua hệ thống paper account. Đặt vốn, bấm Bắt đầu, xem đường equity so với mua-và-giữ VN30. Tốc độ ×1 đến ×100. Kết quả chỉ mang tính tham khảo.
+
+Thanh trạng thái ở cuối mỗi màn: TCBS (còn bao lâu / hết hạn), vòng quét, DocGraph, lần collect gần nhất.
 
 Trong phiên (09:00–15:00, thứ Hai đến thứ Sáu), giao diện tự chạy `scan` mỗi 2 phút (không gọi model), đọc tài khoản TCBS và đẩy số mới lên trang. Cảnh báo, giá và lệnh khớp trong ngày được ghi vào nhật ký như khi bạn chạy `scan`. Ngoài phiên, trang đọc số của `morning`/`evening`. Mỗi số có nhãn "giá đang khớp", "giá quét cuối phiên" (sau 15:00 trước khi `evening` chạy), hoặc "giá đóng cửa" và giờ.
 

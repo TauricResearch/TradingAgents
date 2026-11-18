@@ -20,9 +20,9 @@ export const overview: Overview = {
     complete: true, book_error: "", message: "" },
   tiles: [
     { symbol: "TCB", held: true, price: 21650, ref: 21950, points: [["09:15", 21900], ["13:14", 21650]], kind: "live", as_of: "2026-11-06",
-      stop: 20350, zone: null, cost: 22909, weight: 0.847, alert: true },
+      stop: 20350, zone: null, cost: 22909, weight: 0.847, alert: true, action: "hold", buy_on: null, entry_zone: null },
     { symbol: "HDB", held: true, price: 22500, ref: 22450, points: [["09:15", 22400], ["13:14", 22500]], kind: "live", as_of: "2026-11-06",
-      stop: null, zone: [21600, 22000], cost: 21806, weight: 0.0102, alert: false },
+      stop: null, zone: [21600, 22000], cost: 21806, weight: 0.0102, alert: false, action: "buy", buy_on: 2, entry_zone: [21600, 22000] },
   ],
   scan: { running: true, in_session: true, last_ok: "13:14", last_try: "13:14", next_at: "13:16", error: "",
     failures: 0, red: false, stale: false, no_session: false, book_error: "" },

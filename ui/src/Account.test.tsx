@@ -1,8 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import Account, { AccountView } from "./Account";
-import StatusScreen, { StatusView } from "./Status";
-import { account, status } from "./fixtures";
+import { account } from "./fixtures";
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
@@ -27,20 +26,6 @@ test("a what-if result shows its change", () => {
   expect(screen.getAllByText("−281.450").length).toBeGreaterThan(0);
 });
 
-test("the status shows the scan, the sign-in, DocGraph and the last collect", () => {
-  render(<StatusView data={status} />);
-  expect(screen.getByText(/13:14/)).toBeInTheDocument();
-  expect(screen.getByText(/09:00 ngày 07\/11/)).toBeInTheDocument();
-  expect(screen.getByText(/127.0.0.1:8088/)).toBeInTheDocument();
-  expect(screen.getByText(/16:34 ngày 06\/11/)).toBeInTheDocument();
-});
-
-test("an expired sign-in says so instead of the expiry time", () => {
-  render(<StatusView data={{ ...status, tcbs: { signed_in: true, expires_at: "2026-11-07T09:00", seconds_left: 0, expired: true } }} />);
-  expect(screen.getByText(/Phiên đăng nhập đã hết hạn/)).toBeInTheDocument();
-  expect(screen.getByText("tradingagents login tcbs")).toBeInTheDocument();
-  expect(screen.queryByText(/09:00 ngày/)).toBeNull();
-});
 
 const reply = (body: unknown, status = 200) => ({ ok: status < 300, status, json: async () => body });
 
@@ -96,11 +81,6 @@ test("Đặt lại resets the moves and reloads the account", async () => {
   expect(String(fetchMock.mock.calls.at(-1)![0])).toBe("/api/account");
 });
 
-test("the status screen loads from /api/status", async () => {
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(reply(status)));
-  render(<StatusScreen />);
-  expect(await screen.findByText(/127.0.0.1:8088/)).toBeInTheDocument();
-});
 
 test("a hypothetical table is labelled so and hides today's figure", () => {
   const moved = { ...account, change: -281450 };
@@ -204,32 +184,6 @@ test("a non-JSON 500 on a what-if falls back to the status line", async () => {
   expect(screen.getByRole("alert")).toHaveTextContent("Không tính được giả định: /api/account/whatif?pct.TCB=5: 500");
 });
 
-test("the countdown is computed from the expiry at render", () => {
-  vi.useFakeTimers();
-  vi.setSystemTime(new Date("2026-11-07T08:30:00"));
-  const { unmount } = render(<StatusView data={status} />);
-  expect(screen.getByText(/còn 30 phút/)).toBeInTheDocument();
-  unmount();
-  vi.setSystemTime(new Date("2026-11-07T08:59:30"));
-  render(<StatusView data={status} />);
-  expect(screen.getByText(/dưới 1 phút/)).toBeInTheDocument();
-});
-
-test("a signed-out TCBS says so", () => {
-  render(<StatusView data={{ ...status, tcbs: { signed_in: false, expires_at: null, seconds_left: null, expired: false } }} />);
-  expect(screen.getByText(/Chưa đăng nhập/)).toBeInTheDocument();
-});
-
-test("the status screen refetches every 30 s", async () => {
-  vi.useFakeTimers();
-  const fetchMock = vi.fn().mockResolvedValue(reply(status));
-  vi.stubGlobal("fetch", fetchMock);
-  render(<StatusScreen />);
-  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-  await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
-  const statusCalls = fetchMock.mock.calls.filter((c: string[][]) => String(c[0]).includes("/api/status"));
-  expect(statusCalls.length).toBe(2);
-});
 
 test("the reload button explains itself", () => {
   render(<AccountView data={account} onMove={() => {}} onReset={() => {}} />);

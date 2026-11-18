@@ -1,19 +1,23 @@
 import { useEffect, useState } from "react";
 import Account from "./Account";
-import Alerts from "./Alerts";
 import Chart from "./Chart";
+import Control from "./Control";
+import Dashboard from "./Dashboard";
 import ErrorBoundary from "./ErrorBoundary";
-import Overview from "./Overview";
 import Replay from "./Replay";
-import Status from "./Status";
+import StatusBar from "./StatusBar";
 
 const SCREENS = [
-  { hash: "#/", label: "Tổng quan" },
-  { hash: "#/account", label: "Tài khoản" },
-  { hash: "#/alerts", label: "Cảnh báo" },
+  { hash: "#/", label: "Dashboard" },
+  { hash: "#/control", label: "Điều khiển" },
   { hash: "#/replay", label: "Backtest" },
-  { hash: "#/status", label: "Trạng thái" },
 ];
+
+const REDIRECTS: Record<string, string> = {
+  "#/status": "#/control",
+  "#/alerts": "#/",
+  "#/reports": "#/control",
+};
 
 function useHash() {
   const [hash, setHash] = useState(window.location.hash || "#/");
@@ -28,7 +32,15 @@ function useHash() {
 export default function App() {
   const raw = useHash();
   const chartMatch = raw.match(/^#\/chart\/([A-Z0-9]+)$/);
-  const hash = chartMatch ? raw : (SCREENS.some((s) => s.hash === raw) ? raw : "#/");
+  const base = raw.split("?")[0];
+
+  const redirect = REDIRECTS[base];
+  if (redirect) {
+    window.location.hash = redirect;
+    return null;
+  }
+
+  const hash = chartMatch ? raw : (SCREENS.some((s) => s.hash === base) || base === "#/account" ? base : "#/");
   return (
     <div className="app">
       <nav className="nav">
@@ -42,12 +54,12 @@ export default function App() {
           {chartMatch
             ? <Chart symbol={chartMatch[1]} />
             : hash === "#/account" ? <Account />
-            : hash === "#/alerts" ? <Alerts />
+            : hash === "#/control" ? <Control />
             : hash === "#/replay" ? <Replay />
-            : hash === "#/status" ? <Status />
-            : <Overview />}
+            : <Dashboard />}
         </ErrorBoundary>
       </main>
+      <StatusBar />
     </div>
   );
 }

@@ -221,3 +221,10 @@ __marimo__/
 # Enterprise env file (secrets) and generated run reports
 .env.enterprise
 reports/
+
+# Superpowers brainstorming mockups
+.superpowers/
+
+# The web UI's npm install and build
+ui/node_modules/
+ui/dist/
