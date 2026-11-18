@@ -126,17 +126,18 @@ def test_a_ranking_runs_every_tier_and_writes_its_report_and_json(ranked):
     assert [p.symbol for p in result.decision.picks] == ["HPG", "HDB", "MWG"]
     assert list(result.debate) == ["Growth Advocate", "Value Advocate", "Portfolio Critic", "Cut-line Judge"]
 
-    report = result.report_path.read_text()
+    assert result.report_path.is_dir()
     assert result.report_path.name.startswith("VN30_2026-") and result.report_path.parent.name == "final"
-    assert "- Analysis date: 2026-10-29" in report
-    headings = re.findall(r"^## (.+)$", report, re.M)
+    index = (result.report_path / "_index.md").read_text()
+    all_text = "\n".join(p.read_text() for p in result.report_path.rglob("*.md"))
+    assert "- Analysis date: 2026-10-29" in index
+    headings = re.findall(r"^## (.+)$", index, re.M)
     assert headings == ["I. Chief Investment Officer Decision", "II. Ranking Committee", "III. Listing Cards",
                         "IV. Market Context"]                          # the decision first
-    assert "| 1 | HPG | Nguyên vật liệu | 40% | buy | now | 16.0% | 32.0% |" in report   # 40% of the 40% now, of 80% in full
-    assert "**Stance: defensive**: 40% of the capital in stocks now, 60% in cash; up to 80% on the tranches" in report
-    assert "| 1 | 20% | VN-Index back above 1,800 |" in report and "| VNINDEX (2026-10-29) | 2,018.00 |" in report
-    assert report.index("### Market Strategist") < report.index("### CIO")
-    assert "| VIC | Bất động sản | drop | 3/5 |" in report             # every card, in the summary table
+    assert "| 1 | HPG | Nguyên vật liệu | 40% | buy | now | 16.0% | 32.0% |" in all_text
+    assert "**Stance: defensive**: 40% of the capital in stocks now, 60% in cash; up to 80% on the tranches" in all_text
+    assert "| 1 | 20% | VN-Index back above 1,800 |" in all_text and "| VNINDEX (2026-10-29) | 2,018.00 |" in all_text
+    assert "| VIC | Bất động sản | drop | 3/5 |" in all_text           # every card, in the summary table
 
     page = result.html_path.read_text()
     assert result.html_path.name == "complete_report.html" and result.html_path.parent.parent.name == "reports"
@@ -165,7 +166,8 @@ def test_without_the_stance_the_picks_take_the_whole_capital(ranked):
     result = rank.run("VN30", as_of="2026-10-29", top=3, size=4, config=ranked.config, stance=False)
     assert result.stance is None and "stance" not in json.loads(result.json_path.read_text())
     assert not any(p.startswith("You are the Market Strategist") for p in ranked.deep.prompts)
-    assert "| 1 | HPG | Nguyên vật liệu | 40% | 1-2 |" in result.report_path.read_text()
+    assert "| 1 | HPG | Nguyên vật liệu | 40% | 1-2 |" in "\n".join(
+        p.read_text() for p in result.report_path.rglob("*.md"))
 
 
 @pytest.mark.unit
@@ -687,7 +689,8 @@ def test_a_holding_off_the_shortlist_reaches_the_committee_with_its_card(ranked)
     assert "**VIC** (Bất động sản) | drop" in section and "**TCB** (Ngân hàng)" in section
     assert "**HPG**" not in section and "VN30F" not in section          # shortlisted once; a future is no listing
     assert "- Price (VND): 21,400" in section and "TCB" in result.cards and result.failures == []
-    assert "| TCB | Ngân hàng |" in result.report_path.read_text()       # its card is in the report too
+    assert "| TCB | Ngân hàng |" in "\n".join(
+        p.read_text() for p in result.report_path.rglob("*.md"))       # its card is in the report too
 
 
 @pytest.mark.unit

@@ -1416,8 +1416,8 @@ def report_parts(result: Ranking, rows: list[dict], macro: str, sectors: str, do
         ("II. Ranking Committee", "2_committee",
          [(name, f"{name.lower().replace(' ', '_')}.md", text) for name, text in result.debate.items()]),
         ("III. Listing Cards", "3_cards",
-         [("All listings", "cards.md", "\n".join(table) + "\n\n" + "\n\n".join(
-             render_card(c, by_symbol.get(c.symbol)) for c in cards))]),
+         [("Summary", "summary.md", "\n".join(table))]
+         + [(c.symbol, f"{c.symbol}.md", render_card(c, by_symbol.get(c.symbol))) for c in cards]),
     ]
     if dossiers:
         parts.append(("IV. Deep Research", "4_research",
@@ -1431,30 +1431,30 @@ def report_parts(result: Ranking, rows: list[dict], macro: str, sectors: str, do
 
 def write_report(result: Ranking, rows: list[dict], macro: str, sectors: str, dossiers: dict,
                  config: dict) -> tuple[Path | None, Path | None]:
-    """The ranking as markdown in ``final_reports_dir`` (<BASKET>_<date>_<time>.md, for the watcher)
-    and as an HTML page under ``results_dir/reports``, for reading. Returns (markdown, page)."""
+    """The ranking as a directory in ``final_reports_dir`` (<BASKET>_<date>_<time>/, with _index.md)
+    and as an HTML page under ``results_dir/reports``, for reading. Returns (dir_path, page)."""
+    from tradingagents.daily import write_parts_dir
     from tradingagents.report_html import render_report
 
     generated = datetime.now()
     parts = report_parts(result, rows, macro, sectors, dossiers)
-    md_path = None
+    dir_path = None
     if config.get("final_reports_dir"):
-        head = [f"# Basket Ranking Report: {result.basket}", "", f"- Analysis date: {result.as_of}",
-                f"- Generated: {generated.strftime('%Y-%m-%d %H:%M:%S')}",
-                f"- Shortlist: {', '.join(result.shortlist)}"]
-        sections = ["## " + heading + "\n\n" + "\n\n".join(f"### {agent}\n{text}" for agent, _f, text in written)
-                    for heading, _folder, written in parts]
+        header = "\n".join([f"# Basket Ranking Report: {result.basket}", "",
+                            f"- Analysis date: {result.as_of}",
+                            f"- Generated: {generated.strftime('%Y-%m-%d %H:%M:%S')}",
+                            f"- Shortlist: {', '.join(result.shortlist)}"])
         dest = Path(config["final_reports_dir"]).expanduser()
         dest.mkdir(parents=True, exist_ok=True)
-        candidate = dest / f"{result.basket}_{generated.strftime('%Y-%m-%d_%H-%M-%S')}.md"
+        candidate = dest / f"{result.basket}_{generated.strftime('%Y-%m-%d_%H-%M-%S')}"
         if not candidate.exists():
-            candidate.write_text("\n".join(head) + "\n\n" + "\n\n".join(sections) + "\n", encoding="utf-8")
-            md_path = candidate
+            write_parts_dir(candidate, header, parts)
+            dir_path = candidate
     page_dir = Path(config["results_dir"]).expanduser() / "reports" / f"{result.basket}_{generated.strftime('%Y%m%d_%H%M%S')}"
     page_dir.mkdir(parents=True, exist_ok=True)
     page = page_dir / "complete_report.html"
     page.write_text(render_report(result.basket, {"trade_date": result.as_of}, None, parts), encoding="utf-8")
-    return md_path, page
+    return dir_path, page
 
 
 def _write_json(result: Ranking, rows: list[dict], config: dict) -> Path:
