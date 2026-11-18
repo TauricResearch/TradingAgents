@@ -26,6 +26,7 @@ _ENV_OVERRIDES = {
     "TRADINGAGENTS_LLM_MAX_RETRIES":      "llm_max_retries",
     "TRADINGAGENTS_MAX_TOKENS":           "max_tokens",
     "TRADINGAGENTS_DOCGRAPH_URL":         "docgraph_url",
+    "TRADINGAGENTS_DOCGRAPH_DIR":         "docgraph_dir",
     # Provider-specific reasoning/thinking knobs (None = each provider's own
     # default). Settable here for non-interactive runs; the CLI also offers an
     # interactive choice, which is skipped when the matching var is set.
@@ -111,6 +112,10 @@ def build_default_config() -> dict:
         # analysis; the next run of a ticker reads the closest passages of its
         # earlier analyses, with their outcomes. None turns it off.
         "docgraph_url": None,
+        # DocGraph's source folder, for `tradingagents up` to start it there from its Poetry environment.
+        "docgraph_dir": None,
+        # Pid files and logs of what `tradingagents up` starts (see services.py).
+        "services_dir": os.getenv("TRADINGAGENTS_SERVICES_DIR") or os.path.join(_TRADINGAGENTS_HOME, "run"),
         "docgraph_folder": "tradingagents",
         # Passages of past analyses handed to the Research and Portfolio Managers.
         "docgraph_top_k": 6,

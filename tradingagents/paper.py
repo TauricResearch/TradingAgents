@@ -197,7 +197,7 @@ def minute_bars(code: str, day: str) -> list[dict] | None:
     from tradingagents.dataflows.vendors import vnstock_source as vs
 
     vn = vs._vnstock()
-    df = vs._call(f"{code} minutes", lambda: vn.Market().equity(code).ohlcv(start=day, end=day, interval="1m"))
+    df = vs._call(f"{code} minutes", lambda: vn.Market(source="tcbs").equity(code).ohlcv(start=day, end=day, interval="1m"))
     if df is None or len(df) == 0:
         return None
     times = pd.to_datetime(df["time"])

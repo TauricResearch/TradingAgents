@@ -1,6 +1,6 @@
 """The UI's web server: read-only routes over ``views``, a server-sent event stream that carries
 the overview after each scan, and the React build. The CLI binds it to 127.0.0.1; it has no
-route that writes, and none that places an order."""
+route that writes, and none that places an order (the TCBS login is the one write)."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import asyncio
 import json
 import logging
 import math
+import os
 from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
 
@@ -240,6 +241,79 @@ def create_app(config: dict, basket: str = "VN30", loop=None, now: Callable = ra
         replay.stop()
         return replay.snapshot()
 
+    # -- TCBS login routes -----------------------------------------------------
+
+    @app.get("/api/login/tcbs/ready")
+    def login_ready():
+        from tradingagents.dataflows.vendors import tcbs
+        return {"has_api_key": bool(os.environ.get("TCBS_API_KEY") or tcbs.stored_api_key())}
+
+    @app.post("/api/login/tcbs")
+    async def login_tcbs(request: Request):
+        from tradingagents.dataflows.vendors import tcbs
+        from tradingagents.dataflows.errors import VendorNotConfiguredError, VendorUnavailableError
+        body = await request.json() if await request.body() else {}
+        otp = (body.get("otp") or "").strip()
+        if not otp:
+            raise HTTPException(400, "OTP is required")
+        api_key = os.environ.get("TCBS_API_KEY") or tcbs.stored_api_key()
+        if not api_key:
+            raise HTTPException(400, "No API key found. Run `tradingagents login` from the CLI first.")
+        try:
+            record = tcbs.sign_in(api_key, otp)
+        except VendorNotConfiguredError as exc:
+            raise HTTPException(401, str(exc)) from None
+        except VendorUnavailableError as exc:
+            raise HTTPException(503, str(exc)) from None
+        return {"ok": True, "expires_at": record.get("api_key_expires")}
+
+    # -- Report routes ---------------------------------------------------------
+
+    @app.get("/api/reports")
+    def report_list():
+        from tradingagents.ui import reports as rpt
+        return rpt.list_reports(config)
+
+    @app.get("/api/reports/{name}/tree")
+    def report_tree(name: str):
+        from tradingagents.ui import reports as rpt
+        try:
+            return rpt.report_tree(config, name)
+        except ValueError:
+            raise HTTPException(400, "invalid name") from None
+        except FileNotFoundError:
+            raise HTTPException(404, "report not found") from None
+
+    @app.get("/api/reports/{name}/full")
+    def report_full(name: str):
+        from tradingagents.ui import reports as rpt
+        try:
+            return {"content": rpt.read_report_full(config, name)}
+        except ValueError:
+            raise HTTPException(400, "invalid name") from None
+        except FileNotFoundError:
+            raise HTTPException(404, "report not found") from None
+
+    @app.get("/api/reports/{name}/{path:path}")
+    def report_file(name: str, path: str):
+        from tradingagents.ui import reports as rpt
+        try:
+            return {"content": rpt.read_report_file(config, name, path)}
+        except ValueError:
+            raise HTTPException(400, "invalid path") from None
+        except FileNotFoundError:
+            raise HTTPException(404, "file not found") from None
+
+    @app.get("/api/reports/{filename}")
+    def report_read(filename: str):
+        from tradingagents.ui import reports as rpt
+        try:
+            return {"content": rpt.read_report(config, filename)}
+        except ValueError:
+            raise HTTPException(400, "invalid filename") from None
+        except FileNotFoundError:
+            raise HTTPException(404, "report not found") from None
+
     # -- Run command routes ----------------------------------------------------
 
     @app.get("/api/run")
@@ -247,6 +321,25 @@ def create_app(config: dict, basket: str = "VN30", loop=None, now: Callable = ra
         if runner is None:
             return {"status": "idle", "command": None, "started_at": None, "finished_at": None, "error": None}
         return runner.status()
+
+    @app.get("/api/run/log")
+    def run_log(since: int = 0):
+        if runner is None:
+            return {"lines": [], "total": 0}
+        return runner.log(since)
+
+    @app.post("/api/run/research")
+    async def run_research(request: Request):
+        if runner is None:
+            raise HTTPException(503, "runner not configured")
+        body = await request.json() if await request.body() else {}
+        ticker = (body.get("ticker") or "").strip()
+        if not ticker:
+            raise HTTPException(400, "ticker is required")
+        try:
+            return runner.start("research", config, basket, ticker=ticker)
+        except RuntimeError as exc:
+            raise HTTPException(409, str(exc)) from None
 
     @app.post("/api/run/{command}")
     def run_command(command: str):

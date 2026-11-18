@@ -468,3 +468,43 @@ def test_chart_without_the_market_db_has_no_candles_but_levels(config):
     _chart_records(config, bars=False)
     data = views.chart(config, "VN30", "GAS", loop=None, now=AFTER)
     assert data["candles"] == [] and data["levels"]["entry_zone"] == [75_500, 77_500]
+
+
+# --- tile pick fields --------------------------------------------------------
+
+
+@pytest.mark.unit
+def test_tiles_carry_pick_action_and_buy_on(tmp_path):
+    config = {"results_dir": str(tmp_path), "market_db_path": str(tmp_path / "m.db")}
+    ranking = {"picks": [
+        {"symbol": "TCB", "action": "hold", "buy_on": 0, "entry_zone": "24,000-24,500",
+         "stop": "23,000", "weight_pct": 30, "rank": 1, "reason": ""},
+        {"symbol": "MBB", "action": "buy", "buy_on": 1, "entry_zone": "18,500-19,000",
+         "stop": "17,500", "weight_pct": 20, "rank": 2, "reason": ""},
+    ]}
+    acc = {"source": None, "rows": [
+        {"symbol": "TCB", "price": 25000, "ref": 25200, "cost": 24000,
+         "weight": 0.3, "stop": 23000, "shares": 400, "available": 400, "settling": 0}
+    ]}
+    tiles = views._tiles(config, {}, acc, ranking, "2026-11-12", "live")
+    tcb = next(t for t in tiles if t["symbol"] == "TCB")
+    assert tcb["action"] == "hold"
+    assert tcb["buy_on"] == 0
+    mbb = next(t for t in tiles if t["symbol"] == "MBB")
+    assert mbb["action"] == "buy"
+    assert mbb["buy_on"] == 1
+    assert mbb["entry_zone"] is not None and len(mbb["entry_zone"]) == 2
+
+
+@pytest.mark.unit
+def test_tiles_no_ranking_gives_null_pick_fields(tmp_path):
+    config = {"results_dir": str(tmp_path), "market_db_path": str(tmp_path / "m.db")}
+    acc = {"source": None, "rows": [
+        {"symbol": "TCB", "price": 25000, "ref": 25200, "cost": 24000,
+         "weight": 0.3, "stop": 23000, "shares": 400, "available": 400, "settling": 0}
+    ]}
+    tiles = views._tiles(config, {}, acc, {}, "2026-11-12", "live")
+    tcb = next(t for t in tiles if t["symbol"] == "TCB")
+    assert tcb["action"] is None
+    assert tcb["buy_on"] is None
+    assert tcb["entry_zone"] is None

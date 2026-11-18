@@ -208,10 +208,16 @@ def _tiles(config: dict, scans: dict, acc: dict, ranking: dict, day: str, kind: 
         tiles.append({"symbol": s, "held": s in rows, "ref": r.get("ref") if own or not points[s] else None,
                       "points": line, "kind": tile_kind, "as_of": as_of, "stop": r.get("stop"),
                       "cost": r.get("cost"), "weight": r.get("weight"), "alert": False})
+    picks = {p["symbol"]: p for p in ranking.get("picks") or []}
     zones = _zones(ranking, prices)
     alerting = {a["symbol"] for a in scans.get("alerts") or [] if a.get("level") in ("action", "watch")}
     for t in tiles:
-        t["price"], t["zone"], t["alert"] = prices[t["symbol"]], zones.get(t["symbol"]), t["symbol"] in alerting
+        s = t["symbol"]
+        t["price"], t["zone"], t["alert"] = prices[s], zones.get(s), s in alerting
+        pick = picks.get(s)
+        t["action"] = pick.get("action") if pick else None
+        t["buy_on"] = int(pick["buy_on"]) if pick and pick.get("buy_on") is not None else None
+        t["entry_zone"] = rank.vnd_levels(pick["entry_zone"]) or None if pick and pick.get("entry_zone") else None
     return tiles
 
 

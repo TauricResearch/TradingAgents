@@ -200,6 +200,64 @@ def collect_ticks(conn: sqlite3.Connection, client: Client, symbol: str, day: st
     return "ok", len(rows)
 
 
+def daily_bars(db_path_or_conn: str | Path | sqlite3.Connection, symbols: list[str]) -> list[dict]:
+    """Aggregate 1-minute bars into daily OHLCV candles, sorted by (symbol, day).
+
+    Accepts either a file path (str/Path, opened read-only) or a sqlite3.Connection.
+    Returns list of dicts with keys: symbol, day, open, high, low, close, volume.
+    Returns [] if file does not exist or symbols is empty.
+    """
+    if not symbols:
+        return []
+
+    close_after = False
+    if isinstance(db_path_or_conn, (str, Path)):
+        db_path_or_conn = Path(db_path_or_conn)
+        if not db_path_or_conn.exists():
+            return []
+        # Open read-only with URI
+        conn = sqlite3.connect(f"file:{db_path_or_conn}?mode=ro", uri=True)
+        close_after = True
+    else:
+        conn = db_path_or_conn
+
+    try:
+        # Build parameterized IN clause
+        placeholders = ",".join("?" * len(symbols))
+
+        query = f"""
+            SELECT
+                symbol,
+                day,
+                (SELECT open FROM bars_1m b2 WHERE b2.symbol = b1.symbol AND b2.day = b1.day ORDER BY ts ASC LIMIT 1) as open,
+                MAX(high) as high,
+                MIN(low) as low,
+                (SELECT close FROM bars_1m b2 WHERE b2.symbol = b1.symbol AND b2.day = b1.day ORDER BY ts DESC LIMIT 1) as close,
+                SUM(volume) as volume
+            FROM bars_1m b1
+            WHERE symbol IN ({placeholders})
+            GROUP BY symbol, day
+            ORDER BY symbol, day
+        """
+
+        rows = conn.execute(query, symbols).fetchall()
+        return [
+            {
+                "symbol": r[0],
+                "day": r[1],
+                "open": r[2],
+                "high": r[3],
+                "low": r[4],
+                "close": r[5],
+                "volume": r[6],
+            }
+            for r in rows
+        ]
+    finally:
+        if close_after:
+            conn.close()
+
+
 @dataclass
 class Result:
     symbols: int = 0

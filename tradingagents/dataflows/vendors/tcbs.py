@@ -201,6 +201,12 @@ def _write_auth(data: dict) -> None:
         raise
 
 
+def stored_api_key() -> str | None:
+    """The API key saved at the last sign-in, or ``None``."""
+    val = _read_auth().get("api_key")
+    return val if isinstance(val, str) and val else None
+
+
 def _vnstock_session() -> tuple[str | None, float]:
     """The TCBS token and its obtained_at from vnstock's store, or (None, 0)."""
     try:
@@ -287,7 +293,7 @@ def sign_in(api_key: str, otp: str) -> dict:
     if not isinstance(body, dict) or not isinstance(body.get("token"), str) or not body["token"]:
         raise VendorUnavailableError("TCBS's answer to the sign-in could not be read; try again.")
     now = time.time()
-    record = {"token": body["token"], "signed_in_at": now, "api_key_expires": api_key_expiry(api_key)}
+    record = {"token": body["token"], "signed_in_at": now, "api_key": api_key, "api_key_expires": api_key_expiry(api_key)}
     _write_auth(record)
     _share_to_vnstock(body["token"], now)
     return record
@@ -804,9 +810,14 @@ def portfolio():
     summed across the stock sub-accounts (average price weighted by quantity),
     cash summed, in VND. Raises when any sub-account could not be read, since a
     partial book would misstate the position."""
+    return portfolio_from_book(book())
+
+
+def portfolio_from_book(data: dict):
+    """``portfolio()`` from a book already read with ``book()``, for a caller that keeps the book and
+    should not read the account twice. Raises the same ``VendorUnavailableError`` on a partial book."""
     from tradingagents.portfolio import PortfolioContext, Position
 
-    data = book()
     failed = [a for a in data["accounts"] if a["error"]]
     if failed:
         message = "TCBS could not serve the whole book: " + "; ".join(f"{a['accountNo']}: {a['error']}" for a in failed)
@@ -866,7 +877,7 @@ def listing_code(ticker: str) -> str | None:
     try:
         import vnstock
 
-        overview = vnstock.Reference().company(code).overview(lang="vi")
+        overview = vnstock.Reference(source="fhsc").company(code).overview()
         return code if len(overview) and str(overview.iloc[0].get("symbol", "")).upper() == code else None
     except Exception as exc:  # noqa: BLE001 — without a source a bare code stays unresolved
         logger.debug("vnstock could not say whether %s is listed: %s", code, exc)

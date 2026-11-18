@@ -587,3 +587,60 @@ def test_a_run_can_take_its_book_from_tcbs(signed_in_account, monkeypatch):
     with mock.patch.object(tcbs.requests, "get", _account_api()):
         book = m._load_book("tcbs")
     assert book.position_in("fpt").quantity == 1000
+
+
+@pytest.mark.unit
+def test_a_book_already_read_gives_the_summed_portfolio():
+    data = {"accounts": [
+        {"accountNo": "1", "error": None, "cash": 400_000.0, "holdings": [
+            {"symbol": "TCB", "stock": True, "quantity": 400.0, "avgPrice": 23_000.0},
+            {"symbol": "BOND1", "stock": False, "quantity": 5.0, "avgPrice": 100_000.0}]},
+        {"accountNo": "2", "error": None, "cash": 3_969.0, "holdings": [
+            {"symbol": "TCB", "stock": True, "quantity": 33.0, "avgPrice": 21_800.0}]}],
+        "derivatives": {"positions": [{"symbol": "VN30F2612", "net": -2, "avgPrice": 1_300.0}]}}
+    book = tcbs.portfolio_from_book(data)
+    tcb, future = book.positions
+    assert tcb.ticker == "TCB" and tcb.quantity == 433
+    assert tcb.average_price == pytest.approx((400 * 23_000 + 33 * 21_800) / 433)
+    assert book.cash == 403_969
+    assert future.ticker == "VN30F2612" and future.quantity == -2 and future.average_price == 1_300.0
+
+
+@pytest.mark.unit
+def test_a_partial_book_is_refused():
+    data = {"accounts": [{"accountNo": "1", "error": "timeout", "cash": None, "holdings": []}], "derivatives": {}}
+    with pytest.raises(VendorUnavailableError, match="could not serve the whole book"):
+        tcbs.portfolio_from_book(data)
+
+
+# --- stored_api_key ------------------------------------------------------------------
+
+
+@pytest.mark.unit
+def test_stored_api_key_from_auth_file(tmp_path, monkeypatch):
+    auth = tmp_path / "auth.json"
+    auth.write_text('{"token": "t", "api_key": "ak123", "signed_in_at": 1}')
+    monkeypatch.setattr(tcbs, "AUTH_FILE", auth)
+    assert tcbs.stored_api_key() == "ak123"
+
+
+@pytest.mark.unit
+def test_stored_api_key_missing(tmp_path, monkeypatch):
+    auth = tmp_path / "auth.json"
+    auth.write_text('{"token": "t", "signed_in_at": 1}')
+    monkeypatch.setattr(tcbs, "AUTH_FILE", auth)
+    assert tcbs.stored_api_key() is None
+
+
+@pytest.mark.unit
+def test_sign_in_saves_api_key(tmp_path, monkeypatch):
+    auth = tmp_path / "sign-in-auth.json"
+    monkeypatch.setattr(tcbs, "AUTH_FILE", auth)
+    fake_resp = type("R", (), {"status_code": 200, "json": lambda self: {"token": "jwt123"}})()
+    monkeypatch.setattr("requests.post", lambda *a, **kw: fake_resp)
+    monkeypatch.setattr(tcbs, "_share_to_vnstock", lambda *a: None)
+    monkeypatch.setattr(tcbs, "api_key_expiry", lambda ak: None)
+    tcbs.sign_in("my_api_key", "123456")
+    saved = json.loads(auth.read_text())
+    assert saved["api_key"] == "my_api_key"
+    assert saved["token"] == "jwt123"

@@ -113,8 +113,7 @@ def futures_library(monkeypatch):
         def quote(self):
             return QUOTE
 
-    library = SimpleNamespace(Market=lambda: SimpleNamespace(futures=Futures, equity=lambda c: pytest.fail("equity path")),
-                              login=lambda key: None)
+    library = SimpleNamespace(Market=lambda source="tcbs": SimpleNamespace(futures=Futures, equity=lambda c: pytest.fail("equity path")))
     monkeypatch.setattr(vs, "_vnstock", lambda: library)
     monkeypatch.setattr(vs, "_exceptions", lambda: None)
     return calls

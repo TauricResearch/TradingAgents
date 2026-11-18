@@ -161,6 +161,8 @@ def fetch_feed(outlet: str, section: str, url: str, timeout: float = TIMEOUT) ->
         status = getattr(getattr(exc, "response", None), "status_code", None)
         logger.warning("%s %s feed failed: %s%s", outlet, section, type(exc).__name__, f" {status}" if status else "")
         return None
+    if response.apparent_encoding and response.encoding != response.apparent_encoding:
+        response.encoding = response.apparent_encoding
     return parse_feed(response.text, outlet, section)
 
 
@@ -266,7 +268,7 @@ def company_names(code: str) -> tuple[str, ...]:
     try:
         import vnstock
 
-        overview = vnstock.Reference().company(code).overview(lang="vi")
+        overview = vnstock.Reference(source="fhsc").company(code).overview()
         for column in ("short_name", "name"):
             value = str(overview.iloc[0].get(column) or "").strip()
             if value and value not in names:

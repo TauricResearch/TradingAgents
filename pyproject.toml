@@ -45,6 +45,11 @@ bedrock = [
 research = [
     "pdfplumber>=0.11",
 ]
+# The local web UI (`tradingagents ui`); the page itself is built from ui/ with npm.
+ui = [
+    "fastapi>=0.115",
+    "uvicorn>=0.32",
+]
 
 [project.scripts]
 tradingagents = "cli.main:app"

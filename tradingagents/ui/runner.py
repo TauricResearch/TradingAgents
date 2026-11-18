@@ -5,10 +5,13 @@ import collections
 import contextlib
 import io
 import logging
+import re
 import threading
 import time
 from datetime import datetime
 from pathlib import Path
+
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +31,7 @@ class _LogWriter(io.TextIOBase):
         self._partial += s
         while "\n" in self._partial:
             line, self._partial = self._partial.split("\n", 1)
+            line = _ANSI_RE.sub("", line).rstrip()
             if line:
                 self._buf.append(line)
         return len(s)
@@ -51,7 +55,7 @@ class _DequeHandler(logging.Handler):
 
     def emit(self, record: logging.LogRecord) -> None:
         try:
-            self._buf.append(self.format(record))
+            self._buf.append(_ANSI_RE.sub("", self.format(record)))
         except Exception:
             pass
 
@@ -120,8 +124,9 @@ class CommandRunner:
         if not p.is_dir():
             return None
         newest = None
-        for f in p.glob("*.md"):
-            if f.stat().st_mtime >= start_time:
+        for f in p.iterdir():
+            is_report = (f.is_file() and f.suffix == ".md") or (f.is_dir() and (f / "_index.md").exists())
+            if is_report and f.stat().st_mtime >= start_time:
                 if newest is None or f.stat().st_mtime > newest.stat().st_mtime:
                     newest = f
         return newest.name if newest else None
@@ -179,7 +184,9 @@ class CommandRunner:
                     book = self._load_book()
                     run_analysis(
                         checkpoint=None, portfolio=book,
-                        flags={"ticker": self._ticker, "date": None, "analysts": None,
+                        flags={"ticker": self._ticker,
+                               "date": datetime.now().strftime("%Y-%m-%d"),
+                               "analysts": "market,social,news,fundamentals",
                                "save": True, "show": False, "html": False, "pdf": False},
                     )
             report = self._find_report(config, start_time)

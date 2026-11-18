@@ -167,3 +167,66 @@ def test_the_scan_command(tmp_path, monkeypatch):
     out = CliRunner().invoke(app, ["scan", "VN30"]).output
     assert "Quét 2026-11-04 09:50" in out and "HDB" in out and "trong vùng mua 21,600-22,000" in out
     assert "MỚI" in out
+
+
+@pytest.mark.unit
+def test_a_scan_keeps_its_prices_its_quotes_and_the_index_s_date(tmp_path, monkeypatch):
+    config = {"results_dir": str(tmp_path)}
+    _w, bars = _watch(config, monkeypatch)
+    book = _book(1_000_000, TCB=100, HDB=10)
+    table = lambda: {"TCB": _q(21_000, 21_200), "ZZZ": _q(50_000), "HDB": {**_q(21_800), "price": None}}  # noqa: E731
+    first = scan.run(config, "VN30", book, table=table, index_bars=lambda c, t: bars)
+    scan.run(config, "VN30", book, table=table, index_bars=lambda c, t: bars)
+    points = daily.read_day(config, "VN30", "2026-11-04")["scans"]["points"]
+    assert len(points) == 1 and points[0] == {"at": "09:50", "prices": {"TCB": 21_000}}   # ZZZ: neither held nor planned
+    assert first.quotes["TCB"]["price"] == 21_000 and first.quotes["TCB"]["ref"] == 21_200
+    assert "ZZZ" not in first.quotes
+    assert "HDB" in first.quotes and "HDB" not in points[0]["prices"]
+    assert first.indices["VN30"]["date"] == "2026-11-04"
+
+
+@pytest.mark.unit
+def test_a_scan_does_not_drop_what_another_writer_added_meanwhile(tmp_path):
+    config = {"results_dir": str(tmp_path)}
+    daily.write_top(config, "VN30", "2026-11-04", "scans", {"runs": 1, "alerts": ["a"]})
+    daily.update_top(config, "VN30", "2026-11-04", "scans",
+                     lambda kept: {**kept, "runs": kept["runs"] + 1, "alerts": kept["alerts"] + ["b"]})
+    assert daily.read_day(config, "VN30", "2026-11-04")["scans"] == {"runs": 2, "alerts": ["a", "b"]}
+
+
+def _points(config):
+    return daily.read_day(config, "VN30", "2026-11-04")["scans"]["points"]
+
+
+@pytest.mark.unit
+def test_a_slow_scan_merging_late_leaves_the_points_in_order(tmp_path, monkeypatch):
+    config = {"results_dir": str(tmp_path)}
+    _w, bars = _watch(config, monkeypatch)
+    book = _book(1_000_000, TCB=100)
+    table = lambda: {"TCB": _q(21_000)}  # noqa: E731
+    for hour, minute in ((13, 16), (13, 14)):
+        monkeypatch.setattr(rank, "hanoi_now", lambda h=hour, m=minute: datetime(2026, 11, 4, h, m, tzinfo=rank.HANOI))
+        scan.run(config, "VN30", book, table=table, index_bars=lambda c, t: bars)
+    scans = daily.read_day(config, "VN30", "2026-11-04")["scans"]
+    assert [p["at"] for p in scans["points"]] == ["13:14", "13:16"]
+    assert scans["last_at"] == "13:16" and scans["runs"] == 2
+    assert [a["at"] for a in scans["alerts"]] == sorted(a["at"] for a in scans["alerts"])
+
+
+@pytest.mark.unit
+def test_an_empty_point_does_not_overwrite_a_priced_one_of_the_same_minute(tmp_path, monkeypatch):
+    config = {"results_dir": str(tmp_path)}
+    _w, bars = _watch(config, monkeypatch)
+    book = _book(1_000_000, TCB=100)
+    scan.run(config, "VN30", book, table=lambda: {"TCB": _q(21_000)}, index_bars=lambda c, t: bars)
+    scan.run(config, "VN30", book, table=lambda: {}, index_bars=lambda c, t: bars)
+    assert _points(config) == [{"at": "09:50", "prices": {"TCB": 21_000}}]
+
+
+@pytest.mark.unit
+def test_index_levels_compare_the_last_bar_with_the_one_before_it():
+    """Before today's bar exists the last bar is an older day: its change is its own, not zero."""
+    bars = _closes([1700, 1734], start="2026-11-02")
+    out = scan.index_levels("2026-11-04", bars=lambda c, t: bars)
+    assert out["VN30"]["date"] == "2026-11-03" and out["VN30"]["prev"] == 1700
+    assert out["VN30"]["change"] == pytest.approx(1734 / 1700 - 1)

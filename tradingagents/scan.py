@@ -12,8 +12,9 @@ from the latest review, and raises alerts. It calls no model and never changes t
 - the market falling broadly, with the signals that a new ranking may be due.
 
 ``review=True`` adds the news and the holdings review (quick model calls) on what the scan found.
-Alerts are kept in the day's journal under ``scans``, so a later scan marks only what is new, and
-each scan with a TCBS account also captures the day's executions.
+Alerts are kept in the day's journal under ``scans``, so a later scan marks only what is new,
+each scan's prices of the listings held or planned are kept under ``scans.points`` for the UI's charts,
+and each scan with a TCBS account also captures the day's executions.
 """
 
 from __future__ import annotations
@@ -67,6 +68,7 @@ class Scan:
     review: daily.HoldingsReview | None = None
     review_holdings: list[dict] = field(default_factory=list)
     news: list = field(default_factory=list)
+    quotes: dict[str, dict] = field(default_factory=dict)   # the live quotes of the listings held or planned
 
 
 # --- reading the market ---------------------------------------------------------------------------
@@ -100,7 +102,7 @@ def quotes(basket: str, symbols: list[str]) -> dict[str, dict]:
 
 
 def index_levels(day: str, bars: Callable | None = None) -> dict[str, dict]:
-    """Each index's latest price and the last close before ``day``."""
+    """Each index's latest price and the close of the bar before it."""
     import pandas as pd
 
     bars = bars or rank._index_bars
@@ -113,9 +115,10 @@ def index_levels(day: str, bars: Callable | None = None) -> dict[str, dict]:
             continue
         if b is None or b.empty:
             continue
-        before = b[b["Date"] < pd.Timestamp(day)]
-        last, prev = float(b["Close"].iloc[-1]), float(before["Close"].iloc[-1]) if not before.empty else None
-        out[code] = {"last": last, "prev": prev, "change": last / prev - 1 if prev else None}
+        # the bar before the last one: a last bar older than ``day`` (before the open, a holiday) still has a change
+        last, prev = float(b["Close"].iloc[-1]), float(b["Close"].iloc[-2]) if len(b) > 1 else None
+        out[code] = {"last": last, "prev": prev, "change": last / prev - 1 if prev else None,
+                     "date": pd.Timestamp(b["Date"].iloc[-1]).date().isoformat()}
     return out
 
 
@@ -262,6 +265,7 @@ def run(config: dict, basket: str = "VN30", book=None, day: str | None = None, r
         capital = (book.cash or 0) + sum(h["shares"] * (live.get(c, {}).get("price") or 0) for c, h in held.items())
     rows, alerts, replan = evaluate(w, held, live, indices, width, latest_levels(config, basket, day), now, capital)
     result = Scan(basket.upper(), day, now.strftime("%H:%M"), indices, width, rows, alerts, replan)
+    result.quotes = {s: live[s] for s in symbols if s in live}
 
     if capture is not None:
         try:
@@ -285,16 +289,31 @@ def run(config: dict, basket: str = "VN30", book=None, day: str | None = None, r
         result.review = daily.review_holdings(llm, result.review_holdings, day, book.cash, capital, context,
                                               session=f"at {result.at}, during the session of")
 
-    body = daily.read_day(config, basket, day)
-    kept = body.get("scans") or {"runs": 0, "alerts": []}
-    seen = {f"{a['symbol']}:{a['kind']}:{a['level']}" for a in kept["alerts"]}
-    for a in alerts:
-        a.new = a.key not in seen
-    kept["alerts"] += [{"at": result.at, "level": a.level, "symbol": a.symbol, "kind": a.kind, "message": a.message}
-                       for a in alerts if a.new]
-    kept.update(runs=kept["runs"] + 1, last_at=result.at, replan=replan, width=width, indices=indices)
-    if result.review is not None:
-        kept["review"] = {"at": result.at, **result.review.model_dump()}
-    daily.write_top(config, basket, day, "scans", kept)
+    def merge(kept):
+        kept = kept or {"runs": 0, "alerts": []}
+        seen = {f"{a['symbol']}:{a['kind']}:{a['level']}" for a in kept["alerts"]}
+        for a in alerts:
+            a.new = a.key not in seen
+        kept["alerts"] += [{"at": result.at, "level": a.level, "symbol": a.symbol, "kind": a.kind, "message": a.message}
+                           for a in alerts if a.new]
+        # A scan that read no price still adds its point, with empty prices: the chart shows the gap.
+        # Two scans in the same minute leave one point, and a slow
+        # scan merging late still leaves the points sorted by time.
+        point = {"at": result.at, "prices": {s: q["price"] for s, q in result.quotes.items() if q.get("price")}}
+        points = kept.get("points") or []
+        earlier = next((p for p in points if p["at"] == result.at), None)
+        if earlier and earlier["prices"] and not point["prices"]:
+            point = earlier                 # the same minute already has prices: an empty point adds nothing
+        points = sorted([p for p in points if p["at"] != result.at] + [point], key=lambda p: p["at"])
+        kept["runs"] = kept["runs"] + 1
+        kept["points"] = points
+        kept["alerts"].sort(key=lambda a: a["at"])
+        if result.at >= (kept.get("last_at") or ""):      # a slow scan merging late keeps the newer snapshot
+            kept.update(last_at=result.at, replan=replan, width=width, indices=indices)
+            if result.review is not None:
+                kept["review"] = {"at": result.at, **result.review.model_dump()}
+        return kept
+
+    daily.update_top(config, basket, day, "scans", merge)
     daily._sync_warehouse(config, basket, day)
     return result

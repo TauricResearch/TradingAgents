@@ -774,6 +774,70 @@ def collect(
         console.print(f"[dim]{collector.db_path(config)} ({collector.db_path(config).stat().st_size / 1e6:.1f} MB)[/dim]")
 
 
+def _print_service(s) -> None:
+    label = {"docgraph": "DocGraph", "telegram": "Bot Telegram"}[s.name]
+    note = {"not running": "chưa chạy", "stopped": "đã tắt", "was not started by `up`": "không do `up` bật"}.get(s.note, s.note)
+    if s.running:
+        console.print(f"[green]{label}: đang chạy[/green] (pid {s.pid}){escape(' ' + note) if note else ''}")
+    elif s.foreign:
+        console.print(f"[yellow]{label}: đang chạy, nhưng do nơi khác bật[/yellow]; `down` sẽ không tắt nó ({escape(s.note)})")
+    else:
+        console.print(f"{label}: {escape(note)}")
+
+
+def _print_status(config) -> None:
+    from tradingagents import services
+
+    _print_service(services.docgraph_state(config))
+    _print_service(services.telegram_state(config))
+    signed_in, left = services.tcbs_expiry()
+    left = {"not signed in": "chưa đăng nhập", "expired": "đã hết hạn"}.get(left, left.replace(" left", " còn lại"))
+    console.print(f"TCBS: {left}" if signed_in else f"[yellow]TCBS: {left}[/yellow]; chạy `tradingagents login tcbs`")
+    free, low = services.free_disk(config)
+    text = f"Ổ đĩa: còn {free / 1e9:.1f} GB"
+    console.print(f"[yellow]{text}[/yellow]" if low else text)
+    console.print(f"Log: {services.services_dir(config)}")
+
+
+@app.command()
+def up(
+    telegram_bot: Annotated[bool, typer.Option("--telegram", help="Start the Telegram bot too")] = False,
+    basket: Annotated[str, typer.Option("--basket", help="VN30")] = "VN30",
+    portfolio: Annotated[str, typer.Option("--portfolio", help="The bot's account: 'tcbs' or a JSON file")] = "tcbs",
+):
+    """Start the DocGraph server, and with --telegram the bot, apart from this terminal. Nothing else: the
+    routines stay yours to run."""
+    from tradingagents import services
+    from tradingagents.dataflows.config import get_config
+
+    config = get_config()
+    console.print("Đang bật DocGraph (có thể mất tới 90 giây)...")
+    _print_service(services.start_docgraph(config))
+    if telegram_bot:
+        _print_service(services.start_telegram(config, basket.upper(), portfolio.strip().lower()))
+    console.print()
+    _print_status(config)
+
+
+@app.command()
+def down():
+    """Stop what `up` started. A DocGraph started elsewhere keeps running."""
+    from tradingagents import services
+    from tradingagents.dataflows.config import get_config
+
+    config = get_config()
+    for name in ("telegram", "docgraph"):
+        _print_service(services.stop(config, name))
+
+
+@app.command()
+def status():
+    """DocGraph, the bot, how long the TCBS sign-in has left and the free disk. It starts nothing."""
+    from tradingagents.dataflows.config import get_config
+
+    _print_status(get_config())
+
+
 @app.command()
 def telegram(
     basket: Annotated[str, typer.Option("--basket", help="VN30")] = "VN30",
@@ -1157,6 +1221,57 @@ def research_ingest(
                       "" if note is None else note.kind, escape(calls), f"[yellow]{escape(problem)}[/yellow]" if problem else "")
     console.print(table)
     console.print(f"Notes in {root / 'reports'}; the originals in {root / 'archive'}.")
+
+
+@app.command()
+def ui(
+    basket: Annotated[str, typer.Argument(help="VN30")] = "VN30",
+    port: Annotated[int, typer.Option("--port", help="The port on 127.0.0.1")] = 8700,
+    open_page: Annotated[bool, typer.Option("--open/--no-open", help="Open the page in a browser")] = False,
+):
+    """The web UI on this machine: the overview, the real account's profit and loss, and the
+    system's state, with a scan every 2 minutes in the session (no model). Read only: it places
+    no order."""
+    import socket
+    import threading
+    import webbrowser
+
+    try:
+        import uvicorn
+
+        from tradingagents.ui.app import DIST, HOST, create_app
+        from tradingagents.ui.replay import ReplayEngine
+        from tradingagents.ui.runner import CommandRunner
+        from tradingagents.ui.scanloop import ScanLoop
+    except ImportError as exc:
+        if exc.name not in {"fastapi", "uvicorn", "starlette"}:
+            raise
+        console.print('[red]Giao diện cần extra "ui": uv pip install --python .venv/bin/python -e ".[ui]"[/red]')
+        raise typer.Exit(code=1) from None
+    from tradingagents.dataflows.config import get_config
+
+    if not (DIST / "index.html").is_file():
+        console.print(f"[red]Chưa build giao diện ({DIST}): chạy `npm install && npm run build` trong thư mục ui/.[/red]")
+        raise typer.Exit(code=1)
+    with socket.socket() as probe:
+        if probe.connect_ex((HOST, port)) == 0:
+            console.print(f"[red]Cổng {port} đang được dùng: chọn cổng khác bằng --port.[/red]")
+            raise typer.Exit(code=1)
+    config = get_config()
+    loop = ScanLoop(config, basket.upper())
+    replay = ReplayEngine()
+    runner = CommandRunner(portfolio="tcbs")
+    loop.start()
+    url = f"http://{HOST}:{port}"
+    console.print(f"Giao diện TradingAgents: {url} (Ctrl+C để dừng). Trong phiên, quét mỗi 2 phút, không gọi model.")
+    if open_page:
+        threading.Timer(1.0, webbrowser.open, args=(url,)).start()
+    try:
+        # An open tab holds an endless stream: without a limit, Ctrl+C would wait for it forever.
+        uvicorn.run(create_app(config, basket.upper(), loop, replay=replay, runner=runner),
+                    host=HOST, port=port, log_level="warning", timeout_graceful_shutdown=2)
+    finally:
+        loop.stop()
 
 
 @app.command(name="screen-backtest")

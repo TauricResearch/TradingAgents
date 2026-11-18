@@ -43,6 +43,7 @@ def _own_file_locations():
     os.environ["TRADINGAGENTS_WAREHOUSE_PATH"] = os.path.join(home, "data", "tradingagents.db")
     os.environ["TRADINGAGENTS_MARKET_DB_PATH"] = os.path.join(home, "data", "market.db")
     os.environ["TRADINGAGENTS_RESEARCH_DIR"] = os.path.join(home, "research")
+    os.environ["TRADINGAGENTS_SERVICES_DIR"] = os.path.join(home, "run")
 
 
 _own_file_locations()
