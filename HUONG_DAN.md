@@ -576,6 +576,21 @@ Mỗi ô là một lượt phân tích đầy đủ, tốn token. Kết quả ch
 
 ---
 
+## 7b. Theo dõi bằng Lookout
+
+Khi máy có cài `lookout` (SDK của Lookout), mỗi lần chạy `rank`, `morning`, `evening`, `scan`,
+`research-ingest` hay phân tích một mã hiện thành một run riêng trên Lookout, mang đúng tên lệnh. Mọi lần
+gọi model của lần chạy đó (kèm token và chi phí) nằm bên dưới run, cùng các bước lấy dữ liệu dưới dạng
+`tool.*`: `tool.screen`, `tool.listing_metrics`, `tool.index_bars`, `tool.world_markets`, `tool.news`,
+`tool.market_views`, `tool.recall`, `tool.prior_calls`, `tool.broker_views`, `tool.overnight_news`,
+`tool.market_commentary`, `tool.quotes` (tham số, thời gian, lỗi và 2.000 ký tự đầu của kết quả). Phân tích
+sâu chạy trong `morning` hay `rank` nằm dưới run của lệnh đó. `scan` chỉ thành một run khi có `--review`
+(lần quét có gọi model); các lần quét 2 phút của giao diện web không tạo run. Bảng bên trái của run
+hiện input (tham số của lệnh: rổ, ngày, tuỳ chọn; config và danh mục chỉ ghi tên kiểu) và output (2.000 ký tự
+đầu của kết quả); `scan --review` và phân tích một mã qua giao diện web chưa ghi phần này. Collector đọc ở `LOOKOUT_ENDPOINT` (mặc định `http://127.0.0.1:4318`).
+
+Không cài Lookout, hoặc collector không chạy, thì các lệnh chạy như cũ, chỉ không có trace.
+
 ## 8. Kiểm tra mã nguồn
 
 ```bash

@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import tradingagents
+from tradingagents import tracing
 from tradingagents.agents.context import build_instrument_context, resolve_instrument_identity
 from tradingagents.agents.rating import run_rating
 from tradingagents.dataflows.config import run_config, run_config_context, set_config
@@ -168,6 +169,7 @@ class TradingAgentsGraph:
             f"settings={digest}",
         ])
 
+    @tracing.run("analyze")
     def propagate(self, company_name, trade_date, asset_type: str = "stock", portfolio=None):
         """Run the trading agents graph for a company on a specific date.
 
@@ -434,7 +436,7 @@ class TradingAgentsGraph:
                 if state is not None:
                     final_state.update(state)
         else:
-            final_state = self.graph.invoke(graph_input, **args)
+            final_state = self.graph.invoke(graph_input, **self._with_callbacks(args))
 
         self.record_decision(company_name, trade_date, final_state)
 
@@ -454,12 +456,14 @@ class TradingAgentsGraph:
         analysts' reports only when the slowest has finished, so their messages
         and reports come from their own finished steps ("tasks") as they happen.
         """
-        args = {**args, "stream_mode": ["values", "tasks"]}
+        args = self._with_callbacks({**args, "stream_mode": ["values", "tasks"]})
         # The graph's own config serves every tool call, as in propagate(), even
         # when the process-wide config has changed since. Each step runs in the
         # run's context, so the caller keeps its own between steps.
         context = run_config_context(self.config)
         stream = context.run(self.graph.stream, graph_input, subgraphs=True, **args)
+        run = tracing.run("analyze")
+        run.__enter__()
         try:
             while (step := context.run(next, stream, None)) is not None:
                 namespace, mode, chunk = step
@@ -473,6 +477,12 @@ class TradingAgentsGraph:
                     yield chunk.get("messages", []), chunk
         finally:
             context.run(stream.close)
+            run.__exit__(None, None, None)
+
+    def _with_callbacks(self, args: dict) -> dict:
+        """The graph's args with the run's callbacks, so its chains and tool calls are traced too."""
+        callbacks = tracing.with_tracing(getattr(self, "callbacks", None))
+        return {**args, "config": {**args.get("config", {}), "callbacks": callbacks}} if callbacks else args
 
     def _log_state(self, trade_date, final_state):
         """Write a run's final state to JSON under the run's own ticker."""

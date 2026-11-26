@@ -37,6 +37,7 @@ from urllib.parse import parse_qsl, unquote, urlencode, urljoin, urlsplit, urlun
 import requests
 from pydantic import BaseModel, Field
 
+from tradingagents import tracing
 from tradingagents.agents.context import get_language_instruction
 from tradingagents.agents.structured import NO_EXTERNAL_TOOLS
 from tradingagents.dataflows.files import write_json
@@ -211,6 +212,7 @@ def _clean_note(note: ResearchNote, fallback_date: str) -> ResearchNote:
         "mentions": [m for m in mentions if _SYMBOL.fullmatch(m.symbol) and m.symbol not in rated][:12]})
 
 
+@tracing.run("research")
 def ingest(config: dict, llm=None, inbox: Path | None = None, reread: bool = False,
            only: list[str] | None = None) -> list[tuple[str, ResearchNote | None, str]]:
     """Read every report in the inbox into a note; returns ``(file, note, problem)`` for each,

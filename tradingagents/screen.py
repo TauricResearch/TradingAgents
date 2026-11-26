@@ -34,6 +34,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from tradingagents import tracing
 from tradingagents.dataflows.config import get_config
 from tradingagents.dataflows.errors import VendorError
 from tradingagents.dataflows.files import replace_file
@@ -346,6 +347,7 @@ def metrics_as_of(data: dict, as_of: str, quote: dict | None = None) -> dict:
     return out
 
 
+@tracing.tool("listing_metrics")
 def listing_metrics(code: str, quote: dict | None = None, as_of: str | None = None) -> dict:
     """Every number the scorer reads for one listing as of a date (today by default);
     a missing source leaves its factors None and is named in ``notes``."""
@@ -436,6 +438,7 @@ def _cache_path(basket: str, as_of: str) -> Path:
     return Path(get_config()["data_cache_dir"]) / f"screen-{basket.upper()}-{as_of}.json"
 
 
+@tracing.tool("screen")
 def run_screen(basket: str = "VN30", as_of: str | None = None, refresh: bool = False,
                progress=None) -> list[dict]:
     """Score the basket as of ``as_of`` (today by default); cached per day. ``progress``

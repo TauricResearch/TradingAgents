@@ -31,7 +31,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from tradingagents import global_markets, guard, paper, rank, research, screen
+from tradingagents import global_markets, guard, paper, rank, research, screen, tracing
 from tradingagents.agents.context import get_language_instruction
 from tradingagents.agents.structured import NO_EXTERNAL_TOOLS, ask_model
 
@@ -326,6 +326,7 @@ class Evening:
     reports: research.Scan | None = None                   # the broker's list, looked at this evening
 
 
+@tracing.run("evening")
 def evening(config: dict, basket: str = "VN30", book=None, today: str | None = None,
             index_bars: Callable | None = None, price: Callable | None = None,
             rows: list[dict] | None = None, holdings: bool = True, llm=None, metrics: Callable | None = None,
@@ -535,6 +536,7 @@ def _since(day: str) -> str:
     return (d - timedelta(days=3 if d.weekday() == 0 else 1)).isoformat()
 
 
+@tracing.tool("overnight_news")
 def overnight_news(symbols: list[str], day: str, fetch: Callable | None = None) -> dict[str, list[str]]:
     """Each listing's headlines since the last session."""
     from tradingagents.dataflows.router import route_to_vendor
@@ -572,6 +574,7 @@ Return no alert when nothing matters.
     return [a for a in (answer.alerts if answer else []) if a.symbol.upper() in known]
 
 
+@tracing.tool("market_commentary")
 def _commentary(start: str, end: str) -> str:
     from tradingagents.dataflows.vendors import vnnews
 
@@ -676,6 +679,7 @@ Rules:
     return review.model_copy(update={"positions": [p for p in review.positions if p.symbol.upper() in known]})
 
 
+@tracing.run("morning")
 def morning(config: dict, basket: str = "VN30", book=None, today: str | None = None, news: bool = True,
             llm=None, index_bars: Callable | None = None, price: Callable | None = None,
             fetch_news: Callable | None = None, world_closes: Callable | None = None,

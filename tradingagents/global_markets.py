@@ -9,6 +9,8 @@ import logging
 from collections.abc import Callable
 from datetime import date, timedelta
 
+from tradingagents import tracing
+
 logger = logging.getLogger(__name__)
 
 # (name, Yahoo symbol, kind): an index or a price moves in percent, a yield in basis points.
@@ -35,6 +37,7 @@ def _since(series, kind: str, sessions: int) -> float | None:
     return (last - before) * 100 if kind == "yield" else last / before - 1
 
 
+@tracing.tool("world_markets")
 def snapshot(day: str, closes: Callable | None = None) -> list[dict]:
     """Each market's last close before ``day`` (a session still trading on ``day`` is not
     closed), its date, its change from the close before and over ``TREND_SESSIONS`` (None with

@@ -19,12 +19,13 @@ and each scan with a TCBS account also captures the day's executions.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from tradingagents import daily, rank
+from tradingagents import daily, rank, tracing
 
 logger = logging.getLogger(__name__)
 
@@ -83,6 +84,7 @@ def _quote(row: dict) -> dict:
             "foreign_sell": n(row.get("sellForeignQtty"))}
 
 
+@tracing.tool("quotes")
 def quotes(basket: str, symbols: list[str]) -> dict[str, dict]:
     """Live quotes of the basket, in one request, and of the other ``symbols``; in VND."""
     from tradingagents.dataflows.vendors import tcbs
@@ -244,7 +246,13 @@ def evaluate(w: rank.Watch | None, held: dict[str, dict], table: dict[str, dict]
 
 # --- a scan ----------------------------------------------------------------------------------------
 
-def run(config: dict, basket: str = "VN30", book=None, day: str | None = None, review: bool = False, llm=None,
+def run(*args, review: bool = False, **kwargs) -> Scan:
+    """One scan (see ``_scan``); a Lookout run only with ``review``, the one scan that calls a model."""
+    with tracing.run("scan") if review else contextlib.nullcontext():
+        return _scan(*args, review=review, **kwargs)
+
+
+def _scan(config: dict, basket: str = "VN30", book=None, day: str | None = None, review: bool = False, llm=None,
         table: Callable | None = None, index_bars: Callable | None = None, capture: Callable | None = None,
         metrics: Callable | None = None, fetch_news: Callable | None = None) -> Scan:
     """One scan: read, evaluate, mark what is new since the day's earlier scans, record."""

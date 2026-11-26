@@ -49,7 +49,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from tradingagents import screen
+from tradingagents import screen, tracing
 from tradingagents.agents.context import get_language_instruction
 from tradingagents.agents.rating import extract_rating
 from tradingagents.agents.structured import NO_EXTERNAL_TOOLS, ask_model, ask_text
@@ -225,6 +225,7 @@ def held_codes(book) -> list[str]:
     return codes
 
 
+@tracing.tool("news")
 def _news(symbol: str, as_of: str) -> str:
     from tradingagents.dataflows.router import route_to_vendor
 
@@ -253,6 +254,7 @@ def _memory_entries(config: dict) -> list[dict]:
         return []
 
 
+@tracing.tool("prior_calls")
 def _prior_calls(symbol: str, as_of: str, config: dict, entries: list[dict] | None = None) -> str:
     """The listing's latest calls before ``as_of``, each with its outcome and lesson once settled."""
     from tradingagents.memory.docgraph import DocgraphMemory
@@ -264,6 +266,7 @@ def _prior_calls(symbol: str, as_of: str, config: dict, entries: list[dict] | No
         return ""
 
 
+@tracing.tool("recall")
 def _recall(ticker: str, as_of: str, config: dict, entries: list[dict] | None = None, query: str | None = None) -> str:
     """Passages of earlier analyses of ``ticker`` (or rankings of a basket) from DocGraph, dated
     before ``as_of``; empty when DocGraph is off or cannot be read."""
@@ -353,6 +356,7 @@ setup and the two with the worst, with their numbers. Note how heavily the baske
 INDICES = ("VNINDEX", "VN30")
 
 
+@tracing.tool("index_bars")
 def _index_bars(code: str, as_of: str):
     from tradingagents.dataflows.vendors import vnstock_source as vs
 
@@ -419,6 +423,7 @@ def regime_table(indices: dict[str, dict], width: dict) -> str:
     return "\n".join(lines)
 
 
+@tracing.tool("market_views")
 def market_views(as_of: str, days: int = 3, config: dict | None = None) -> str:
     """Analysts' and experts' views on the Vietnamese market in the press over the last few days,
     and, with ``config``, the brokers' strategy and sector reports of the last month from the research notes."""
@@ -528,6 +533,7 @@ def price_line(row: dict) -> str:
     return "Price (VND): " + ", ".join(parts)
 
 
+@tracing.tool("broker_views")
 def broker_views(config: dict, symbol: str, as_of: str, row: dict | None = None) -> str:
     """The brokers' current calls on the listing from the research notes; empty when none."""
     from tradingagents import research
@@ -1246,6 +1252,7 @@ class Ranking:
     regime: str = ""
 
 
+@tracing.run("rank")
 def run(basket: str = "VN30", as_of: str | None = None, top: int = 10, size: int = 15, deep: int = 0,
         context: bool = True, book=None, config: dict | None = None, max_sector_pct: float = MAX_SECTOR_PCT,
         progress: Callable[[str], None] | None = None, stance: bool = True,
