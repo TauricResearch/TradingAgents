@@ -47,12 +47,12 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field
 
 from tradingagents import screen
 from tradingagents.agents.context import get_language_instruction
 from tradingagents.agents.rating import extract_rating
-from tradingagents.agents.structured import NO_EXTERNAL_TOOLS, bind_structured, invoke_structured
+from tradingagents.agents.structured import NO_EXTERNAL_TOOLS, ask_model, ask_text
 
 logger = logging.getLogger(__name__)
 
@@ -197,26 +197,6 @@ class RankingDecision(BaseModel):
     risks: str = Field(description="What would make this ranking wrong, and the signal to watch")
 
 
-def ask_model(llm, prompt: str, schema: type[BaseModel], name: str):
-    """A typed answer: structured output, else the model's JSON read back, else None."""
-    result = invoke_structured(bind_structured(llm, schema, name), prompt, name)
-    if result is not None:
-        return result
-    reply = llm.invoke(prompt + "\n\nAnswer with one JSON object only, matching this JSON schema:\n"
-                       + json.dumps(schema.model_json_schema(), ensure_ascii=False)).content
-    match = re.search(r"\{.*\}", reply if isinstance(reply, str) else str(reply), re.S)
-    try:
-        return schema.model_validate_json(match.group(0)) if match else None
-    except ValidationError as exc:
-        logger.warning("%s: the answer did not match its schema: %s", name, exc)
-        return None
-
-
-def _text(llm, prompt: str) -> str:
-    content = llm.invoke(prompt).content
-    return content if isinstance(content, str) else str(content)
-
-
 # --- inputs -------------------------------------------------------------------------------------
 
 def _book_text(book) -> str:
@@ -343,7 +323,7 @@ def _macro_data(as_of: str) -> str:
 
 def market_context(llm, rows: list[dict], as_of: str) -> tuple[str, str]:
     """The macro and the sector reports, written once for the whole basket."""
-    macro = _text(llm, f"""You are the Macro Analyst for a Vietnam equity committee ranking the VN30 as of {as_of}.
+    macro = ask_text(llm, f"""You are the Macro Analyst for a Vietnam equity committee ranking the VN30 as of {as_of}.
 From the data below, write a short brief (under about 250 words) on what the market environment favours:
 rates and credit, the dong, growth and inflation, foreign flows, and the news that matters for listed
 companies. End with three bullets: which kinds of listings this environment favours, which it hurts, and
@@ -352,7 +332,7 @@ the one macro risk to watch in the next month.
 {_macro_data(as_of)}
 
 {NO_EXTERNAL_TOOLS}""" + get_language_instruction())
-    sectors = _text(llm, f"""You are the Sector Analyst for the same committee, as of {as_of}.
+    sectors = ask_text(llm, f"""You are the Sector Analyst for the same committee, as of {as_of}.
 The screen's numbers by sector (mean over each sector's listings in the basket):
 
 {sector_table(rows)}
@@ -647,7 +627,7 @@ def committee(quick_llm, deep_llm, brief: str, top: int, max_sector_pct: float) 
     """The ranking debate: two advocates, a portfolio critic, then a judge on the cut line."""
     rule = (f"Rank the best {top} for the next one to three months. Every claim carries its number from the brief. "
             "Where an earlier ranking's pick lost to the basket, say what is different before backing it again.")
-    growth = _text(quick_llm, f"""You are the Growth Advocate on a committee choosing the {top} best listings of the shortlist.
+    growth = ask_text(quick_llm, f"""You are the Growth Advocate on a committee choosing the {top} best listings of the shortlist.
 Argue for the listings with the strongest profit growth and price momentum, and against those whose growth is
 fading. Give your ordered top {top}, one line each, then the two strongest names you left out and why.
 {rule}
@@ -655,7 +635,7 @@ fading. Give your ordered top {top}, one line each, then the two strongest names
 {brief}
 
 {NO_EXTERNAL_TOOLS}""" + get_language_instruction())
-    value = _text(quick_llm, f"""You are the Value Advocate on the same committee.
+    value = ask_text(quick_llm, f"""You are the Value Advocate on the same committee.
 Argue for the listings cheapest for their quality (P/E, P/B against ROE and growth), and against the expensive
 ones whose price already counts on everything going right. Give your ordered top {top}, one line each, then the
 two strongest names you left out and why. Answer the Growth Advocate where you disagree.
@@ -667,7 +647,7 @@ Growth Advocate:
 {brief}
 
 {NO_EXTERNAL_TOOLS}""" + get_language_instruction())
-    critic = _text(deep_llm, f"""You are the Portfolio Critic. Attack both lists as a portfolio, not as names:
+    critic = ask_text(deep_llm, f"""You are the Portfolio Critic. Attack both lists as a portfolio, not as names:
 one sector above {max_sector_pct:.0f}% of the weight, names that would fall together for the same reason,
 listings too illiquid for the size, overlap with what is already held, and any pick backed only by momentum
 in a falling market or only by cheapness with no catalyst. Propose the swaps that fix it, each as "out X, in Y"
@@ -682,7 +662,7 @@ Value Advocate:
 {brief}
 
 {NO_EXTERNAL_TOOLS}""" + get_language_instruction())
-    judge = _text(deep_llm, f"""You are the judge on the cut line. Take the names that at least one advocate puts in
+    judge = ask_text(deep_llm, f"""You are the judge on the cut line. Take the names that at least one advocate puts in
 the top {top} and another leaves out, and those the critic swaps. Compare them in pairs ("A or B?"), each
 decided in two or three sentences on the evidence, and end with the names that belong in the top {top}.
 
@@ -945,7 +925,7 @@ def _lesson(llm, ranking: dict) -> str:
              f"{_signed(o['returns'].get(p['symbol']))}" for p in ranking["picks"]]
     others = sorted(((s, v) for s, v in o["returns"].items() if s not in {p["symbol"] for p in ranking["picks"]}),
                     key=lambda kv: -kv[1])[:5]
-    return _text(llm, f"""A committee ranked the {ranking['basket_name']} on {ranking['as_of']}. Over the next {HOLDING} sessions:
+    return ask_text(llm, f"""A committee ranked the {ranking['basket_name']} on {ranking['as_of']}. Over the next {HOLDING} sessions:
 {chr(10).join(lines)}
 Weighted picks {o['picks_return']:+.1%}, basket mean {o['basket_return']:+.1%}, VN30 ETF {_signed(o['benchmark_return'])}.
 {_stance_line(ranking)}Best listings it left out: {', '.join(f'{s} {v:+.1%}' for s, v in others)}.

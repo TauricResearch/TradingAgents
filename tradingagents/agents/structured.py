@@ -18,11 +18,13 @@ all three agents log the same warnings when fallback fires.
 
 from __future__ import annotations
 
+import json
 import logging
+import re
 from collections.abc import Callable
 from typing import Any, TypeVar
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 logger = logging.getLogger(__name__)
 
@@ -93,3 +95,24 @@ def invoke_structured_or_freetext(
     if result is not None:
         return render(result)
     return plain_llm.invoke(prompt).content
+
+
+def ask_model(llm, prompt: str, schema: type[BaseModel], name: str):
+    """A typed answer: structured output, else the model's JSON read back, else None."""
+    result = invoke_structured(bind_structured(llm, schema, name), prompt, name)
+    if result is not None:
+        return result
+    reply = llm.invoke(prompt + "\n\nAnswer with one JSON object only, matching this JSON schema:\n"
+                       + json.dumps(schema.model_json_schema(), ensure_ascii=False)).content
+    match = re.search(r"\{.*\}", reply if isinstance(reply, str) else str(reply), re.S)
+    try:
+        return schema.model_validate_json(match.group(0)) if match else None
+    except ValidationError as exc:
+        logger.warning("%s: the answer did not match its schema: %s", name, exc)
+        return None
+
+
+def ask_text(llm, prompt: str) -> str:
+    """The model's answer as text."""
+    content = llm.invoke(prompt).content
+    return content if isinstance(content, str) else str(content)

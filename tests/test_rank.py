@@ -8,6 +8,7 @@ import pandas as pd
 import pytest
 
 from tradingagents import rank
+from tradingagents.agents import structured
 
 
 class FakeLLM:
@@ -100,8 +101,13 @@ def test_sectors_and_the_sector_table():
 def test_a_model_without_structured_output_is_read_from_its_json():
     card = {"symbol": "HDB", "verdict": "candidate", "conviction": 4, "thesis": "t", "strengths": [], "risks": []}
     llm = FakeLLM(lambda p, s: "Here it is: " + json.dumps(card), structured=False)
-    assert rank.ask_model(llm, "card?", rank.Card, "Card").verdict == "candidate"
-    assert rank.ask_model(FakeLLM(lambda p, s: "no json", structured=False), "x", rank.Card, "Card") is None
+    assert structured.ask_model(llm, "card?", rank.Card, "Card").verdict == "candidate"
+    assert structured.ask_model(FakeLLM(lambda p, s: "no json", structured=False), "x", rank.Card, "Card") is None
+
+
+@pytest.mark.unit
+def test_ask_text_returns_a_string_for_list_content():
+    assert structured.ask_text(SimpleNamespace(invoke=lambda p: SimpleNamespace(content=["a"])), "x") == "['a']"
 
 
 @pytest.mark.unit

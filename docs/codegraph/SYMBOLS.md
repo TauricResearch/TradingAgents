@@ -269,7 +269,8 @@ Every class (with its public methods) and top-level function: `L<line>` and its 
 - L923 `def morning_parts(r)` The morning's report in reading order, as ``reporting`` lays sections out.
 - L960 `def reports_markdown(scan)` What the evening's look at the broker's list found, with what it could not do in plain view.
 - L971 `def evening_parts(r)` The evening's report in reading order.
-- L1007 `def write_report(config, kind, basket, day, parts)` The routine's report as markdown in ``final_reports_dir`` (DAILY-<BASKET>-<kind>_<date>_<time>.md, for DocGra…
+- L1010 `def write_parts_dir(dir_path, header, parts)` Write *parts* as a directory tree with an ``_index.md`` at the root.
+- L1038 `def write_report(config, kind, basket, day, parts)` The routine's report as a directory in ``final_reports_dir`` and as an HTML page under ``results_dir/reports`…
 
 ## tradingagents/default_config.py
 
@@ -365,76 +366,74 @@ Every class (with its public methods) and top-level function: `L<line>` and its 
 - L168 `class MarketStance(BaseModel)` The strategist's answer to "how much goes in, and when".
   - L184 `.target_pct` The exposure once every tranche has triggered, at most 100.
 - L189 `class RankingDecision(BaseModel)` The CIO's ranking.
-- L200 `def ask_model(llm, prompt, schema, name)` A typed answer: structured output, else the model's JSON read back, else None.
-- L215 `def _text(llm, prompt)`
-- L222 `def _book_text(book)` The holdings the ranking works against, or nothing.
-- L232 `def held_codes(book)` The listings held (stock codes, not futures), in the book's order.
-- L248 `def _news(symbol, as_of)`
-- L265 `def _memory_entries(config)` The memory log's entries (decisions, their outcomes and lessons), or none.
-- L276 `def _prior_calls(symbol, as_of, config, entries)` The listing's latest calls before ``as_of``, each with its outcome and lesson once settled.
-- L287 `def _recall(ticker, as_of, config, entries, query)` Passages of earlier analyses of ``ticker`` (or rankings of a basket) from DocGraph, dated before ``as_of``; e…
-- L302 `def sector_table(rows)` The screen's numbers by sector: listings, mean 20/60-day return, foreign flow, P/E, profit growth.
-- L324 `def _macro_data(as_of)` Vietnam's macro series from the World Bank, and the week's news, as of the date.
-- L344 `def market_context(llm, rows, as_of)` The macro and the sector reports, written once for the whole basket.
-- L376 `def _index_bars(code, as_of)`
-- L384 `def index_metrics(bars)` An index's trend from its daily bars: the screen's returns and averages, the fall from its high of the past y…
-- L402 `def breadth(rows)` The basket's breadth from the screen: the share of listings above their 50- and 200-day averages and up over…
-- L416 `def regime_table(indices, width)` The numbers the strategist reads, as two small tables.
-- L442 `def market_views(as_of, days, config)` Analysts' and experts' views on the Vietnamese market in the press over the last few days, and, with ``config…
-- L463 `def strategist(llm, regime, context, book_text, history, as_of, recalled, views)` How much of the capital goes into stocks now, the tranches to add and the signal to cut.
-- L498 `def render_stance(stance)`
-- L512 `def card_prompt(row, news, prior, context, as_of, brokers)`
-- L535 `def _pct(value)`
-- L539 `def price_line(row)` The listing's price and its 50- and 200-day averages in VND, for entry zones and stops.
-- L551 `def broker_views(config, symbol, as_of, row)` The brokers' current calls on the listing from the research notes; empty when none.
-- L562 `def write_card(llm, row, as_of, config, context, entries)` One listing's card; a model that fails leaves a watch card from the screen alone.
-- L574 `def shortlist(rows, cards, size)` Candidates first, then the watch list, each by conviction and then the screen.
-- L586 `def render_card(card, row)`
-- L601 `def dossier(symbol, as_of, config, book, analysts)` The analysts and the bull/bear debate up to the Research Manager's plan; not logged as a decision.
-- L616 `def _listing_block(symbol, row, card, brokers)`
-- L622 `def committee_brief(symbols, rows, cards, dossiers, context, book_text, history, recalled, held, brokers)` Everything the committee and the CIO read about the shortlist: with ``recalled``, the passages of each listin…
-- L646 `def committee(quick_llm, deep_llm, brief, top, max_sector_pct)` The ranking debate: two advocates, a portfolio critic, then a judge on the cut line.
-- L706 `def cio(deep_llm, brief, debate, top, max_sector_pct, as_of, stance)`
-- L741 `def buy_on(pick)` The tranche a pick waits for, 0 when it is bought now.
-- L755 `def action(pick)` What to do with the pick: buy, add, hold or trim.
-- L768 `def allocate(picks, stance, met)` Each pick's share of the total capital, in percent, once the tranches in ``met`` have triggered: the part put…
-- L791 `def _symbol(p)`
-- L795 `def _weight(p)`
-- L799 `def render_decision(decision, stance)`
-- L822 `def rankings_dir(config)`
-- L826 `def load_rankings(config, basket)` The basket's rankings, oldest first: by the date ranked, then by when the file was written (a name's time is…
-- L838 `def ranking_history(config, basket, as_of, keep)` The latest rankings made before ``as_of``, with outcomes and lessons known by then.
-- L869 `def _signed(value)`
-- L873 `def settle(config, basket, quick_llm, today, load, benchmark)` Measure every ranking whose picks have traded ``HOLDING`` sessions; return how many were settled.
-- L934 `def _stance_line(ranking)`
-- L942 `def _lesson(llm, ranking)`
-- L963 `def hanoi_now()`
-- L967 `def session_open(day, now)` Whether ``day``'s session has begun and its close is not final yet (09:00 to 15:00, Hanoi).
-- L973 `def session_closed(day, now)` Whether ``day``'s close is final: an earlier day, or that day from 15:00.
-- L980 `def closed_bars(bars, day, now)` The bars whose close is final: without ``day``'s, which is a live price until 15:00.
-- L989 `def first_hit(bars, after, rule)` The close after ``after`` that completes the rule's run of closes, as a date; None while it has not.
-- L1007 `class Trigger`
-  - L1018 `.checkable`
-  - L1022 `.distance` How far the index's last close is from the level, as a fraction of the close.
-- L1028 `class Watch`
-- L1039 `def journal_dir(config, basket)` Where the evening and morning records of a basket's plan are kept, one file a day.
-- L1044 `def breadth_history(config, basket)` ``(date, breadth)`` of every evening recorded for the basket, oldest first.
-- L1058 `def first_breadth_hit(history, after, rules)` The evening after ``after`` on which every rule has held for its run of evenings.
-- L1070 `def watch(config, basket, today, index_bars, breadth)` The latest ranking's stance checked against the index closes since, and against the evenings' breadth reading…
-- L1130 `def vnd_levels(text)` The VND prices written in ``text`` ("21.600-22.000", "20,700"), in order; index points and percentages (under…
-- L1137 `def last_price(code)` The listing's price in VND: TCBS's last match when signed in, else vnstock's last close.
-- L1154 `class Order`
-  - L1167 `.value`
-- L1172 `class Rebalance`
-  - L1179 `.buys`
-  - L1183 `.sells`
-- L1187 `def rebalance(w, book, price)` The orders that bring the account to the plan's holdings today: each pick to its share of the capital, a list…
-- L1254 `class Ranking`
-- L1269 `def run(basket, as_of, top, size, deep, context, book, config, max_sector_pct, progress, stance, index_bars)` Rank the basket as of ``as_of`` (today by default) and write the report.
-- L1386 `def _guard(fn, failures)`
-- L1398 `def report_parts(result, rows, macro, sectors, dossiers)` The report's sections in reading order, the decision first, as ``reporting`` lays them out: ``(heading, folde…
-- L1432 `def write_report(result, rows, macro, sectors, dossiers, config)` The ranking as markdown in ``final_reports_dir`` (<BASKET>_<date>_<time>.md, for the watcher) and as an HTML…
-- L1460 `def _write_json(result, rows, config)`
+- L202 `def _book_text(book)` The holdings the ranking works against, or nothing.
+- L212 `def held_codes(book)` The listings held (stock codes, not futures), in the book's order.
+- L228 `def _news(symbol, as_of)`
+- L245 `def _memory_entries(config)` The memory log's entries (decisions, their outcomes and lessons), or none.
+- L256 `def _prior_calls(symbol, as_of, config, entries)` The listing's latest calls before ``as_of``, each with its outcome and lesson once settled.
+- L267 `def _recall(ticker, as_of, config, entries, query)` Passages of earlier analyses of ``ticker`` (or rankings of a basket) from DocGraph, dated before ``as_of``; e…
+- L282 `def sector_table(rows)` The screen's numbers by sector: listings, mean 20/60-day return, foreign flow, P/E, profit growth.
+- L304 `def _macro_data(as_of)` Vietnam's macro series from the World Bank, and the week's news, as of the date.
+- L324 `def market_context(llm, rows, as_of)` The macro and the sector reports, written once for the whole basket.
+- L356 `def _index_bars(code, as_of)`
+- L364 `def index_metrics(bars)` An index's trend from its daily bars: the screen's returns and averages, the fall from its high of the past y…
+- L382 `def breadth(rows)` The basket's breadth from the screen: the share of listings above their 50- and 200-day averages and up over…
+- L396 `def regime_table(indices, width)` The numbers the strategist reads, as two small tables.
+- L422 `def market_views(as_of, days, config)` Analysts' and experts' views on the Vietnamese market in the press over the last few days, and, with ``config…
+- L443 `def strategist(llm, regime, context, book_text, history, as_of, recalled, views)` How much of the capital goes into stocks now, the tranches to add and the signal to cut.
+- L478 `def render_stance(stance)`
+- L492 `def card_prompt(row, news, prior, context, as_of, brokers)`
+- L515 `def _pct(value)`
+- L519 `def price_line(row)` The listing's price and its 50- and 200-day averages in VND, for entry zones and stops.
+- L531 `def broker_views(config, symbol, as_of, row)` The brokers' current calls on the listing from the research notes; empty when none.
+- L542 `def write_card(llm, row, as_of, config, context, entries)` One listing's card; a model that fails leaves a watch card from the screen alone.
+- L554 `def shortlist(rows, cards, size)` Candidates first, then the watch list, each by conviction and then the screen.
+- L566 `def render_card(card, row)`
+- L581 `def dossier(symbol, as_of, config, book, analysts)` The analysts and the bull/bear debate up to the Research Manager's plan; not logged as a decision.
+- L596 `def _listing_block(symbol, row, card, brokers)`
+- L602 `def committee_brief(symbols, rows, cards, dossiers, context, book_text, history, recalled, held, brokers)` Everything the committee and the CIO read about the shortlist: with ``recalled``, the passages of each listin…
+- L626 `def committee(quick_llm, deep_llm, brief, top, max_sector_pct)` The ranking debate: two advocates, a portfolio critic, then a judge on the cut line.
+- L686 `def cio(deep_llm, brief, debate, top, max_sector_pct, as_of, stance)`
+- L721 `def buy_on(pick)` The tranche a pick waits for, 0 when it is bought now.
+- L735 `def action(pick)` What to do with the pick: buy, add, hold or trim.
+- L748 `def allocate(picks, stance, met)` Each pick's share of the total capital, in percent, once the tranches in ``met`` have triggered: the part put…
+- L771 `def _symbol(p)`
+- L775 `def _weight(p)`
+- L779 `def render_decision(decision, stance)`
+- L802 `def rankings_dir(config)`
+- L806 `def load_rankings(config, basket)` The basket's rankings, oldest first: by the date ranked, then by when the file was written (a name's time is…
+- L818 `def ranking_history(config, basket, as_of, keep)` The latest rankings made before ``as_of``, with outcomes and lessons known by then.
+- L849 `def _signed(value)`
+- L853 `def settle(config, basket, quick_llm, today, load, benchmark)` Measure every ranking whose picks have traded ``HOLDING`` sessions; return how many were settled.
+- L914 `def _stance_line(ranking)`
+- L922 `def _lesson(llm, ranking)`
+- L943 `def hanoi_now()`
+- L947 `def session_open(day, now)` Whether ``day``'s session has begun and its close is not final yet (09:00 to 15:00, Hanoi).
+- L953 `def session_closed(day, now)` Whether ``day``'s close is final: an earlier day, or that day from 15:00.
+- L960 `def closed_bars(bars, day, now)` The bars whose close is final: without ``day``'s, which is a live price until 15:00.
+- L969 `def first_hit(bars, after, rule)` The close after ``after`` that completes the rule's run of closes, as a date; None while it has not.
+- L987 `class Trigger`
+  - L998 `.checkable`
+  - L1002 `.distance` How far the index's last close is from the level, as a fraction of the close.
+- L1008 `class Watch`
+- L1019 `def journal_dir(config, basket)` Where the evening and morning records of a basket's plan are kept, one file a day.
+- L1024 `def breadth_history(config, basket)` ``(date, breadth)`` of every evening recorded for the basket, oldest first.
+- L1038 `def first_breadth_hit(history, after, rules)` The evening after ``after`` on which every rule has held for its run of evenings.
+- L1050 `def watch(config, basket, today, index_bars, breadth)` The latest ranking's stance checked against the index closes since, and against the evenings' breadth reading…
+- L1110 `def vnd_levels(text)` The VND prices written in ``text`` ("21.600-22.000", "20,700"), in order; index points and percentages (under…
+- L1117 `def last_price(code)` The listing's price in VND: TCBS's last match when signed in, else vnstock's last close.
+- L1134 `class Order`
+  - L1147 `.value`
+- L1152 `class Rebalance`
+  - L1159 `.buys`
+  - L1163 `.sells`
+- L1167 `def rebalance(w, book, price)` The orders that bring the account to the plan's holdings today: each pick to its share of the capital, a list…
+- L1234 `class Ranking`
+- L1249 `def run(basket, as_of, top, size, deep, context, book, config, max_sector_pct, progress, stance, index_bars)` Rank the basket as of ``as_of`` (today by default) and write the report.
+- L1366 `def _guard(fn, failures)`
+- L1378 `def report_parts(result, rows, macro, sectors, dossiers)` The report's sections in reading order, the decision first, as ``reporting`` lays them out: ``(heading, folde…
+- L1412 `def write_report(result, rows, macro, sectors, dossiers, config)` The ranking as a directory in ``final_reports_dir`` (<BASKET>_<date>_<time>/, with _index.md) and as an HTML…
+- L1440 `def _write_json(result, rows, config)`
 
 ## tradingagents/report_html.py
 
@@ -687,9 +686,11 @@ Every class (with its public methods) and top-level function: `L<line>` and its 
 
 ## tradingagents/agents/structured.py
 
-- L42 `def bind_structured(llm, schema, agent_name)` Return ``llm.with_structured_output(schema)`` or ``None`` if unsupported.
-- L59 `def invoke_structured(structured_llm, prompt, agent_name)` Run the structured call; ``None`` when there is none or it fails.
-- L84 `def invoke_structured_or_freetext(structured_llm, plain_llm, prompt, render, agent_name)` Run the structured call and render to markdown; fall back to free-text on any failure.
+- L44 `def bind_structured(llm, schema, agent_name)` Return ``llm.with_structured_output(schema)`` or ``None`` if unsupported.
+- L61 `def invoke_structured(structured_llm, prompt, agent_name)` Run the structured call; ``None`` when there is none or it fails.
+- L86 `def invoke_structured_or_freetext(structured_llm, plain_llm, prompt, render, agent_name)` Run the structured call and render to markdown; fall back to free-text on any failure.
+- L100 `def ask_model(llm, prompt, schema, name)` A typed answer: structured output, else the model's JSON read back, else None.
+- L115 `def ask_text(llm, prompt)` The model's answer as text.
 
 ## tradingagents/agents/tools.py
 
@@ -1138,14 +1139,13 @@ Every class (with its public methods) and top-level function: `L<line>` and its 
 
 ## tradingagents/llm_clients/anthropic_client.py
 
-- L37 `def _supports_effort(model)` Whether Anthropic accepts the ``effort`` parameter for this model.
-- L51 `class NormalizedChatAnthropic(ChatAnthropic)` ChatAnthropic with normalized content output.
-  - L59 `.invoke(input, config, **kwargs)`
-  - L62 `.with_structured_output(schema, *, method, **kwargs)`
-- L73 `class SignedInChatAnthropic(NormalizedChatAnthropic)` ChatAnthropic that sends the person's Anthropic sign-in, never an API key.
-- L111 `class AnthropicClient(BaseLLMClient)` Client for Anthropic Claude models.
-  - L122 `.get_llm()` Return configured ChatAnthropic instance.
-  - L154 `.validate_model()` Validate model for Anthropic.
+- L34 `def _supports_effort(model)` Whether Anthropic accepts the ``effort`` parameter for this model.
+- L48 `class NormalizedChatAnthropic(ChatAnthropic)` ChatAnthropic with normalized content output.
+  - L56 `.invoke(input, config, **kwargs)`
+- L60 `class SignedInChatAnthropic(NormalizedChatAnthropic)` ChatAnthropic that sends the person's Anthropic sign-in, never an API key.
+- L98 `class AnthropicClient(BaseLLMClient)` Client for Anthropic Claude models.
+  - L109 `.get_llm()` Return configured ChatAnthropic instance.
+  - L137 `.validate_model()` Validate model for Anthropic.
 
 ## tradingagents/llm_clients/api_key_env.py
 
@@ -1240,8 +1240,8 @@ Every class (with its public methods) and top-level function: `L<line>` and its 
 
 ## tradingagents/llm_clients/model_catalog.py
 
-- L233 `def get_model_options(provider, mode)` Return shared model options for a provider and selection mode.
-- L251 `def get_known_models()` Build known model names from the shared CLI catalog plus legacy IDs.
+- L232 `def get_model_options(provider, mode)` Return shared model options for a provider and selection mode.
+- L250 `def get_known_models()` Build known model names from the shared CLI catalog plus legacy IDs.
 
 ## tradingagents/llm_clients/openai_client.py
 
@@ -1349,23 +1349,27 @@ Every class (with its public methods) and top-level function: `L<line>` and its 
 
 ## tradingagents/ui/reports.py
 
-- L10 `def report_type(filename)`
-- L22 `def _parse_report(filename)`
-- L39 `def list_reports(config)`
-- L51 `def read_report(config, filename)`
+- L10 `def report_type(name)`
+- L23 `def _parse_report(name, is_dir)`
+- L41 `def list_reports(config)`
+- L58 `def _check_name(name)`
+- L63 `def report_tree(config, name)`
+- L86 `def read_report_file(config, name, path)`
+- L100 `def read_report_full(config, name)` Expand ``_index.md``: replace each ``- [label](path)`` link with the file's content while keeping inline sect…
+- L127 `def read_report(config, filename)`
 
 ## tradingagents/ui/runner.py
 
-- L20 `class _LogWriter(io.TextIOBase)` A writable stream that appends each line to a deque.
-  - L27 `.write(s)`
-  - L35 `.flush()`
-  - L38 `.close()`
-- L45 `class _DequeHandler(logging.Handler)` Logging handler that appends formatted records to a deque.
-  - L52 `.emit(record)`
-- L59 `class CommandRunner`
-  - L73 `.start(command, config, basket, ticker)`
-  - L93 `.status()`
-  - L104 `.log(since)`
+- L23 `class _LogWriter(io.TextIOBase)` A writable stream that appends each line to a deque.
+  - L30 `.write(s)`
+  - L39 `.flush()`
+  - L42 `.close()`
+- L49 `class _DequeHandler(logging.Handler)` Logging handler that appends formatted records to a deque.
+  - L56 `.emit(record)`
+- L63 `class CommandRunner`
+  - L77 `.start(command, config, basket, ticker)`
+  - L97 `.status()`
+  - L108 `.log(since)`
 
 ## tradingagents/ui/scanloop.py
 

@@ -117,7 +117,7 @@ def read_text(path: Path) -> str:
 
 def extract(llm, text: str, filename: str) -> ResearchNote | None:
     """What a report says, as a note; None when the model's answer cannot be read."""
-    from tradingagents.rank import ask_model
+    from tradingagents.agents.structured import ask_model
 
     prompt = f"""You read a Vietnamese broker's research report (file "{filename}") and take out what it says.
 Fill every field from the report only: the broker, its date, the kind of report, each listing it rates with

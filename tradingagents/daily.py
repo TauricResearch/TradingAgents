@@ -33,7 +33,7 @@ from pydantic import BaseModel, Field
 
 from tradingagents import global_markets, guard, paper, rank, research, screen
 from tradingagents.agents.context import get_language_instruction
-from tradingagents.agents.structured import NO_EXTERNAL_TOOLS
+from tradingagents.agents.structured import NO_EXTERNAL_TOOLS, ask_model
 
 logger = logging.getLogger(__name__)
 
@@ -567,7 +567,7 @@ Return no alert when nothing matters.
 {chr(10).join(blocks)}
 
 {NO_EXTERNAL_TOOLS}""" + get_language_instruction()
-    answer = rank.ask_model(llm, prompt, NewsAlerts, "News Watch")
+    answer = ask_model(llm, prompt, NewsAlerts, "News Watch")
     known = set(news)
     return [a for a in (answer.alerts if answer else []) if a.symbol.upper() in known]
 
@@ -669,7 +669,7 @@ Rules:
 - reason: two or three sentences, each with its number. change_if: what would change the view.
 
 {NO_EXTERNAL_TOOLS}""" + get_language_instruction()
-    review = rank.ask_model(llm, prompt, HoldingsReview, "Holdings Review")
+    review = ask_model(llm, prompt, HoldingsReview, "Holdings Review")
     if review is None:
         return None
     known = {h["symbol"] for h in holdings}
