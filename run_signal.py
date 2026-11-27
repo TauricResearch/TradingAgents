@@ -23,13 +23,16 @@ def notify(title, body, priority='default', tags=''):
     if not TOPIC:
         print('NTFY_TOPIC is not configured')
         return False
+    prio = {'min': 1, 'low': 2, 'default': 3, 'high': 4, 'urgent': 5}.get(priority, 3)
+    message = body.encode('utf-8')[:3900].decode('utf-8', 'ignore')
+    payload = {'topic': TOPIC, 'title': title, 'message': message, 'priority': prio}
+    if tags:
+        payload['tags'] = [t.strip() for t in tags.split(',') if t.strip()]
+    data = json.dumps(payload, ensure_ascii=False).encode('utf-8')
     for attempt in range(3):
         try:
-            req = Request(f'{SERVER}/{TOPIC}', data=body.encode('utf-8')[:3900], method='POST')
-            req.add_header('Title', title)
-            req.add_header('Priority', priority)
-            if tags:
-                req.add_header('Tags', tags)
+            req = Request(SERVER + '/', data=data, method='POST',
+                          headers={'Content-Type': 'application/json; charset=utf-8'})
             with urlopen(req, timeout=20) as response:
                 return 200 <= response.status < 300
         except Exception as exc:
@@ -64,7 +67,7 @@ def _mt5_sources():
     return sources
 
 
-def market_data(symbol, timeframe):
+def _mt5_market_data(symbol, timeframe):
     """Fetch bid/ask and timeframe bars from authenticated MT5 HTTP bridge endpoints.
 
     Bridge contract: GET {BASE_URL}/market-data?symbol=...&timeframe=15m&limit=250
@@ -105,10 +108,51 @@ def market_data(symbol, timeframe):
             ema21 = float(close.ewm(span=21, adjust=False).mean().iloc[-1])
             return {'price': (bid + ask) / 2, 'bid': bid, 'ask': ask,
                     'stamp': stamp, 'age': age, 'atr': atr, 'ema9': ema9,
-                    'ema21': ema21, 'bars': len(frame), 'source': source_name}
+                    'ema21': ema21, 'bars': len(frame), 'source': source_name,
+                    'max_age': 180, 'fallback': False}
         except Exception as exc:
             errors.append(f'{source_name}: {type(exc).__name__}: {exc}')
     raise RuntimeError('All configured MT5 data sources failed: ' + ' | '.join(errors))
+
+
+def _yahoo_market_data(ticker, timeframe):
+    """Fallback when no MT5 bridge is reachable (GitHub runners cannot read a desktop MT5)."""
+    import pandas as pd
+    import yfinance as yf
+    minutes = TIMEFRAMES[timeframe]
+    period = '10d' if minutes == 60 else '5d'
+    frame = yf.Ticker(ticker).history(period=period, interval=f'{minutes}m', auto_adjust=False)
+    frame = frame.rename(columns=str.lower).dropna(subset=['open', 'high', 'low', 'close'])
+    if len(frame) < 20:
+        raise RuntimeError(f'Yahoo returned only {len(frame)} bars for {ticker}')
+    close, high, low = frame['close'], frame['high'], frame['low']
+    prev = close.shift(1)
+    tr = pd.concat([(high - low), (high - prev).abs(), (low - prev).abs()], axis=1).max(axis=1)
+    atr = float(tr.tail(14).mean())
+    if not atr or atr <= 0:
+        raise RuntimeError('Invalid ATR from Yahoo bars')
+    stamp = frame.index[-1].to_pydatetime()
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=UTC)
+    stamp = stamp.astimezone(UTC)
+    age = max(0, (dt.datetime.now(UTC) - stamp).total_seconds())
+    price = float(close.iloc[-1])
+    return {'price': price, 'bid': price, 'ask': price, 'stamp': stamp, 'age': age,
+            'atr': atr, 'ema9': float(close.ewm(span=9, adjust=False).mean().iloc[-1]),
+            'ema21': float(close.ewm(span=21, adjust=False).mean().iloc[-1]),
+            'bars': len(frame), 'source': f'Yahoo Finance ({ticker}) - fallback',
+            'max_age': minutes * 60 + 1200, 'fallback': True}
+
+
+def market_data(symbol, timeframe, fallback_ticker=None):
+    """MT5 bridge first; if not configured or failing, fall back to Yahoo Finance."""
+    try:
+        return _mt5_market_data(symbol, timeframe)
+    except Exception as exc:
+        print(f'MT5 unavailable: {exc}')
+        if not fallback_ticker:
+            raise
+        return _yahoo_market_data(fallback_ticker, timeframe)
 
 
 def get_providers():
@@ -175,7 +219,7 @@ def main():
     if not providers:
         raise RuntimeError('No model API key configured (Claude/Grok/Gemini/OpenAI)')
     # Obtain initial data before spending tokens; final quote is refreshed after analysis.
-    market_data(mt5_symbol, timeframe)
+    market_data(mt5_symbol, timeframe, research_ticker)
     failures, state, decision, chosen = [], None, None, None
     for provider, deep_model, quick_model in providers:
         config = DEFAULT_CONFIG.copy()
@@ -204,11 +248,13 @@ def main():
         analysis += '\n' + str(state['final_trade_decision'])
 
     # Critical: refresh market price only after analysis, immediately before signal construction.
-    quote = market_data(mt5_symbol, timeframe)
+    quote = market_data(mt5_symbol, timeframe, research_ticker)
     side = side_from_decision(analysis, quote, decision)
     flags = []
-    if quote['age'] > 180:
-        flags.append('آخرین کندل قیمت بیش از ۳ دقیقه تأخیر دارد')
+    if quote['fallback']:
+        flags.append('پل MT5 در دسترس نیست؛ قیمت از Yahoo Finance است و با بروکر تفاوت دارد')
+    if quote['age'] > quote['max_age']:
+        flags.append('داده قیمت قدیمی است')
     if quote['bars'] < 14:
         flags.append('تعداد کندل‌های تایم‌فریم برای ATR/EMA کافی نیست')
     if side == 'BUY' and quote['ema9'] < quote['ema21']:
@@ -223,7 +269,7 @@ def main():
     side_fa = {'BUY': '🟢 خرید (BUY)', 'SELL': '🔴 فروش (SELL)',
                'HOLD': '🟡 خنثی/انتظار (HOLD)'}[side]
 
-    if quote['age'] <= 180 and side != 'HOLD':
+    if quote['age'] <= quote['max_age'] and side != 'HOLD':
         entry = quote['ask'] if side == 'BUY' else quote['bid']
         # ATR-based risk; TP1=1.5R and TP2=2.5R. This is a target plan, not a profit guarantee.
         risk = max(quote['atr'] * 1.0, entry * 0.0005)
@@ -249,7 +295,7 @@ def main():
         f'{levels}\n\n━━━━━━━━━━━━━━━━━━\n🧠 تحلیل TradingAgents\n{analysis[:1500]}\n\n'
         f'🚩 کنترل ریسک ({len(flags)} فلگ قرمز)\n{flags_text}\n\n'
         '⚠️ امتیاز فقط ۱۰۰ منهای تعداد فلگ‌های قرمز است؛ احتمال برد نیست.\n'
-        '⚠️ قیمت از پل MT5 دریافت شده؛ اختلاف اسپرد و اجرای واقعی بروکر ممکن است وجود داشته باشد.\n'
+        f'⚠️ منبع قیمت: {quote["source"]}؛ اختلاف اسپرد و اجرای واقعی بروکر ممکن است وجود داشته باشد.\n'
         '🤖 Powered by TradingAgents | پژوهشی، بدون اجرای سفارش'
     )
     sent = notify(f'{rank} | {asset} | {score}/100', signal,
