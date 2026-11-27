@@ -47,8 +47,9 @@ jobs:
           elif [ -f requirements.txt ]; then
             pip install -r requirements.txt
           else
-            echo "No pyproject.toml in repo; installing upstream TradingAgents"
-            pip install git+https://github.com/TauricResearch/TradingAgents.git
+            # upstream main is now a TypeScript rewrite; the Python package lives on v0.7.1 / 0.7.x
+            echo "Installing upstream TradingAgents (Python) v0.7.1"
+            pip install "git+https://github.com/TauricResearch/TradingAgents.git@v0.7.1"
           fi
           pip install pandas
 
