@@ -37,13 +37,19 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-          cache: pip
 
       - name: Install project dependencies
         if: ${{ github.event.inputs.mode != 'ntfy_test' }}
         run: |
           python -m pip install --upgrade pip
-          pip install .
+          if [ -f pyproject.toml ] || [ -f setup.py ]; then
+            pip install .
+          elif [ -f requirements.txt ]; then
+            pip install -r requirements.txt
+          else
+            echo "No pyproject.toml in repo; installing upstream TradingAgents"
+            pip install git+https://github.com/TauricResearch/TradingAgents.git
+          fi
           pip install pandas
 
       - name: Test ntfy
