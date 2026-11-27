@@ -3,7 +3,8 @@
 """Persian TradingAgents signal adapter. Research/alerts only; never places orders."""
 from __future__ import annotations
 import os, sys, re, time, json, traceback, datetime as dt
-from urllib.request import Request, urlopen, urlencode
+from urllib.request import Request, urlopen
+from urllib.parse import urlencode
 
 SERVER = (os.getenv('NTFY_SERVER') or 'https://ntfy.sh').rstrip('/')
 TOPIC = os.getenv('NTFY_TOPIC', '').strip()
