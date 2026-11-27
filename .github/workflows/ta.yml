@@ -1,4 +1,4 @@
-name: TradingAgents Persian Signal
+name: TradingAgents Persian Signal (MT5)
 
 on:
   workflow_dispatch:
@@ -7,29 +7,18 @@ on:
         description: "نوع اجرا"
         type: choice
         default: run
-        options:
-          - run
-          - ntfy_test
+        options: [run, ntfy_test]
       asset:
         description: "دارایی"
         type: choice
         default: GOLD
-        options:
-          - GOLD
-          - NASDAQ
-          - DOW
-          - GBPUSD
-          - EURUSD
+        options: [GOLD, GBPUSD, EURUSD, NASDAQ, DOW]
       timeframe:
-        description: "تایم‌فریم تحلیل و مدیریت ریسک"
+        description: "تایم‌فریم"
         type: choice
         default: 30m
-        options:
-          - 15m
-          - 30m
-          - 60m
+        options: [15m, 30m, 60m]
   schedule:
-    # زمان‌بندی خودکار فعلی: هر ۴ ساعت در روزهای کاری؛ دارایی پیش‌فرض GOLD و افق 30m
     - cron: "0 */4 * * 1-5"
 
 concurrency:
@@ -44,21 +33,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
 
-      - name: Install project and market data library
+      - name: Install project dependencies
         if: ${{ github.event.inputs.mode != 'ntfy_test' }}
         run: |
           python -m pip install --upgrade pip
           pip install .
-          pip install yfinance
+          pip install pandas
 
       - name: Test ntfy
         if: ${{ github.event.inputs.mode == 'ntfy_test' }}
@@ -77,6 +63,21 @@ jobs:
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           NTFY_SERVER: ${{ vars.NTFY_SERVER || 'https://ntfy.sh' }}
+
+          # Set these URLs to your own authenticated MT5 HTTP bridge(s).
+          MT5_PRIMARY_URL: ${{ vars.MT5_PRIMARY_URL }}
+          MT5_PRIMARY_TOKEN: ${{ secrets.MT5_PRIMARY_TOKEN }}
+          MT5_ALPARI_URL: ${{ vars.MT5_ALPARI_URL }}
+          MT5_ALPARI_TOKEN: ${{ secrets.MT5_ALPARI_TOKEN }}
+          MT5_LITEFINANCE_URL: ${{ vars.MT5_LITEFINANCE_URL }}
+          MT5_LITEFINANCE_TOKEN: ${{ secrets.MT5_LITEFINANCE_TOKEN }}
+          MT5_SYMBOL_GOLD: ${{ vars.MT5_SYMBOL_GOLD }}
+          MT5_SYMBOL_GBPUSD: ${{ vars.MT5_SYMBOL_GBPUSD }}
+          MT5_SYMBOL_EURUSD: ${{ vars.MT5_SYMBOL_EURUSD }}
+          MT5_SYMBOL_NASDAQ: ${{ vars.MT5_SYMBOL_NASDAQ }}
+          MT5_SYMBOL_DOW: ${{ vars.MT5_SYMBOL_DOW }}
+          TA_RESEARCH_TICKER: ${{ vars.TA_RESEARCH_TICKER }}
+
           TA_ASSET: ${{ github.event.inputs.asset || 'GOLD' }}
           TA_TIMEFRAME: ${{ github.event.inputs.timeframe || '30m' }}
           TA_CLAUDE_MODEL: ${{ vars.TA_CLAUDE_MODEL }}
