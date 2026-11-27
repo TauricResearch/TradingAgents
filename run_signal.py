@@ -127,8 +127,16 @@ def get_providers():
     return providers
 
 
-def side_from_decision(text, quote):
-    # Conservative parsing: prefer explicit action in the final decision.
+def side_from_decision(text, quote, decision_rating=None):
+    # TradingAgents v0.7 returns a 5-tier rating (Buy/Overweight/Hold/Underweight/Sell) or REVIEW.
+    rating = str(decision_rating or '').strip().upper()
+    if rating in ('BUY', 'OVERWEIGHT'):
+        return 'BUY'
+    if rating in ('SELL', 'UNDERWEIGHT'):
+        return 'SELL'
+    if rating == 'HOLD':
+        return 'HOLD'
+    # Fallback (REVIEW/unknown): parse text, then EMA trend.
     s = text.upper()
     if re.search(r'\b(SELL|SHORT)\b|\bفروش\b', s):
         return 'SELL'
@@ -175,7 +183,7 @@ def main():
                       quick_think_provider=provider, deep_think_llm=deep_model,
                       quick_think_llm=quick_model, output_language='Persian',
                       max_debate_rounds=int(os.getenv('TA_DEBATE_ROUNDS', '1')),
-                      max_risk_rounds=int(os.getenv('TA_RISK_ROUNDS', '1')))
+                      max_risk_discuss_rounds=int(os.getenv('TA_RISK_ROUNDS', '1')))
         attempt_started = time.monotonic()
         try:
             graph = TradingAgentsGraph(selected_analysts=['market', 'news'], debug=False, config=config)
@@ -197,7 +205,7 @@ def main():
 
     # Critical: refresh market price only after analysis, immediately before signal construction.
     quote = market_data(mt5_symbol, timeframe)
-    side = side_from_decision(analysis, quote)
+    side = side_from_decision(analysis, quote, decision)
     flags = []
     if quote['age'] > 180:
         flags.append('آخرین کندل قیمت بیش از ۳ دقیقه تأخیر دارد')
