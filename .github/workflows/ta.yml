@@ -1,0 +1,72 @@
+name: TradingAgents Persian Signal
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "نوع اجرا"
+        type: choice
+        default: run
+        options: [run, ntfy_test]
+      asset:
+        description: "دارایی"
+        type: choice
+        default: GOLD
+        options: [GOLD, NASDAQ, DOW, GBPUSD, EURUSD]
+      timeframe:
+        description: "افق تحلیل"
+        type: choice
+        default: 30m
+        options: [10m, 15m, 30m, 60m]
+  schedule:
+    - cron: "0 */4 * * 1-5"
+concurrency:
+  group: ta-signal-${{ github.event.inputs.asset || 'GOLD' }}
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  signal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        if: ${{ github.event.inputs.mode != 'ntfy_test' }}
+        run: |
+          python -m pip install --upgrade pip
+          pip install .
+          pip install yfinance
+      - name: Test ntfy
+        if: ${{ github.event.inputs.mode == 'ntfy_test' }}
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          NTFY_SERVER: ${{ vars.NTFY_SERVER || 'https://ntfy.sh' }}
+        run: python run_signal.py --test-ntfy
+      - name: Analyze and publish
+        if: ${{ github.event.inputs.mode != 'ntfy_test' }}
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          XAI_API_KEY: ${{ secrets.ONE_XAI_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          NTFY_SERVER: ${{ vars.NTFY_SERVER || 'https://ntfy.sh' }}
+          TA_ASSET: ${{ github.event.inputs.asset || 'GOLD' }}
+          TA_TIMEFRAME: ${{ github.event.inputs.timeframe || '30m' }}
+          TA_CLAUDE_MODEL: ${{ vars.TA_CLAUDE_MODEL }}
+          TA_CLAUDE_QUICK_MODEL: ${{ vars.TA_CLAUDE_QUICK_MODEL }}
+          TA_GROK_MODEL: ${{ vars.TA_GROK_MODEL }}
+          TA_GEMINI_MODEL: ${{ vars.TA_GEMINI_MODEL }}
+          TA_GEMINI_QUICK_MODEL: ${{ vars.TA_GEMINI_QUICK_MODEL }}
+          TA_OPENAI_MODEL: ${{ vars.TA_OPENAI_MODEL }}
+          TA_OPENAI_QUICK_MODEL: ${{ vars.TA_OPENAI_QUICK_MODEL }}
+          TA_DEBATE_ROUNDS: "1"
+          TA_RISK_ROUNDS: "1"
+          TRADINGAGENTS_OUTPUT_LANGUAGE: Persian
+          TRADINGAGENTS_NO_UPDATE_CHECK: "1"
+        run: python run_signal.py
