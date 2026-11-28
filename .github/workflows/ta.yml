@@ -48,7 +48,7 @@ jobs:
         if: ${{ github.event.inputs.mode == 'ntfy_test' }}
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
-          NTFY_SERVER: ${{ vars.NTFY_SERVER || 'https://ntfy.sh' }}
+          NTFY_SERVER: ${{ vars.NTFY_SERVER }}
         run: python run_signal.py --test-ntfy
 
       - name: Run analysis and publish signal plus AI report
@@ -59,12 +59,7 @@ jobs:
           GOOGLE_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
-          NTFY_SERVER: ${{ vars.NTFY_SERVER || 'https://ntfy.sh' }}
-
-          # Market-data REST API (OHLC bars). Provider is chosen by you; see README.
-          MARKET_DATA_URL: ${{ vars.MARKET_DATA_URL }}
-          MARKET_DATA_API_KEY: ${{ secrets.MARKET_DATA_API_KEY }}
-
+          NTFY_SERVER: ${{ vars.NTFY_SERVER }}
           TA_RESEARCH_TICKER: ${{ vars.TA_RESEARCH_TICKER }}
           TA_ASSET: ${{ github.event.inputs.asset || 'GOLD' }}
           TA_TIMEFRAME: ${{ github.event.inputs.timeframe || '30m' }}
