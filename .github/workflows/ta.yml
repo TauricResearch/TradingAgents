@@ -54,15 +54,18 @@ jobs:
       - name: Run analysis and publish signal plus AI report
         if: ${{ github.event.inputs.mode != 'ntfy_test' }}
         env:
+          PYTHONUNBUFFERED: "1"
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           XAI_API_KEY: ${{ secrets.ONE_XAI_API_KEY }}
           GOOGLE_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          # TradingAgents v0.7.1 reads macro data from FRED by default.
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           NTFY_SERVER: ${{ vars.NTFY_SERVER }}
-          TA_RESEARCH_TICKER: ${{ vars.TA_RESEARCH_TICKER }}
           TA_ASSET: ${{ github.event.inputs.asset || 'GOLD' }}
           TA_TIMEFRAME: ${{ github.event.inputs.timeframe || '30m' }}
+          # Optional model overrides; when unset the script picks the package defaults.
           TA_CLAUDE_MODEL: ${{ vars.TA_CLAUDE_MODEL }}
           TA_CLAUDE_QUICK_MODEL: ${{ vars.TA_CLAUDE_QUICK_MODEL }}
           TA_GROK_MODEL: ${{ vars.TA_GROK_MODEL }}
