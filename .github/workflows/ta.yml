@@ -1,4 +1,4 @@
-name: TradingAgents Persian Signal (MT5)
+name: TradingAgents Persian Signal
 
 on:
   workflow_dispatch:
@@ -38,20 +38,11 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install project dependencies
+      - name: Install dependencies
         if: ${{ github.event.inputs.mode != 'ntfy_test' }}
         run: |
           python -m pip install --upgrade pip
-          if [ -f pyproject.toml ] || [ -f setup.py ]; then
-            pip install .
-          elif [ -f requirements.txt ]; then
-            pip install -r requirements.txt
-          else
-            # upstream main is now a TypeScript rewrite; the Python package lives on v0.7.1 / 0.7.x
-            echo "Installing upstream TradingAgents (Python) v0.7.1"
-            pip install "git+https://github.com/TauricResearch/TradingAgents.git@v0.7.1"
-          fi
-          pip install pandas
+          pip install -r requirements.txt
 
       - name: Test ntfy
         if: ${{ github.event.inputs.mode == 'ntfy_test' }}
@@ -67,24 +58,14 @@ jobs:
           XAI_API_KEY: ${{ secrets.ONE_XAI_API_KEY }}
           GOOGLE_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           NTFY_SERVER: ${{ vars.NTFY_SERVER || 'https://ntfy.sh' }}
 
-          # Set these URLs to your own authenticated MT5 HTTP bridge(s).
-          MT5_PRIMARY_URL: ${{ vars.MT5_PRIMARY_URL }}
-          MT5_PRIMARY_TOKEN: ${{ secrets.MT5_PRIMARY_TOKEN }}
-          MT5_ALPARI_URL: ${{ vars.MT5_ALPARI_URL }}
-          MT5_ALPARI_TOKEN: ${{ secrets.MT5_ALPARI_TOKEN }}
-          MT5_LITEFINANCE_URL: ${{ vars.MT5_LITEFINANCE_URL }}
-          MT5_LITEFINANCE_TOKEN: ${{ secrets.MT5_LITEFINANCE_TOKEN }}
-          MT5_SYMBOL_GOLD: ${{ vars.MT5_SYMBOL_GOLD }}
-          MT5_SYMBOL_GBPUSD: ${{ vars.MT5_SYMBOL_GBPUSD }}
-          MT5_SYMBOL_EURUSD: ${{ vars.MT5_SYMBOL_EURUSD }}
-          MT5_SYMBOL_NASDAQ: ${{ vars.MT5_SYMBOL_NASDAQ }}
-          MT5_SYMBOL_DOW: ${{ vars.MT5_SYMBOL_DOW }}
-          TA_RESEARCH_TICKER: ${{ vars.TA_RESEARCH_TICKER }}
+          # Market-data REST API (OHLC bars). Provider is chosen by you; see README.
+          MARKET_DATA_URL: ${{ vars.MARKET_DATA_URL }}
+          MARKET_DATA_API_KEY: ${{ secrets.MARKET_DATA_API_KEY }}
 
+          TA_RESEARCH_TICKER: ${{ vars.TA_RESEARCH_TICKER }}
           TA_ASSET: ${{ github.event.inputs.asset || 'GOLD' }}
           TA_TIMEFRAME: ${{ github.event.inputs.timeframe || '30m' }}
           TA_CLAUDE_MODEL: ${{ vars.TA_CLAUDE_MODEL }}
