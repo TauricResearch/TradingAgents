@@ -30,6 +30,9 @@ def env(name, default=''):
 
 SERVER = env('NTFY_SERVER', 'https://ntfy.sh').rstrip('/')
 TOPIC = env('NTFY_TOPIC')
+# 1xAi gateway (OpenAI-compatible, e.g. https://1xai.ir/v1). Used only by the openai and xai providers.
+ONE_XAI_BASE_URL = env('ONE_XAI_BASE_URL').rstrip('/')
+GATEWAY_PROVIDERS = ('openai', 'xai')
 
 # asset: (feed symbol candidates, Persian label, research ticker for the TradingAgents analysts)
 ASSETS = {
@@ -284,6 +287,10 @@ def main():
             max_debate_rounds=int(env('TA_DEBATE_ROUNDS', '1')),
             max_risk_discuss_rounds=int(env('TA_RISK_ROUNDS', '1')),
         )
+        # OpenAI and Grok keys are 1xAi keys: send those calls to the 1xAi gateway.
+        if provider in GATEWAY_PROVIDERS and ONE_XAI_BASE_URL:
+            config['backend_url'] = ONE_XAI_BASE_URL
+            print(f'provider {provider}: base_url={ONE_XAI_BASE_URL}')
         attempt_started = time.monotonic()
         try:
             graph = TradingAgentsGraph(selected_analysts=['market', 'news'], debug=False, config=config)

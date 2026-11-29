@@ -59,6 +59,8 @@ jobs:
           XAI_API_KEY: ${{ secrets.ONE_XAI_API_KEY }}
           GOOGLE_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          # 1xAi gateway for OpenAI and Grok (https://1xai.ir/v1). Leave unset to use official endpoints.
+          ONE_XAI_BASE_URL: ${{ vars.ONE_XAI_BASE_URL }}
           # TradingAgents v0.7.1 reads macro data from FRED by default.
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
