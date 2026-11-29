@@ -437,3 +437,78 @@ def test_the_route_answers_with_no_records_and_creates_none(config, tmp_path):
 def test_the_route_refuses_a_foreign_host(config, tmp_path):
     response = _client(config, tmp_path).get("/api/office", headers={"host": "evil.example"})
     assert response.status_code == 400
+
+
+@pytest.mark.unit
+def test_a_section_counts_only_on_a_line_that_is_exactly_its_heading(config):
+    name = f"FPT.VN_{DAY}_10-00-00.md"
+    _report(config, name, sections=())
+    path = Path(config["final_reports_dir"]) / name
+    path.write_text("#### News Analyst\n### News Analyst (draft)\n  ### Sentiment Analyst\n"
+                    "see ### Bull Researcher\n### Bear Researchers\n", encoding="utf-8")
+    rooms = _rooms(views.office(config, "VN30", None, AFTER))
+    assert (rooms["news"]["Mã có tin hôm nay"], rooms["news"]["Mã có tâm lý hôm nay"]) == (0, 0)
+    assert rooms["debate"]["Phiên tranh luận"] == 0 and rooms["debate"]["Chưa rõ"] == 1
+
+    path.write_bytes(b"- Rating: Hold\r\n### News Analyst\r\n### Sentiment Analyst\r\n### Bear Researcher\r\n")
+    rooms = _rooms(views.office(config, "VN30", None, AFTER))
+    assert (rooms["news"]["Mã có tin hôm nay"], rooms["news"]["Mã có tâm lý hôm nay"]) == (1, 1)
+    assert rooms["debate"]["Phiên tranh luận"] == 1 and rooms["debate"]["Trung lập"] == 1
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("command", ["morning", "evening", "collect", "research"])
+@pytest.mark.parametrize(("status", "state"), [("running", "running"), ("error", "blocked"), ("done", "ready")])
+def test_each_run_agent_takes_the_state_of_its_own_command_only(config, command, status, state):
+    runner = _runner(status, command, "09:00", None if status == "running" else "09:05",
+                     "boom" if status == "error" else None)
+    states = _states(views.office(config, "VN30", None, AFTER, runner))
+    assert states[command] == state
+    assert {states[c] for c in {"morning", "evening", "collect", "research"} - {command}} == {"ready"}
+
+
+@pytest.mark.unit
+def test_a_run_in_progress_is_one_activity_and_the_tower_copies_it(config):
+    runner = _runner("running", "morning", "08:30")
+    body = views.office(config, "VN30", None, AFTER, runner)
+    assert body["activity"] == [{"at": "08:30", "text": "Bắt đầu lệnh morning", "href": "#/control"}]
+    assert body["tower"]["run"] == runner.status() and body["attention"] == []
+
+
+@pytest.mark.unit
+def test_the_kill_file_turns_the_lock_on(config):
+    before = views.office(config, "VN30", None, AFTER, _runner())
+    folder = Path(config["results_dir"])
+    folder.mkdir(parents=True)
+    (folder / "KILL").touch()
+    after = views.office(config, "VN30", None, AFTER, _runner())
+    assert after["agents"] == before["agents"]
+    assert _rooms(after)["risk"]["Khóa lệnh (KILL)"] is True
+    assert [(a["level"], a["href"]) for a in after["attention"]] == [("bad", "#/")]
+
+
+@pytest.mark.unit
+def test_in_the_session_the_route_agrees_with_the_overview_route(config, tmp_path):
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
+    from fastapi.testclient import TestClient
+
+    from tradingagents.ui import app as ui_app
+
+    _records(config)
+    app = ui_app.create_app(config, "VN30", loop=_live(config), now=lambda: IN_SESSION, dist=tmp_path / "no-build")
+    before = _tree(tmp_path)
+    client = TestClient(app, base_url="http://127.0.0.1")
+    o, body = client.get("/api/overview").json(), client.get("/api/office").json()
+    assert _tree(tmp_path) == before
+    assert (body["now"], body["day"]) == (o["now"], o["day"])
+    assert (body["board"]["as_of"], body["board"]["kind"]) == (o["account"]["as_of"], o["account"]["source"])
+    assert body["board"]["kind"] == "live"
+    held = {t["symbol"]: t for t in o["tiles"] if t["held"]}
+    assert [r["symbol"] for r in body["board"]["rows"]] == sorted(held)
+    for row in body["board"]["rows"]:
+        assert all(row[k] == held[row["symbol"]][k] for k in ("price", "ref", "cost", "alert"))
+    rooms = _rooms(body)
+    assert rooms["market"]["VNINDEX"] == o["indices"]["VNINDEX"]["change"]
+    assert rooms["account"]["Tổng tài sản"] == o["account"]["capital"]
+    assert body["tower"]["alerts"] == len(o["alerts"])
