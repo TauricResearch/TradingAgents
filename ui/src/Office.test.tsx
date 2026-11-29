@@ -275,6 +275,33 @@ test("a room with a long name, label and value keeps every string whole", () => 
   }
 });
 
+test("three entries stand still; the fourth starts the ticker", () => {
+  const data = busy();
+  const three = render(<OfficeView data={{ ...data, activity: data.activity.slice(0, 3) }} />);
+  expect(three.container.querySelector(".ticker")).not.toHaveClass("running");
+  expect(three.container.querySelectorAll(".ticker li")).toHaveLength(3);
+  expect(screen.queryByRole("button", { name: /dải tin/ })).toBeNull();
+  three.unmount();
+  const four = render(<OfficeView data={data} />);
+  expect(four.container.querySelector(".ticker")).toHaveClass("running");
+});
+
+test("positive and unknown money and index figures keep the format of format.ts", () => {
+  const data = clone();
+  const set = (id: string, label: string, value: number | null) => {
+    data.rooms.find((r) => r.id === id)!.metrics.find((m) => m.label === label)!.value = value;
+  };
+  set("account", "Hôm nay", 1_250_000);
+  set("market", "VNINDEX", 0.0084);
+  set("market", "VN30", null);
+  const { container } = render(<OfficeView data={data} />);
+  expect(figure(container, "account", "Hôm nay").textContent).toBe("+1.250.000");
+  expect(figure(container, "account", "Hôm nay")).toHaveClass("up");
+  expect(figure(container, "market", "VNINDEX").textContent).toBe("+0,84%");
+  expect(figure(container, "market", "VNINDEX")).toHaveClass("up");
+  expect(figure(container, "market", "VN30").textContent).toBe("—");
+});
+
 describe("loading", () => {
   const visibility = (state: string) => vi.spyOn(document, "visibilityState", "get").mockReturnValue(state as DocumentVisibilityState);
 
