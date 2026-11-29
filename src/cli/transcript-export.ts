@@ -10,6 +10,7 @@ import { APP_TITLE, message, type Preview, printable, sourceLine } from "../cont
 import { listMarkdown } from "./list.js";
 import { previewLines } from "./preview-rows.js";
 import { shortDuration } from "./rows.js";
+import { openFence } from "./stream-split.js";
 import { type AgentMember, type Block, groupSources } from "./transcript-state.js";
 
 /** Model or source text kept literal in Markdown: its markup characters escaped. */
@@ -55,8 +56,9 @@ function section(block: Block): string | undefined {
     case "message": {
       // An answer that left a code block open (it was stopped) is closed, so it cannot swallow what follows.
       const text = printable(block.text).trim();
-      const open = ((text.match(/^ {0,3}(?:```|~~~)/gm) ?? []).length & 1) === 1;
-      return open ? `${text}\n\u0060\u0060\u0060` : text;
+      const open = openFence(`${text}\n`);
+      const marker = open?.match(/^ {0,3}(`{3,}|~{3,})/)?.[1];
+      return marker ? `${text}\n${marker}` : text;
     }
     case "list":
       return [
