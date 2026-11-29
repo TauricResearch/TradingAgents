@@ -124,6 +124,9 @@ def test_no_article_in_a_covered_window_is_an_absence(feeds):
 def test_feeds_that_cannot_be_read_are_unavailable(monkeypatch):
     monkeypatch.setattr(vnnews, "FEEDS", FEEDS)
     monkeypatch.setattr(vnnews, "fetch_feed", lambda *a, **k: None)
+    monkeypatch.setattr(vnnews, "fetch_symbol_news", lambda *a, **k: None)
+    # A bare code is Vietnamese only when a source on this machine (TCBS, vnstock) lists it.
+    monkeypatch.setattr(vnnews, "listing_code", lambda t: "TCB")
     with pytest.raises(VendorUnavailableError):
         vnnews.get_news("TCB", "2026-10-20", "2026-10-26")
 
