@@ -111,6 +111,57 @@ test("blocked storage: the theme still starts dark and cycles", () => {
   expect(document.documentElement).toHaveAttribute("data-theme", "light");
 });
 
+test("AC-13: the shortcut works with an upper-case K (Caps Lock or Shift)", () => {
+  render(<App />);
+  expect(fireEvent.keyDown(document.body, { key: "K", ctrlKey: true })).toBe(false);
+  expect(box()).toHaveFocus();
+});
+
+test("AC-15: the theme choice survives a screen change and a fresh mount", async () => {
+  const { unmount } = render(<App />);
+  fireEvent.click(screen.getByRole("button", { name: /^Giao diện:/ }));
+  fireEvent.click(within(nav()).getByRole("link", { name: "Điều khiển" }));
+  expect(await screen.findByText("Control screen")).toBeInTheDocument();
+  expect(document.documentElement).toHaveAttribute("data-theme", "light");
+  unmount();
+  render(<App />);
+  expect(screen.getByRole("button", { name: /^Giao diện: Sáng\./ })).toBeInTheDocument();
+});
+
+test("AC-16 / UX-14, UX-30: the skip link comes first and the status bar ends the content", () => {
+  const { container } = render(<App />);
+  expect(container.querySelector("a[href], button, input")).toHaveTextContent("Bỏ qua tới nội dung");
+  expect(screen.getByRole("main").lastElementChild).toBe(screen.getByTestId("statusbar"));
+});
+
+test("AC-17: picking the current item also closes the drawer", () => {
+  render(<App />);
+  const opener = screen.getByRole("button", { name: "Mở menu" });
+  fireEvent.click(opener);
+  fireEvent.click(within(nav()).getByRole("link", { name: "Dashboard" }));
+  expect(opener).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByTestId("scrim")).toBeNull();
+});
+
+test("AC-17: widening past 900px closes the open drawer", () => {
+  let change: ((e: { matches: boolean }) => void) | undefined;
+  const queries: string[] = [];
+  vi.spyOn(window, "matchMedia").mockImplementation((query: string) => {
+    queries.push(query);
+    return {
+      matches: true, media: query,
+      addEventListener: (_: string, listener: typeof change) => { change = listener; },
+      removeEventListener: () => {},
+    } as unknown as MediaQueryList;
+  });
+  const { container } = render(<App />);
+  fireEvent.click(screen.getByRole("button", { name: "Mở menu" }));
+  expect(queries).toContain("(max-width: 899.98px)");
+  act(() => change!({ matches: false }));
+  expect(screen.queryByTestId("scrim")).toBeNull();
+  expect(container.querySelector(".main-col")).not.toHaveAttribute("inert");
+});
+
 test("drawer on a chart route focuses the first item", () => {
   window.location.hash = "#/chart/TCB";
   render(<App />);
