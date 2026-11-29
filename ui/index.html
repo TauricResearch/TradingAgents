@@ -4,6 +4,15 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>TradingAgents</title>
+    <script>
+      // The saved theme, before the first paint (same rule as src/ThemeButton.tsx).
+      (function () {
+        var saved = null;
+        try { saved = localStorage.getItem("theme"); } catch (e) {}
+        if (saved === "system") document.documentElement.removeAttribute("data-theme");
+        else document.documentElement.setAttribute("data-theme", saved === "light" ? "light" : "dark");
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

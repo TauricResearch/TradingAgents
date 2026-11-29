@@ -67,6 +67,35 @@ export async function getJSON<T>(path: string): Promise<T> {
   return response.json() as Promise<T>;
 }
 
+export type RoomId =
+  "market" | "strategy" | "analysts" | "trading" | "risk" | "account" | "news" | "debate";
+export type RoomMetric = { label: string; value: number | string | boolean | null };
+export type Room = { id: RoomId; name: string; href: string; metrics: RoomMetric[]; note: string | null };
+export type AgentId = "scan" | "morning" | "evening" | "collect" | "research" | "tcbs" | "docgraph";
+export type AgentState = "ready" | "running" | "blocked" | "off";
+export type OfficeAgent = { id: AgentId; name: string; state: AgentState; detail: string | null };
+export type Tower = {
+  agents_running: number; agents_total: number; attention: number; alerts: number; reports_today: number;
+  run: RunStatus | null;
+};
+export type Attention = { level: "bad" | "warn"; text: string; href: string };
+export type Activity = { at: string; text: string; href: string | null };
+export type Llm = { provider: string | null; deep: string | null; quick: string | null };
+export type BoardRow = {
+  symbol: string; shares: number | null; price: number | null; ref: number | null; change: number | null;
+  change_pct: number | null; cost: number | null; unrealized_pct: number | null; alert: boolean;
+};
+export type Board = { as_of: string | null; kind: PriceKind | null; rows: BoardRow[] };
+/** `GET /api/office`: what the "Văn phòng AI" screen and the top bar show. */
+export type OfficeData = {
+  now: string; day: string; tower: Tower; rooms: Room[]; agents: OfficeAgent[]; attention: Attention[];
+  activity: Activity[]; llm: Llm; host: string; board: Board;
+};
+
+export function fetchOffice(): Promise<OfficeData> {
+  return getJSON("/api/office");
+}
+
 export function getChart(symbol: string, tf = "day"): Promise<ChartData> {
   return getJSON(`/api/chart/${symbol}?tf=${tf}`);
 }
