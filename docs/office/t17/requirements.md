@@ -268,6 +268,41 @@ ngày thì chỉ tính báo cáo mới nhất (tên lớn nhất theo thứ tự
   nghiêng 32°, thêm bảng điện), có điểm UX mới cho AC-37…AC-44. Mục 3m của `HUONG_DAN.md` mô tả bảng điện (nguồn số
   liệu, ý nghĩa màu). Các lệnh của AC-26/AC-27 vẫn qua.
 
+### Sửa lần 3: chữ không được tràn ra ngoài viền phòng
+
+Người phụ trách giữ hướng thiết kế hiện tại nhưng báo chữ đang vượt ra ngoài viền (tường) của phòng. "Khung" dưới đây
+là hộp viền của một thẻ phòng (`.room`), của bảng điện (`.board`), của Trung tâm điều hành, ô "Cần chú ý" và khối
+Agent. "Nằm trong khung" nghĩa là hộp bao (`getBoundingClientRect()`) của phần tử chữ nằm trọn trong hộp padding của
+khung (cho phép sai 1px), và chữ không bị cắt mất mà người dùng không xem lại được.
+
+- **AC-46** Ở mọi chế độ (3D, phẳng) và mọi độ rộng 360px, 900px, 1200px, 1440px, cả giao diện sáng và tối: nhãn phòng
+  (`.room-tag`), mọi `dt`/`dd` của dòng số liệu (AC-21), `note` của phòng, mũi tên `→` và bàn trang trí (`.desk`) đều
+  nằm trong khung của thẻ phòng chứa nó; không phần tử chữ nào của thẻ có `scrollWidth > clientWidth` của thẻ. Áp
+  dụng cả với nhãn `.room-tag` của Cần chú ý, Trung tâm điều hành, Agent và bảng điện (nhãn treo trên mép viền như
+  hiện tại được phép, nhưng không được dài quá mép trái/phải của khung).
+- **AC-47** Chữ dài thì xuống dòng hoặc rút gọn, không tràn: nhãn phòng dài hơn chiều rộng khung xuống dòng (hoặc
+  hiện `…` và có `title` bằng tên đầy đủ); nhãn `dt` dài xuống dòng trong cột của nó; giá trị `dd` dài (ví dụ một
+  `ticker` 10 ký tự, một số tiền `vnd` 15 chữ số, hay chuỗi không có khoảng trắng 40 ký tự) xuống dòng
+  (`overflow-wrap: anywhere`) hoặc rút gọn bằng `…` có `title` bằng giá trị đầy đủ; `note` dài xuống dòng. Trong
+  mọi trường hợp chữ không chồng lên chữ khác (nhãn không đè lên dòng số liệu đầu tiên, giá trị không đè lên nhãn của
+  cùng dòng, mũi tên `→` không đè lên dòng cuối hay `note`).
+- **AC-48** Ở chế độ 3D (≥ 1200px), phần trống làm "cửa" ở tường (AC-40) và bàn trang trí không làm chữ chạy ra ngoài
+  tường: chữ nằm bên trong tường dày, không đè lên khoảng hở cửa ra ngoài mặt sàn; thẻ phòng cao đủ để chứa hết số
+  liệu, `note` và một hàng bàn (bàn có thể bị ẩn bớt hoặc xuống hàng khi phòng hẹp, nhưng không chồng lên chữ). Các
+  phòng cùng một hàng của lưới 3×3 có cùng chiều cao. Bảng điện ở ô giữa giữ cuộn bên trong như AC-43/AC-44, không
+  làm cột bên hẹp tới mức chữ phòng tràn.
+- **AC-49** Trong `ui/src/styles.css`: các ô lưới và thẻ phòng có `min-width: 0` (cột lưới dùng `minmax(0, …)`), thẻ
+  phòng không có chiều cao cố định (`height`) mà chỉ có `min-height`, và không dùng `overflow: hidden` trên `.room`
+  để che chữ tràn (cắt chữ chỉ được làm bằng `text-overflow: ellipsis` trên phần tử chữ, kèm `title`). Nhãn
+  `.room-tag` có `max-width` không vượt khung (ví dụ `max-width: calc(100% - 24px)`).
+- **AC-50** Test: một test vitest đọc `ui/src/styles.css` kiểm AC-49 (`.room` không có `height:` cố định hay
+  `overflow: hidden`; `.room-tag` có `max-width`; có quy tắc `overflow-wrap`/`word-break` hoặc `text-overflow` cho
+  `.metrics dd`, `.metrics dt`, `.room-note`); một test vitest render một phòng có tên dài, nhãn dài và giá trị dài
+  (40 ký tự không khoảng trắng) và kiểm mọi chuỗi đó có trong DOM đầy đủ (trong nội dung hoặc `title`). `mockup.html`
+  được sửa để đạt AC-46…AC-48 và có thêm một trạng thái mẫu với chữ dài như trên; `design.md` có điểm UX mới cho
+  AC-46…AC-49 và ghi cách kiểm bằng trình duyệt (mở mockup ở 4 độ rộng của AC-46, đo hộp bao của chữ so với hộp
+  của thẻ). Các lệnh của AC-26/AC-27 vẫn qua.
+
 ## 4. Notes for the team
 
 - **Stack:** backend FastAPI trong `tradingagents/ui/` (`app.create_app(config, basket, loop, now, replay, runner)`;
@@ -303,3 +338,8 @@ ngày thì chỉ tính báo cáo mới nhất (tên lớn nhất theo thứ tự
   mạng; công thức `change_pct` giống `Dashboard.tsx` (`price / ref - 1`). Thông tin trần/sàn không có trong record
   nên bảng điện không tô màu trần/sàn. Ảnh tham khảo là góc cao từ trên xuống: chiều sâu chỉ tạo bằng tường (viền),
   bóng (`box-shadow`) và nền sàn, không dùng transform phối cảnh; vẫn không có nhân vật, logo hay ảnh render.
+- **Bổ sung (sửa lần 3, chữ tràn viền):** jsdom không tính layout, nên AC-46…AC-48 được kiểm trên mockup/app thật bằng
+  trình duyệt (so `getBoundingClientRect()` của chữ với thẻ phòng); vitest chỉ kiểm CSS và nội dung DOM (AC-50). Mockup
+  hiện tại có các chỗ dễ tràn: `.room .room-tag` treo `position:absolute; top:-11px` không giới hạn chiều rộng,
+  `.metrics dd` có `max-width:60%` nhưng không xuống dòng, và `.arrow` đặt tuyệt đối ở góc dưới — cần sửa ở cả
+  `mockup.html` và `ui/src/styles.css`. Không đổi nội dung/nhãn của AC-21, AC-29 để né tràn; chỉ sửa trình bày.
