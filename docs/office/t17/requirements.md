@@ -22,11 +22,22 @@ cho màn này từ các record và trạng thái đã có, để người dùng 
 - Giao diện tối mặc định theo tông ảnh (nền tối, thẻ phòng có viền/nhãn màu cam-vàng, nhãn trạng thái màu), vẫn hỗ trợ
   giao diện sáng.
 - Cập nhật mục 3m của `HUONG_DAN.md` và code graph.
+- (Bổ sung theo góp ý người phụ trách) Hai phòng mới trong `rooms`: **Phòng Tin tức** (`news`) và **Phòng Bull & Bear**
+  (`debate`), lấy số liệu từ các báo cáo phân tích mã (loại `research`) đã lưu trong `final_reports_dir`
+  (AC-29…AC-31).
+- (Bổ sung) Chế độ xem **3D** cho màn Văn phòng AI: một "mặt sàn" phối cảnh/isometric vẽ bằng CSS 3D transform
+  (`perspective`, `rotateX`/`rotateZ`), Trung tâm điều hành ở ô giữa và 8 phòng xếp quanh, kèm nút chuyển "3D" / "Phẳng"
+  (AC-32…AC-35). Chế độ phẳng là lưới thẻ như AC-25.
 
 ### Ngoài phạm vi
 
 - Ảnh văn phòng 3D/isometric dựng sẵn, nhân vật, logo, tên thương hiệu trong ảnh ("LN Marketing OS", "Luân Nguyễn
   Mobile"…): không sao chép. Phòng được vẽ bằng HTML/CSS (lưới thẻ có bố cục như mặt bằng), không cần tài nguyên ảnh.
+  Chế độ 3D (AC-32) cũng chỉ dùng CSS: không thêm thư viện 3D/WebGL (three.js, canvas…), không ảnh render, không nhân
+  vật, không đồ nội thất vẽ chi tiết.
+- Các phòng khác ngoài 8 phòng ở AC-2/AC-29 (ví dụ "phòng Quản trị danh mục", phòng tranh luận rủi ro
+  aggressive/conservative/neutral): chưa làm trong t17.
+- Phòng Tin tức không tải tin mới (không gọi `vnnews`, CafeF, RSS…); nó chỉ đếm từ báo cáo đã lưu.
 - Các mục trong sidebar của ảnh không có trong hệ thống (CRM, Marketing, Kịch bản, Video, Fanpage, Leads…): không làm.
 - Nút "Duyệt" (hàng đợi phê duyệt) của ảnh: không làm — hệ thống không có hàng đợi duyệt (LLM không đặt lệnh).
 - Không thêm lệnh chạy mới, không đổi `CommandRunner`, `scanloop`, `replay` ngoài việc đọc trạng thái của chúng.
@@ -39,7 +50,8 @@ cho màn này từ các record và trạng thái đã có, để người dùng 
 
 - **AC-1** `GET /api/office` trả 200 và JSON có đủ các khóa cấp cao nhất: `now`, `day`, `tower`, `rooms`, `agents`,
   `attention`, `activity`, `llm`, `host`.
-- **AC-2** `rooms` là danh sách đúng 6 phòng theo thứ tự cố định, mỗi phòng có `id`, `name` (tiếng Việt), `href`,
+- **AC-2** `rooms` là danh sách bắt đầu bằng đúng 6 phòng sau theo thứ tự cố định (theo sau là các phòng của AC-29),
+  mỗi phòng có `id`, `name` (tiếng Việt), `href`,
   `metrics` (danh sách `{label, value}`) và `note` (chuỗi hoặc `null`):
 
   | id | name | href | metrics (label → value) |
@@ -141,6 +153,61 @@ cho màn này từ các record và trạng thái đã có, để người dùng 
 - **AC-28** Mục 3m của `HUONG_DAN.md` mô tả màn Văn phòng AI, ý nghĩa 4 trạng thái agent, ô Cần chú ý, tìm trang
   Ctrl+K và nút đổi giao diện.
 
+### Bổ sung: phòng Tin tức và Bull & Bear
+
+Các AC dưới đây dùng "báo cáo phân tích hôm nay": mỗi mục của `reports.list_reports(config)` có `type == "research"`,
+`date == day` và `is_dir == false` (file `.md` do `reporting.save_final_report` ghi). Nhiều báo cáo cùng `ticker` trong
+ngày thì chỉ tính báo cáo mới nhất (tên lớn nhất theo thứ tự chuỗi, vì tên chứa giờ `HH-MM-SS`). "Mã" là trường
+`ticker` của mục đó.
+
+- **AC-29** `rooms` có đúng 8 phòng: 6 phòng của AC-2 theo đúng thứ tự đó, rồi `news`, rồi `debate`:
+
+  | id | name | href | metrics (label → value) |
+  |---|---|---|---|
+  | `news` | Phòng Tin tức | `#/control` | `Mã có tin hôm nay` → số mã mà báo cáo có một dòng đúng bằng `### News Analyst`; `Mã có tâm lý hôm nay` → số mã mà báo cáo có dòng `### Sentiment Analyst`; `Mã phân tích gần nhất` → `ticker` của báo cáo phân tích hôm nay mới nhất (`null` nếu không có) |
+  | `debate` | Phòng Bull & Bear | `#/control` | `Phiên tranh luận` → số mã mà báo cáo có dòng `### Bull Researcher` hoặc `### Bear Researcher`; `Nghiêng Bull` → số mã có Rating `Buy` hoặc `Overweight`; `Trung lập` → Rating `Hold`; `Nghiêng Bear` → Rating `Underweight` hoặc `Sell`; `Chưa rõ` → mọi mã còn lại (Rating `REVIEW`, `n/a`, thiếu, hoặc giá trị khác) |
+
+  Rating đọc từ dòng tiêu đề `- Rating: <X>` trong 2000 ký tự đầu của file (cùng regex `_REPORT_HEADER` của
+  `tradingagents/memory/docgraph.py`), so sánh không phân biệt hoa thường, bỏ khoảng trắng và dấu `*` hai đầu. Tổng
+  `Nghiêng Bull + Trung lập + Nghiêng Bear + Chưa rõ` bằng số mã có báo cáo phân tích hôm nay.
+- **AC-30** Không có báo cáo phân tích hôm nay (kể cả khi `final_reports_dir` thiếu, không tồn tại hoặc rỗng): mọi
+  bộ đếm của `news` và `debate` là `0`, `Mã phân tích gần nhất` là `null`, và cả hai phòng có
+  `note == "Chưa có phân tích hôm nay"`. Có ít nhất một báo cáo thì `note` của hai phòng là `null`. Một file báo cáo
+  không đọc được (lỗi quyền, lỗi giải mã UTF-8) được tính như không có mục nào và Rating thiếu (vào `Chưa rõ`), và
+  `/api/office` vẫn trả 200. Báo cáo của ngày khác hoặc loại khác (`morning`, `evening`, `ranking`, `other`) không
+  được tính.
+- **AC-31** Trên màn Văn phòng, hai phòng mới hiển thị như mọi phòng (AC-21): bộ đếm là số nguyên; `Nghiêng Bull` > 0
+  có màu `--up`, `Nghiêng Bear` > 0 có màu `--down`; `Mã phân tích gần nhất` hiện chuỗi, `null` hiện `—`. Thẻ phòng
+  `news`/`debate` là link tới `href` của nó.
+
+### Bổ sung: chế độ xem 3D
+
+- **AC-32** Màn Văn phòng có nút chuyển chế độ xem, chữ "3D" khi đang ở chế độ phẳng và "Phẳng" khi đang ở chế độ 3D
+  (tức là chữ chỉ chế độ sẽ chuyển sang), `aria-pressed="true"` khi đang 3D, và `aria-label`
+  `"Chế độ xem: 3D. Bấm để chuyển sang Phẳng"` / `"Chế độ xem: Phẳng. Bấm để chuyển sang 3D"`. Phần tử gốc của lưới
+  văn phòng có class `office-3d` khi 3D và `office-flat` khi phẳng. Lựa chọn lưu ở `localStorage["office-view"]`
+  (`"3d"` hoặc `"flat"`); tải lại trang giữ lựa chọn; chưa lưu hoặc giá trị lạ thì là 3D.
+- **AC-33** Ở chế độ 3D và màn ≥ 1200px, Trung tâm điều hành và 8 phòng nằm trên một "mặt sàn" (`.office-floor`) là
+  lưới 3×3: hàng 1 `market` | `news` | `analysts`; hàng 2 `strategy` | Trung tâm điều hành | `debate`; hàng 3 `trading` |
+  `risk` | `account`. Mỗi thẻ phòng có `data-room="<id>"`. Mặt sàn được nghiêng phối cảnh bằng CSS (`styles.css` có quy
+  tắc cho `.office-3d .office-floor` dùng `perspective` và `transform` có `rotateX`), các thẻ phòng có độ dày (mặt bên
+  thấy được, ví dụ bằng `box-shadow` nhiều lớp hoặc pseudo-element) và nhãn phòng vẫn đọc được (nhãn không bị nghiêng
+  quá 60° so với mặt màn hình). "Cần chú ý" và danh sách agent nằm ngoài mặt sàn (không bị nghiêng), "Đang diễn ra"
+  nằm dưới mặt sàn. Chế độ phẳng giữ đúng bố cục AC-25 (8 phòng xếp tiếp theo thứ tự `rooms`).
+- **AC-34** Hai chế độ có cùng nội dung và cùng thứ tự DOM: các thẻ phòng xuất hiện trong DOM theo thứ tự `rooms` (vị
+  trí trên mặt sàn chỉ đặt bằng CSS `grid-area`), vẫn là `<a href>`, thứ tự Tab giống nhau, và bấm chuột vào bất kỳ chỗ
+  nào trên thẻ trong chế độ 3D đều mở `href` của đúng thẻ đó (không lớp nào đè lên chặn click). Rê chuột/focus một thẻ
+  trong chế độ 3D có thể nâng thẻ lên (`translateZ`), nhưng với `prefers-reduced-motion: reduce` thì không có
+  `transition`/animation nào ở mặt sàn hay thẻ phòng.
+- **AC-35** Màn < 1200px luôn dùng bố cục phẳng (AC-25) bất kể lựa chọn, và nút chuyển chế độ bị ẩn; lựa chọn đã lưu
+  không bị đổi. Ở 360px vẫn không có thanh cuộn ngang của trang.
+- **AC-36** Có test pytest cho AC-29…AC-30 (không có báo cáo; một mã nhiều báo cáo trong ngày chỉ tính bản mới nhất;
+  đủ 5 nhóm Rating kể cả `REVIEW` và thiếu dòng Rating; báo cáo thiếu mục News/Bull/Bear; báo cáo ngày khác; file
+  không đọc được) và test vitest cho AC-31…AC-32, AC-34 (hiển thị hai phòng mới, nút 3D/Phẳng, `localStorage`,
+  class `office-3d`/`office-flat`, thứ tự DOM của thẻ phòng giống nhau ở hai chế độ). Mục 3m của `HUONG_DAN.md` mô tả
+  hai phòng mới (ý nghĩa các bộ đếm, Rating lấy từ quyết định cuối của báo cáo) và nút 3D/Phẳng. Các lệnh của
+  AC-26/AC-27 vẫn qua.
+
 ## 4. Notes for the team
 
 - **Stack:** backend FastAPI trong `tradingagents/ui/` (`app.create_app(config, basket, loop, now, replay, runner)`;
@@ -164,3 +231,10 @@ cho màn này từ các record và trạng thái đã có, để người dùng 
 - **Ràng buộc:** UI chỉ chạy trên 127.0.0.1 và chỉ đọc; không thêm route ghi. "LLM lập kế hoạch, code thực thi" —
   không có nút nào trên màn mới đặt lệnh. Ảnh thiết kế chỉ là tham khảo bố cục/tông màu, không dùng nội dung hay tên
   thương hiệu trong ảnh.
+- **Bổ sung (phòng mới, 3D):** tên mục báo cáo (`### News Analyst`, `### Sentiment Analyst`, `### Bull Researcher`,
+  `### Bear Researcher`) do `reporting._SECTIONS` / `complete_report_markdown` sinh ra; dòng `- Rating:` do
+  `reporting._header`. Dùng lại `_REPORT_HEADER` của `memory/docgraph.py` thay vì viết regex mới. Chỉ đọc file, không
+  gọi LLM hay mạng. Chế độ 3D chỉ là CSS trong `ui/src/styles.css` (không thêm package vào `ui/package.json`); jsdom
+  không tính layout, nên test vitest kiểm class/thuộc tính/thứ tự DOM, còn bố cục 3D kiểm bằng mockup và CSS.
+  `design.md` và `mockup.html` hiện mô tả 6 phòng và bố cục phẳng: cần cập nhật thêm điểm kiểm tra UX cho 8 phòng và
+  mặt sàn 3D (AC-29…AC-35) — các UX-n cũ vẫn áp dụng cho chế độ phẳng.
