@@ -23,12 +23,10 @@ UTC = dt.timezone.utc
 BIQUOTE = 'https://biquote.io/api'
 BAR = '━━━━━━━━━━━━━━━━━━'
 
-
 def env(name, default=''):
     """GitHub passes '' for unset vars/secrets; treat blank as missing."""
     value = (os.getenv(name) or '').strip()
     return value or default
-
 
 SERVER = env('NTFY_SERVER', 'https://ntfy.sh').rstrip('/')
 TOPIC = env('NTFY_TOPIC')
@@ -40,6 +38,9 @@ ASSETS = {
     'DOW': (('US30', 'DJ30', 'WS30'), 'داوجونز', '^DJI'),
     'GBPUSD': (('GBPUSD',), 'پوند/دلار', 'GBPUSD=X'),
     'EURUSD': (('EURUSD',), 'یورو/دلار', 'EURUSD=X'),
+    'BTC': (('BTCUSD',), 'بیت‌کوین', 'BTC-USD'),
+    'ETH': (('ETHUSD',), 'اتریوم', 'ETH-USD'),
+    'SOL': (('SOLUSD',), 'سولانا', 'SOL-USD'),
 }
 TIMEFRAMES = {'15m': 15, '30m': 30, '60m': 60}
 INTERVALS = {'15m': '15m', '30m': '30m', '60m': '1h'}  # biquote interval names
@@ -54,7 +55,6 @@ PROVIDERS = (
 )
 RATINGS = {'BUY': 'BUY', 'OVERWEIGHT': 'BUY', 'SELL': 'SELL', 'UNDERWEIGHT': 'SELL', 'HOLD': 'HOLD'}
 
-
 def clip(text, limit):
     """Trim to at most `limit` UTF-8 bytes without splitting a character."""
     text = str(text)
@@ -62,7 +62,6 @@ def clip(text, limit):
     if len(raw) <= limit:
         return text
     return raw[:max(0, limit - 4)].decode('utf-8', 'ignore').rstrip() + ' …'
-
 
 def notify(title, body, priority='default', tags=''):
     if not TOPIC:
@@ -84,10 +83,8 @@ def notify(title, body, priority='default', tags=''):
             time.sleep(2)
     return False
 
-
 class SymbolNotFound(RuntimeError):
     """The feed answered 404: unknown symbol, or one that has not quoted for over 7 days."""
-
 
 def _get(path, params=None):
     url = BIQUOTE + path
@@ -117,7 +114,6 @@ def _get(path, params=None):
             break
     raise RuntimeError(f'biquote request failed ({path}): {last}')
 
-
 def parse_stamp(raw):
     """ISO-8601 to an aware UTC datetime (tolerates 7-digit fractions). None if unparseable."""
     if not raw:
@@ -130,7 +126,6 @@ def parse_stamp(raw):
     if stamp.tzinfo is None:
         stamp = stamp.replace(tzinfo=UTC)
     return stamp.astimezone(UTC)
-
 
 def market_data(symbol, timeframe):
     """Latest quote plus closed OHLC bars. Raises SymbolNotFound if the feed has no such symbol."""
@@ -197,7 +192,6 @@ def market_data(symbol, timeframe):
         'source': 'biquote.io / ' + str(tick.get('source') or 'feed'),
     }
 
-
 def first_quote(candidates, timeframe):
     """Resolve the feed symbol for an asset; doubles as the pre-flight data check."""
     for symbol in candidates:
@@ -206,7 +200,6 @@ def first_quote(candidates, timeframe):
         except SymbolNotFound:
             print(f'biquote has no symbol {symbol}')
     raise RuntimeError('Price feed has none of these symbols: ' + ', '.join(candidates))
-
 
 def catalog_model(provider, mode):
     """First model the installed TradingAgents lists for this provider/mode, else ''."""
@@ -219,7 +212,6 @@ def catalog_model(provider, mode):
     except Exception:
         pass
     return ''
-
 
 def resolve_models(default_config):
     """Model per provider: repo variable, then the package's own defaults, then a last resort."""
@@ -235,7 +227,6 @@ def resolve_models(default_config):
         print(f'provider {provider}: deep={deep} quick={quick}')
         resolved.append((provider, deep, quick))
     return resolved
-
 
 def side_from_decision(decision, text):
     """Map the TradingAgents rating to BUY/SELL/HOLD. Returns (side, resolved).
@@ -253,7 +244,6 @@ def side_from_decision(decision, text):
     if labelled:
         return RATINGS[labelled[-1]], True
     return 'HOLD', False
-
 
 def main():
     if '--test-ntfy' in sys.argv:
@@ -402,7 +392,6 @@ def main():
     )
     notify(f'📊 گزارش اجرای AI | {asset}', provider_report, 'default', 'bar_chart')
     print('\n' + provider_report)
-
 
 if __name__ == '__main__':
     try:

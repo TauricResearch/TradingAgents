@@ -12,7 +12,7 @@ on:
         description: "دارایی"
         type: choice
         default: GOLD
-        options: [GOLD, GBPUSD, EURUSD, NASDAQ, DOW]
+        options: [GOLD, GBPUSD, EURUSD, NASDAQ, DOW, BTC, ETH, SOL]
       timeframe:
         description: "تایم‌فریم"
         type: choice
