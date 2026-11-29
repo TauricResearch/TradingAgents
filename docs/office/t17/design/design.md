@@ -1,6 +1,6 @@
 # t17: thiết kế "Văn phòng AI"
 
-Nguồn: `docs/office/t17/requirements.md` (AC-1…AC-45), ảnh `design/input/01.jpg`, UI hiện có trong `ui/src/`
+Nguồn: `docs/office/t17/requirements.md` (AC-1…AC-50), ảnh `design/input/01.jpg`, UI hiện có trong `ui/src/`
 (`styles.css`, `App.tsx`, `StatusBar.tsx`, `Dashboard.tsx`, `format.ts`).
 
 Từ ảnh, tôi chỉ lấy bố cục và tông màu: sidebar có nhóm, thanh trên cùng, một văn phòng nhìn từ trên cao gồm các
@@ -16,6 +16,14 @@ các mã đang nắm giữ (AC-37…AC-44). Chiều sâu chỉ đến từ tư�
 cảnh nào, nên chữ luôn nằm ngang và không méo. Trung tâm điều hành chuyển lên hàng phía trên mặt bằng, cùng hàng với
 Cần chú ý và Agent. Chế độ **Phẳng** vẫn là lưới thẻ, thêm bảng điện kéo hết chiều ngang. Hai chế độ dùng cùng một DOM;
 chỉ class trên phần tử gốc và CSS khác nhau.
+
+**Sửa lần 3** (người phụ trách: "tiếp tục triển khai như này, nhưng các chữ đang bị vượt quá cả border của phòng").
+Hướng thiết kế giữ nguyên. Chữ tràn vì ba chỗ: nhãn phòng `position:absolute` không giới hạn chiều rộng, giá trị `dd`
+không được xuống dòng (cột `auto` cứ nở ra), và mũi tên `→` đặt tuyệt đối ở góc dưới, đè lên dòng cuối. Bản này đặt
+**mọi chữ của thẻ phòng trong luồng bình thường** (mục 2.5.7): nhãn chỉ treo lên mép viền bằng margin âm, cột giá trị
+là `fit-content(60%)`, nhãn và giá trị đều `overflow-wrap: anywhere`, còn bàn và mũi tên chuyển xuống một hàng chân
+`.room-foot` ở đáy thẻ. Thẻ không có chiều cao cố định và không có `overflow: hidden`, nên dài thì thẻ cao lên chứ
+không cắt chữ (AC-46…AC-49). Cách kiểm bằng trình duyệt ở mục 2.5.8.
 
 Nhãn hiển thị bằng tiếng Việt, viết đúng như trong tài liệu này. Mọi chuỗi trong `"…"` là chữ chính xác.
 
@@ -188,10 +196,12 @@ Tiêu đề màn: hàng `.office-head` (`display:flex; align-items:baseline; gap
     <section class="rooms" aria-label="Các phòng">
       <a class="room" data-room="market" href="#/">            <!-- 8 thẻ, đúng thứ tự `rooms` -->
         <h3 class="room-tag">…</h3> <dl class="metrics">…</dl> [<p class="room-note">] [lean-bar]
-        <div class="desks" aria-hidden="true">                  <!-- trang trí -->
-          <span class="desk"><span class="desk-screen"></span></span>   <!-- đúng 3 bàn -->
+        <div class="room-foot">                                   <!-- hàng chân, luôn ở đáy thẻ -->
+          <div class="desks" aria-hidden="true">                  <!-- trang trí -->
+            <span class="desk"><span class="desk-screen"></span></span>   <!-- đúng 3 bàn -->
+          </div>
+          <span class="arrow" aria-hidden="true">→</span>
         </div>
-        <span class="arrow" aria-hidden="true">→</span>
       </a>
       …
     </section>
@@ -288,9 +298,10 @@ thẻ phòng đặt bằng `.rooms .room:nth-child(n) { grid-area: rN }`, tức 
   - Sàn phòng: `background-color: var(--room-floor); background-image: repeating-linear-gradient(90deg, transparent
     0 23px, #00000014 23px 24px)` (vân ván sàn, khác gạch hành lang).
   - Tường: `border: 6px solid var(--wall); border-radius: 3px;` và `box-shadow: inset 0 3px 6px #0005, 0 4px 10px
-    #0006` (tường đổ bóng vào trong phòng và xuống hành lang). `padding: 10px 12px 8px`.
-  - Nhãn phòng `.room-tag` ở 3D nằm **trong** phòng, ở đầu (`position: static; margin-bottom: 8px`), không đè lên
-    tường, để tường liền và cửa đặt được ở mọi cạnh. Kiểu chữ/màu của nhãn giữ nguyên.
+    #0006` (tường đổ bóng vào trong phòng và xuống hành lang). `padding: 10px 12px 8px; min-height: 150px` (không
+    `height`). Mọi chữ nằm trong hộp padding, tức là phía trong tường 6px; khe cửa chỉ khoét vào tường, không chạm chữ.
+  - Nhãn phòng `.room-tag` ở 3D nằm **trong** phòng, ở đầu (`margin: 0 0 8px`, vẫn trong luồng), không đè lên
+    tường, để tường liền và cửa đặt được ở mọi cạnh. Kiểu chữ/màu của nhãn giữ nguyên; dài thì xuống dòng như 2.5.7.
   - Cửa: `.office-3d .room::after` là một khe trên tường (`content:""; position:absolute; background:var(--floor);
     pointer-events:none`), dài 40px, dày bằng tường (6px), đặt ở cạnh quay về bảng điện:
 
@@ -306,13 +317,18 @@ thẻ phòng đặt bằng `.rooms .room:nth-child(n) { grid-area: rN }`, tức 
     | `account` | trên | `top:-6px; left:24px; width:40px; height:6px` |
 
     Phòng góc mở cửa ở mép gần cột giữa, để lối đi tới bảng điện ngắn nhất.
-  - Bàn làm việc: `.office-3d .desks { display:flex; gap:12px; margin-top:12px; padding-bottom:8px }`. Nó nằm trong
-    luồng, **sau** `<dl>`, `note` và thanh tỷ lệ, nên không bao giờ đè lên số liệu. Mỗi `.desk`: `position:relative;
+  - Bàn làm việc: nằm trong hàng chân `.room-foot` (2.5.7). Ở 3D: `.office-3d .room-foot { justify-content:
+    space-between; padding-top: 12px }`; `.office-3d .desks { display:flex; flex-wrap:wrap; gap:14px 12px; min-width:0;
+    flex:0 1 auto; padding-bottom:8px }`. Nó nằm trong luồng, **sau** `<dl>`, `note` và thanh tỷ lệ, nên không bao giờ
+    đè lên số liệu; phòng hẹp thì bàn xuống hàng thay vì tràn qua tường. Mỗi `.desk`: `flex:none; position:relative;
     width:32px; height:16px; background:var(--desk); border-radius:2px; box-shadow:0 2px 3px #0006`.
     `.desk-screen`: `position:absolute; left:8px; top:2px; width:16px; height:4px; background:var(--screen);
     border-radius:1px`. Ghế `.desk::after`: `position:absolute; left:11px; bottom:-8px; width:10px; height:7px;
     border-radius:5px 5px 3px 3px; background:var(--wall)`. Tĩnh: không phát sáng, không chuyển động.
-  - Mũi tên `"→"` giữ ở góc dưới phải (bàn xếp từ trái, ba bàn rộng 120px, không chạm mũi tên).
+  - Mũi tên `"→"` ở cuối hàng chân, bên phải hàng bàn (bàn xếp từ trái, ba bàn rộng 120px; mũi tên `flex:none`,
+    nên hai thứ không chồng nhau).
+  - Các phòng cùng hàng cao bằng nhau nhờ grid `stretch`; vì thẻ là flex dọc và `.room-foot` có `margin-top:auto`,
+    hàng chân của mọi phòng trong một hàng nằm cùng một đường đáy.
   - Rê chuột / focus: tường đổi sang `--accent` (`border-color`), sàn phòng sáng lên (`background-color:
     var(--panel)`), `transition: border-color .15s, background-color .15s`. Không nâng, không dịch chuyển. Focus thêm
     `outline: 2px solid var(--accent); outline-offset: 2px`.
@@ -443,16 +459,33 @@ thành phần mới. Nó chỉ đọc `board` của `/api/office` (AC-37); khôn
 
 `<a class="room" data-room="<id>" href="<href>">` (một thẻ `<a>` thật, nên Enter và bấm chuột đều mở `href`, không cần
 JS). Cùng một thành phần cho cả 8 phòng; kiểu 3D ghi đè ở 2.5.4. Kiểu phẳng:
-- Nền `--panel-2`, viền 1px `--line`, `border-radius: 10px`, `padding: 28px 14px 12px`, `position: relative`,
-  `min-height: 132px`, chữ `--text`, không gạch chân.
-- Nhãn phòng `<h3 class="room-tag">` đè lên mép trên (`position:absolute; top:-10px; left:12px`): nền `--accent-bg`,
-  viền 1px `--accent`, chữ `--accent` 12px đậm 700, `border-radius: 6px`, `padding: 2px 10px`. Đây là "nhãn cam-vàng"
-  của ảnh. (Nên `.office` cần `row-gap` ≥ 20px để nhãn không đè lên thẻ phía trên.)
-- Các số liệu: `<dl class="metrics">` grid 2 cột `1fr auto`; `<dt>` `--muted` 13px; `<dd>` 14px 600 `tabular-nums`,
-  căn phải.
-- `note` (nếu có): `<p class="room-note">` 12px `--warn`, `overflow-wrap: anywhere`.
+- `display: flex; flex-direction: column; min-width: 0`. Nền `--panel-2`, viền 1px `--line`, `border-radius: 10px`,
+  `padding: 0 14px 10px`, `position: relative` (chỉ để đặt khe cửa ở 3D), `min-height: 132px`, chữ `--text`, không
+  gạch chân. **Không** có `height`, **không** có `overflow: hidden` (AC-49): nội dung dài làm thẻ cao lên.
+- Nhãn phòng `<h3 class="room-tag">` treo lên mép trên nhưng **vẫn trong luồng**: `align-self: flex-start;
+  margin: -11px 0 8px` (không `position: absolute`). Nền `--accent-bg`, viền 1px `--accent`, chữ `--accent` 12px đậm
+  700, `line-height: 1.35`, `border-radius: 6px`, `padding: 2px 10px`, `max-width: 100%` (100% của hộp nội dung, tức
+  là cách mép trái/phải của thẻ đúng bằng padding 14px), `overflow-wrap: anywhere`. Đây là "nhãn cam-vàng" của ảnh.
+  Tên dài hơn chiều rộng thẻ thì **xuống dòng** và đẩy các dòng số liệu xuống, không bao giờ đè lên dòng số liệu đầu,
+  không rút gọn (nên không cần `title`). `.office` giữ `row-gap` ≥ 20px để phần treo 11px không chạm thẻ phía trên.
+- Các số liệu: `<dl class="metrics">` grid `grid-template-columns: minmax(0,1fr) fit-content(60%); gap: 4px 10px;
+  min-width: 0`. `<dt>` `--muted` 13px; `<dd>` 14px 600 `tabular-nums`, căn phải; cả hai `min-width: 0;
+  overflow-wrap: anywhere`. Vì thế cột giá trị rộng vừa giá trị dài nhất nhưng không quá 60% thẻ, cột nhãn luôn còn ≥
+  40%; nhãn dài xuống dòng trong cột của nó; giá trị dài (chuỗi 40 ký tự không khoảng trắng, số tiền 15 chữ số, mã 10
+  ký tự) xuống dòng trong cột giá trị. Hai cột là hai ô lưới riêng, nên giá trị không bao giờ đè lên nhãn. Bỏ
+  `max-width: 60%` / `justify-self: end` của bản trước trên `dd`.
+- `note` (nếu có): `<p class="room-note">` 12px `--warn`, `min-width: 0`, `overflow-wrap: anywhere`, `margin-top: 8px`.
+- Hàng chân `<div class="room-foot">`: `display:flex; align-items:flex-end; justify-content:flex-end; gap:8px;
+  margin-top:auto; padding-top:6px; min-width:0`. Chứa `.desks` (ẩn ở phẳng) và mũi tên `"→"` (`.arrow`, `.muted`,
+  `aria-hidden`, `flex:none`). Mũi tên luôn ở dưới cùng bên phải, **dưới** dòng cuối / note / thanh tỷ lệ, không
+  `position: absolute`, nên không đè lên chữ nào.
 - Rê chuột / focus: viền `--accent`, nền `--panel`; focus thêm `outline: 2px solid var(--accent); outline-offset: 2px`.
-- Mũi tên `"→"` `.muted` `aria-hidden` ở góc dưới phải.
+
+Các khung khác (AC-46) theo cùng quy tắc: `.room-tag` dùng chung `max-width: 100%; min-width: 0;
+overflow-wrap: anywhere`; `.sec-head` (đầu Cần chú ý, Trung tâm điều hành, Agent) là flex có `flex-wrap: wrap;
+gap: 4px 8px; min-width: 0`, nên nhãn và chữ phụ ("1/7 đang chạy") xuống hàng thay vì tràn; `.tower-stats` dùng
+`repeat(2, minmax(0,1fr))`, ô và dòng "Đang chạy: …" có `min-width: 0; overflow-wrap: anywhere`; `.attention`,
+`.tower`, `.agents`, `.board` có `min-width: 0`. Tiêu đề bảng điện đã `flex-wrap: wrap` (2.5.6).
 
 Định dạng giá trị (theo `room.id` + `label`, vì `metrics` không có kiểu):
 
@@ -483,7 +516,41 @@ tổng > 0. Các số đã có trong `<dl>`, nên thanh ẩn với trình đọc
 
 `note` của hai phòng mới là `"Chưa có phân tích hôm nay"` khi chưa có báo cáo phân tích (AC-30), hiện như mọi note.
 
-#### 2.5.8 Đang diễn ra
+#### 2.5.8 Kiểm tra chữ nằm trong khung bằng trình duyệt (AC-46…AC-48)
+
+jsdom không tính bố cục, nên phần này kiểm bằng trình duyệt thật, trên `mockup.html` và trên app (`#/office`).
+
+1. Mở trang; trong mockup bấm "Chữ dài" (và lặp lại với "Bình thường", "Chưa có record").
+2. Với mỗi độ rộng 360, 900 (mockup: "900–1199"; app: cửa sổ 900px), 1200 và 1440px, mỗi chế độ 3D và Phẳng, mỗi
+   giao diện Tối và Sáng, dán vào console:
+
+```js
+(() => {
+  const bad = [];
+  for (const box of document.querySelectorAll(".room, .board, .tower, .attention, .agents")) {
+    if (!box.offsetParent) continue;                       // khung đang ẩn
+    const b = box.getBoundingClientRect(), s = getComputedStyle(box);
+    const L = b.left + parseFloat(s.borderLeftWidth) - 1, R = b.right - parseFloat(s.borderRightWidth) + 1;
+    const T = b.top + parseFloat(s.borderTopWidth) - 1, B = b.bottom - parseFloat(s.borderBottomWidth) + 1;
+    const hang = box.querySelector(":scope > .room-tag, .sec-head > .room-tag");   // nhãn treo: chỉ kiểm trái/phải
+    for (const el of box.querySelectorAll(".room-tag, dt, dd, .room-note, .arrow, .desk, .label, .big, .tower-run, .att, .agent, .board-head > *")) {
+      if (!el.offsetParent) continue;
+      const r = el.getBoundingClientRect();
+      const top = el === hang && !box.matches(".office-3d .room") ? r.bottom > T : r.top >= T;
+      if (r.left < L || r.right > R || !top || r.bottom > B) bad.push([box.dataset.room || box.className, el.className || el.tagName, el.textContent.trim().slice(0, 30)]);
+      if (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).textOverflow !== "ellipsis") bad.push(["scroll", el.tagName, el.textContent.trim().slice(0, 30)]);
+    }
+  }
+  console.table(bad); return bad.length;
+})();
+```
+
+   Kết quả phải là `0`. (`.board-table` không nằm trong danh sách vì nó cố ý cuộn trong `.board-scroll`.)
+3. Kiểm thêm bằng mắt: nhãn không đè lên dòng số liệu đầu; giá trị không đè nhãn cùng dòng; `→` nằm dưới dòng cuối
+   và dưới `note`; ở 3D không chữ nào nằm trên tường hay khe cửa; các phòng cùng hàng cao bằng nhau; trang không có
+   thanh cuộn ngang (`document.documentElement.scrollWidth <= innerWidth`).
+
+#### 2.5.9 Đang diễn ra
 
 `<section class="ticker" aria-labelledby="tick-h">`:
 - Dải cao 36px, nền `--panel`, viền `--line`, `border-radius: 8px`, `overflow: hidden`.
@@ -522,7 +589,7 @@ tổng > 0. Các số đã có trong `<dl>`, nên thanh ẩn với trình đọc
 | **Lệnh lỗi** | Agent "Bị chặn" + dòng lỗi mờ dưới tên; Cần chú ý có mục bad. |
 | **KILL bật** | Phòng Rủi ro: "Khóa lệnh (KILL)" = "Bật" đỏ; Cần chú ý có mục bad. Agent không đổi trạng thái. |
 | **Không bấm được** | Màn này không có nút nào bị vô hiệu hóa. Gợi ý "Không tìm thấy" có `aria-disabled="true"`, không chọn được. |
-| **Chữ rất dài** | Tên agent: ellipsis một dòng, `title` là cả chữ. Dòng lỗi agent: một dòng ellipsis. `note` phòng và mục Cần chú ý: xuống dòng (`overflow-wrap: anywhere`). Giá trị số liệu dài (chuỗi stance): `dd` xuống dòng, `max-width: 60%`. Mục dải tin: tối đa 48ch, ellipsis. Số lớn trên bảng điện: không xuống dòng, bảng cuộn ngang trong khung. |
+| **Chữ rất dài** | Thẻ phòng (mockup: "Chữ dài"): tên phòng dài xuống dòng trong nhãn cam-vàng và đẩy số liệu xuống; nhãn `dt` dài xuống dòng trong cột trái; giá trị `dd` dài (ví dụ `GIAMTYTRONGCOPHIEUXUONG40PHANTRAMNGAYMAI`, `812.450.000.000.000`, `VNDIAMOND1`) xuống dòng trong cột phải, rộng tối đa 60% thẻ; `note` dài xuống dòng; thẻ cao lên, cả hàng cao theo; `→` và bàn vẫn ở hàng chân dưới cùng. Không chữ nào của thẻ bị rút gọn hay cắt. Tên agent: ellipsis một dòng, `title` là cả chữ. Dòng lỗi agent: một dòng ellipsis. Mục Cần chú ý: xuống dòng (`overflow-wrap: anywhere`). Mục dải tin: tối đa 48ch, ellipsis. Số lớn trên bảng điện: không xuống dòng, bảng cuộn ngang trong khung. |
 | **Rất nhiều mục** | Cần chú ý (ví dụ 30 alert "action"): cuộn trong ô sau 260px, số `(30)` ở đầu ô và ở tower. Bảng điện: cuộn sau 8 dòng. Đang diễn ra: backend giới hạn 20. Agent cố định 7, phòng cố định 8. Gợi ý tìm: tối đa 6 mục sidebar + 1 chart. |
 | **LLM** | Tải được: "LLM: anthropic". Lỗi/null: "LLM: —". |
 
@@ -600,7 +667,7 @@ Breakpoint có sẵn: 900px và 600px. Thêm 1200px cho màn Văn phòng.
 ## 6. Điểm kiểm tra
 
 UX-1…UX-31 và UX-33…UX-38 giữ như bản trước (một số có chỉnh nhỏ). UX-32, UX-39…UX-45 viết lại theo mặt bằng mới.
-UX-46…UX-60 là mới (bảng điện, phòng nhìn từ trên).
+UX-46…UX-60 là mới (bảng điện, phòng nhìn từ trên). UX-61…UX-68 là mới ở sửa lần 3 (chữ không tràn khung).
 
 1. **UX-1** Khung `App.tsx` không còn `.nav` ngang; có `<aside class="sidebar">` chứa `<nav aria-label="Điều hướng chính">`, tiêu đề "TradingAgents", nhãn nhóm "TỔNG QUAN" rồi "GIAO DỊCH", và các mục theo đúng thứ tự "Văn phòng AI" `#/office`, "Dashboard" `#/`, "Điều khiển" `#/control`, "Backtest" `#/replay`, "Tài khoản" `#/account`.
 2. **UX-2** Mục ứng với màn hiện tại có class `on` và `aria-current="page"` (nền `--accent-bg`, chữ `--accent`, vạch trái 3px); các mục khác không có `aria-current`; ở `#/chart/<SYM>` không mục nào `on`.
@@ -662,6 +729,14 @@ UX-46…UX-60 là mới (bảng điện, phòng nhìn từ trên).
 58. **UX-58** Mã trong kế hoạch nhưng chưa nắm giữ không xuất hiện trên bảng điện (bảng chỉ vẽ `board.rows`; frontend không lấy thêm tile nào).
 59. **UX-59** Thứ tự tiêu đề đúng như mục 5: `h1` → `h2` Cần chú ý → `h2` Trung tâm điều hành AI → `h2` Agent → `h2` Bảng giá danh mục → `h3` × 8 → `h2` Đang diễn ra.
 60. **UX-60** Bảng điện giống hệt (cùng cột, cùng dòng, cùng class) ở 3D, phẳng và mọi độ rộng; chỉ vị trí và bóng đổ khác.
+61. **UX-61** Ở 360, 900, 1200 và 1440px, chế độ 3D và Phẳng, giao diện Tối và Sáng, ở các trạng thái "Bình thường", "Chưa có record" và "Chữ dài" của mockup (và trên app thật), đoạn kiểm ở mục 2.5.8 trả `0`: mọi `.room-tag`, `dt`, `dd`, `.room-note`, `.arrow`, `.desk` nằm trong hộp padding của thẻ phòng chứa nó (sai ≤ 1px; nhãn treo ở chế độ phẳng chỉ được vượt mép trên), và không phần tử chữ nào có `scrollWidth > clientWidth` trừ khi nó cố ý dùng ellipsis.
+62. **UX-62** Nhãn `.room-tag` của Cần chú ý, Trung tâm điều hành, Agent và tiêu đề bảng điện không dài quá mép trái/phải của khung ở cả bốn độ rộng; `.room-tag` có `max-width: 100%`, `min-width: 0`, `overflow-wrap: anywhere`; `.sec-head` có `flex-wrap: wrap`.
+63. **UX-63** Trong thẻ phòng, nhãn phòng nằm trong luồng (không `position: absolute`); ở chế độ phẳng nó treo lên viền bằng `margin-top: -11px`; tên dài hơn thẻ thì xuống dòng (không rút gọn) và dòng số liệu đầu bắt đầu dưới nhãn, không bị đè.
+64. **UX-64** `.metrics` là grid `minmax(0,1fr) fit-content(60%)`; `dt` và `dd` có `min-width: 0` và `overflow-wrap: anywhere`; `dd` không còn `max-width: 60%`. Với "Chữ dài": nhãn "Tăng/giảm toàn thị trường hôm nay (HOSE + HNX + UPCoM)" xuống dòng trong cột trái; giá trị 40 ký tự không khoảng trắng, "812.450.000.000.000", "+124.310.000.000.000" và "VNDIAMOND1" xuống dòng trong cột phải; không giá trị nào đè lên nhãn cùng dòng.
+65. **UX-65** `note` (`.room-note`) có `overflow-wrap: anywhere` và xuống dòng trong thẻ; mũi tên `→` nằm trong `<div class="room-foot">` ở đáy thẻ (flex, `margin-top: auto`), không `position: absolute`, luôn ở dưới dòng số liệu cuối, `note` và thanh tỷ lệ.
+66. **UX-66** `.room` là flex dọc, có `min-width: 0` và `min-height` (phẳng 132px, 3D 150px), không có `height` cố định và không có `overflow: hidden`; mọi cột lưới của `.office` và `.office-floor` dùng `minmax(0, …)`; việc rút gọn chữ (nếu có ở nơi khác) chỉ bằng `text-overflow: ellipsis` trên phần tử chữ kèm `title`.
+67. **UX-67** Ở 3D ≥ 1200px: mọi chữ của phòng nằm phía trong tường 6px, không chữ nào nằm trên khe cửa; `.desks` nằm trong `.room-foot` sau số liệu, có `flex-wrap: wrap` và `min-width: 0` (phòng hẹp thì bàn xuống hàng, không tràn qua tường, không chồng lên chữ hay `→`); các phòng cùng một hàng của lưới 3×3 cao bằng nhau và hàng chân của chúng cùng đường đáy.
+68. **UX-68** Ở 3D 1200px với "Chữ dài", bảng điện ở ô giữa vẫn cuộn trong `.board-scroll` (không làm cột bên hẹp lại: cột bên vẫn `minmax(0,1fr)` ≈ 246px) và trang không có thanh cuộn ngang; ở 360px cũng vậy.
 
 ---
 
@@ -682,3 +757,8 @@ UX-46…UX-60 là mới (bảng điện, phòng nhìn từ trên).
   cầu, không phải lỗi.
 - Dưới 900px, Agent đứng sau bảng điện (thay vì ngay sau tower như AC-25 cũ) vì AC-44 yêu cầu bảng "ngay sau Trung tâm
   điều hành".
+- AC-49 lấy ví dụ `max-width: calc(100% - 24px)` cho `.room-tag`. Trong thiết kế này nhãn nằm trong luồng, nên `100%` là
+  chiều rộng hộp nội dung của thẻ (đã trừ padding 14px mỗi bên ở phẳng, 12px + tường 6px ở 3D); nhãn vì thế luôn cách
+  mép khung ít nhất bằng padding. Thiết kế dùng `max-width: 100%`, đúng ý AC-49 ("không vượt khung").
+- AC-47 cho phép xuống dòng hoặc rút gọn. Thiết kế chọn **xuống dòng** cho mọi chữ trong thẻ phòng (nhãn, `dt`, `dd`,
+  `note`) để không mất chữ và không cần `title`; chỉ tên agent và mục dải tin dùng ellipsis kèm `title` như trước.
