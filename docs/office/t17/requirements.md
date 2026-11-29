@@ -28,6 +28,11 @@ cho màn này từ các record và trạng thái đã có, để người dùng 
 - (Bổ sung) Chế độ xem **3D** cho màn Văn phòng AI: một "mặt sàn" phối cảnh/isometric vẽ bằng CSS 3D transform
   (`perspective`, `rotateX`/`rotateZ`), Trung tâm điều hành ở ô giữa và 8 phòng xếp quanh, kèm nút chuyển "3D" / "Phẳng"
   (AC-32…AC-35). Chế độ phẳng là lưới thẻ như AC-25.
+- (Sửa theo góp ý lần 2 của người phụ trách: "3D như này không đúng… góc nhìn từ trên xuống, có một bảng giá những mã
+  đang cầm như bảng điện ở giữa văn phòng") Chế độ "3D" đổi thành **mặt bằng văn phòng nhìn từ trên xuống** (không
+  nghiêng phối cảnh): các phòng là phòng có tường, cửa, bàn làm việc vẽ bằng CSS, xếp quanh một **bảng điện** ở chính
+  giữa hiện các mã đang nắm giữ (AC-37…AC-44). AC-33 (mặt sàn nghiêng `rotateX`) không còn áp dụng; AC-32, AC-34,
+  AC-35 vẫn áp dụng cho chế độ mới. Backend thêm khóa `board` vào `/api/office`.
 
 ### Ngoài phạm vi
 
@@ -187,7 +192,8 @@ ngày thì chỉ tính báo cáo mới nhất (tên lớn nhất theo thứ tự
   `"Chế độ xem: 3D. Bấm để chuyển sang Phẳng"` / `"Chế độ xem: Phẳng. Bấm để chuyển sang 3D"`. Phần tử gốc của lưới
   văn phòng có class `office-3d` khi 3D và `office-flat` khi phẳng. Lựa chọn lưu ở `localStorage["office-view"]`
   (`"3d"` hoặc `"flat"`); tải lại trang giữ lựa chọn; chưa lưu hoặc giá trị lạ thì là 3D.
-- **AC-33** Ở chế độ 3D và màn ≥ 1200px, Trung tâm điều hành và 8 phòng nằm trên một "mặt sàn" (`.office-floor`) là
+- **AC-33** *(Không còn áp dụng: người phụ trách bác bỏ mặt sàn nghiêng; thay bằng AC-38…AC-40. Giữ lại để tra cứu.)*
+  Ở chế độ 3D và màn ≥ 1200px, Trung tâm điều hành và 8 phòng nằm trên một "mặt sàn" (`.office-floor`) là
   lưới 3×3: hàng 1 `market` | `news` | `analysts`; hàng 2 `strategy` | Trung tâm điều hành | `debate`; hàng 3 `trading` |
   `risk` | `account`. Mỗi thẻ phòng có `data-room="<id>"`. Mặt sàn được nghiêng phối cảnh bằng CSS (`styles.css` có quy
   tắc cho `.office-3d .office-floor` dùng `perspective` và `transform` có `rotateX`), các thẻ phòng có độ dày (mặt bên
@@ -207,6 +213,60 @@ ngày thì chỉ tính báo cáo mới nhất (tên lớn nhất theo thứ tự
   class `office-3d`/`office-flat`, thứ tự DOM của thẻ phòng giống nhau ở hai chế độ). Mục 3m của `HUONG_DAN.md` mô tả
   hai phòng mới (ý nghĩa các bộ đếm, Rating lấy từ quyết định cuối của báo cáo) và nút 3D/Phẳng. Các lệnh của
   AC-26/AC-27 vẫn qua.
+
+### Sửa lần 2: mặt bằng nhìn từ trên xuống và bảng điện ở giữa
+
+"Chế độ 3D" ở AC-32, AC-34, AC-35 từ đây là chế độ mặt bằng mô tả dưới đây (giữ tên nút "3D"/"Phẳng", class
+`office-3d`/`office-flat` và khóa `localStorage["office-view"]` như AC-32).
+
+- **AC-37** `GET /api/office` có thêm khóa cấp cao nhất `board` = `{as_of, kind, rows}`. `rows` có đúng một mục cho
+  mỗi tile của `views.overview` có `held == true` (cùng `now`, cùng record), sắp theo `symbol` tăng dần, mỗi mục gồm:
+  `symbol`; `shares` (số CP của dòng tài khoản cùng mã, `null` nếu thiếu); `price` (= `price` của tile); `ref` (= `ref`
+  của tile); `change` = `price - ref` và `change_pct` = `price / ref - 1` (cả hai `null` khi `price` hoặc `ref` là
+  `null` hoặc `ref == 0`); `cost` (= giá vốn của tile); `unrealized_pct` (của dòng tài khoản cùng mã, `null` nếu
+  thiếu); `alert` (= `alert` của tile, `true`/`false`). `as_of` và `kind` là `account.as_of` và `account.source` của
+  overview (`null` khi không có tài khoản). Không nắm giữ mã nào (hoặc không có record tài khoản) thì `rows == []` và
+  `/api/office` vẫn trả 200. Mã trong kế hoạch nhưng chưa nắm giữ (`held == false`) không có trong `board`.
+- **AC-38** Ở chế độ 3D và màn ≥ 1200px, `.office-floor` là mặt bằng **nhìn thẳng từ trên xuống**: trong `styles.css`
+  không quy tắc nào cho `.office-floor`, thẻ phòng hay bảng điện dùng `rotateX`, `rotateY`, `rotateZ`, `skew` hay
+  `perspective` (chữ luôn nằm ngang, không méo, đọc như ở chế độ phẳng). Mặt sàn có nền sàn (hoa văn gạch/vân lặp lại
+  bằng `background-image`) khác nền trang, và có viền ngoài như tường bao.
+- **AC-39** Mặt bằng là lưới 3×3: hàng 1 `market` | `news` | `analysts`; hàng 2 `strategy` | bảng điện | `debate`;
+  hàng 3 `trading` | `risk` | `account`. Bảng điện (`<section class="board" aria-labelledby=…>`) nằm ở ô giữa và rộng hơn
+  mỗi cột bên (cột giữa ≥ 1,3 lần cột bên). Trung tâm điều hành, "Cần chú ý" và danh sách agent nằm ở hàng phía trên mặt
+  bằng (ngoài `.office-floor`), "Đang diễn ra" ở dưới mặt bằng. Thứ tự DOM của thẻ phòng vẫn theo `rooms` (AC-34).
+- **AC-40** Ở chế độ 3D, mỗi thẻ phòng trông như một căn phòng nhìn từ trên: tường dày ≥ 4px (viền) có một khoảng hở
+  làm cửa ở cạnh quay về phía bảng điện, và trong phòng có ít nhất 2 bàn làm việc (`.desk`, mỗi bàn có một màn hình
+  `.desk-screen`) là phần tử trang trí `aria-hidden="true"`, không nhận focus, không chặn click (`pointer-events: none`)
+  và không đè lên số liệu của phòng. Nhãn phòng (`.room-tag`) và các dòng số liệu của AC-21 vẫn hiện đủ và đọc được.
+  Chế độ phẳng không hiện bàn (`.desk` ẩn).
+- **AC-41** Bảng điện có tiêu đề "Bảng giá danh mục", dòng phụ "<Trực tiếp|Phiên gần nhất|Giá đóng cửa> · <stamp(as_of)>"
+  theo `board.kind` = `live`/`last`/`close` (`kind` hoặc `as_of` `null` thì dòng phụ là "—"), và một bảng `<table>` với
+  cột theo thứ tự: "Mã", "Giá", "+/-", "%", "KL", "Giá vốn", "Lãi/lỗ". Mỗi dòng `rows` là một `<tr>`; mã là link tới
+  `#/chart/<symbol>`; "Giá"/"Giá vốn" dùng `vnd`, "+/-" dùng `signed`, "%" và "Lãi/lỗ" dùng `pct` của `format.ts`;
+  giá trị `null` hiện "—". `rows == []` thì bảng không có `<tr>` dữ liệu và hiện "Chưa nắm giữ mã nào".
+- **AC-42** Màu theo kiểu bảng điện: nền bảng tối hơn mặt sàn ở cả giao diện sáng và tối, chữ số dạng `tabular-nums`.
+  Ô "Giá", "+/-", "%" của dòng có class `px-up` khi `change > 0`, `px-down` khi `change < 0`, `px-ref` khi
+  `change == 0`, `px-none` khi `change` là `null` (màu lần lượt `--up`, `--down`, `--warn`, `--muted`). Ô "Lãi/lỗ" có
+  class theo dấu `unrealized_pct` như vậy. Dòng có `alert == true` có class `board-alert` và một dấu hiệu không chỉ bằng
+  màu (ví dụ ký hiệu "!" có chữ ẩn "Có cảnh báo").
+- **AC-43** Khi lần tải định kỳ (AC-18) trả về `price` khác lần trước cho cùng `symbol`, ô "Giá" của dòng đó có class
+  `flash-up` (giá tăng) hoặc `flash-down` (giá giảm) trong ≤ 2 giây rồi bỏ class; lần tải đầu, mã mới xuất hiện, hoặc giá
+  không đổi thì không có class flash. Với `prefers-reduced-motion: reduce` không có animation/transition nhấp nháy (class
+  vẫn có thể được đặt nhưng CSS không tạo chuyển động). Có hơn 8 dòng thì bảng cuộn bên trong (tiêu đề cột đứng yên),
+  không làm mặt bằng cao hơn; trang ở 1200px không có thanh cuộn ngang.
+- **AC-44** Chế độ phẳng và màn < 1200px cũng hiện bảng điện (cùng nội dung, không có bàn/tường trang trí): ≥ 1200px
+  phẳng thì bảng điện là một hàng kéo hết 3 cột ngay sau hàng của Trung tâm điều hành; < 1200px bảng nằm ngay sau
+  Trung tâm điều hành trong thứ tự một cột/hai cột của AC-25, và bảng cuộn ngang bên trong khung của nó ở 360px (trang
+  vẫn không có thanh cuộn ngang).
+- **AC-45** Test: pytest cho AC-37 (không có tài khoản; nắm giữ 0 mã; nhiều mã ra đúng thứ tự `symbol`; `ref` `null`
+  hoặc `0`; mã trong kế hoạch chưa giữ không vào `board`; số liệu trùng `/api/overview` cùng `now`). Vitest cho
+  AC-39…AC-43 (bảng điện nằm trong `.office-floor` ở 3D; thẻ phòng có `.desk` `aria-hidden`; cột và định dạng của bảng;
+  class `px-*`, `board-alert`; "Chưa nắm giữ mã nào"; `flash-up`/`flash-down` sau lần tải thứ hai với fake timers) và
+  một test đọc `ui/src/styles.css` kiểm AC-38 (không có `rotateX`/`rotateY`/`rotateZ`/`skew`/`perspective` trong các
+  quy tắc chứa `.office-floor`, `.room`, `.board`). `design.md` và `mockup.html` cập nhật theo mặt bằng mới (bỏ mặt sàn
+  nghiêng 32°, thêm bảng điện), có điểm UX mới cho AC-37…AC-44. Mục 3m của `HUONG_DAN.md` mô tả bảng điện (nguồn số
+  liệu, ý nghĩa màu). Các lệnh của AC-26/AC-27 vẫn qua.
 
 ## 4. Notes for the team
 
@@ -238,3 +298,8 @@ ngày thì chỉ tính báo cáo mới nhất (tên lớn nhất theo thứ tự
   không tính layout, nên test vitest kiểm class/thuộc tính/thứ tự DOM, còn bố cục 3D kiểm bằng mockup và CSS.
   `design.md` và `mockup.html` hiện mô tả 6 phòng và bố cục phẳng: cần cập nhật thêm điểm kiểm tra UX cho 8 phòng và
   mặt sàn 3D (AC-29…AC-35) — các UX-n cũ vẫn áp dụng cho chế độ phẳng.
+- **Bổ sung (sửa lần 2, bảng điện):** `board` dựng từ `tiles` (`held`, `price`, `ref`, `cost`, `alert`) và
+  `account.rows` (`shares`, `unrealized_pct`) mà `views.overview` đã tính — không đọc thêm nguồn giá nào, không gọi
+  mạng; công thức `change_pct` giống `Dashboard.tsx` (`price / ref - 1`). Thông tin trần/sàn không có trong record
+  nên bảng điện không tô màu trần/sàn. Ảnh tham khảo là góc cao từ trên xuống: chiều sâu chỉ tạo bằng tường (viền),
+  bóng (`box-shadow`) và nền sàn, không dùng transform phối cảnh; vẫn không có nhân vật, logo hay ảnh render.
