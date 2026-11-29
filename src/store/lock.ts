@@ -207,13 +207,20 @@ export async function startedOf(pid: number, options: StartedOptions = {}): Prom
     }
   }
   if (platform === "win32") {
+    // PowerShell does not bind a trailing argument to `$args[0]` of a
+    // `-Command` string — it parses the argument as part of the expression and
+    // fails with a ParserError. Embed a validated integer in the script and
+    // pass it with `-EncodedCommand`, which takes the script as a single
+    // base64-encoded UTF-16LE argument. Non-positive/unsafe ids fail closed.
+    if (!Number.isSafeInteger(pid) || pid <= 0) return {};
     try {
+      const script = `(Get-Process -Id ${pid}).StartTime.ToUniversalTime().ToString('o')`;
+      const encoded = Buffer.from(script, "utf16le").toString("base64");
       const { stdout } = await run("powershell.exe", [
         "-NoProfile",
         "-NonInteractive",
-        "-Command",
-        "(Get-Process -Id $args[0]).StartTime.ToUniversalTime().ToString('o')",
-        String(pid),
+        "-EncodedCommand",
+        encoded,
       ]);
       return normalizeDate(stdout);
     } catch {

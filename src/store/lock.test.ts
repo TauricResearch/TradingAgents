@@ -45,9 +45,25 @@ describe("startedOf", () => {
     });
 
     expect(command).toBe("powershell.exe");
-    expect(args[args.length - 1]).toBe("4242");
     expect(args).toContain("-NoProfile");
+    expect(args).toContain("-EncodedCommand");
+    const encoded = args[args.indexOf("-EncodedCommand") + 1] ?? "";
+    expect(Buffer.from(encoded, "base64").toString("utf16le")).toContain("Get-Process -Id 4242");
     expect(result.started).toBe("1000");
+  });
+
+  test("refuses a non-positive Windows pid before building a command", async () => {
+    let called = false;
+    const result = await startedOf(-1, {
+      platform: "win32",
+      run: async () => {
+        called = true;
+        return { stdout: "" };
+      },
+    });
+
+    expect(called).toBe(false);
+    expect(result.started).toBeUndefined();
   });
 });
 
