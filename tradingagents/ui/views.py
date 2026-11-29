@@ -4,16 +4,18 @@ price carries its time and whether it is a live match or a close."""
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from datetime import datetime
+from pathlib import Path
 
 from tradingagents import daily, executions, guard, paper, rank
-from tradingagents.ui import pnl
+from tradingagents.ui import pnl, reports
 from tradingagents.ui.scanloop import EVERY, RED_AFTER, LoopState
 
 NO_ACCOUNT = ("Chưa có dữ liệu tài khoản: chạy `tradingagents evening VN30 --portfolio tcbs`, "
               "hoặc mở giao diện trong phiên.")
-__all__ = ["EVERY", "account", "chart", "overview", "scan_status", "status"]
+__all__ = ["EVERY", "account", "chart", "office", "overview", "scan_status", "status"]
 
 
 def _hm(t: datetime | None) -> str | None:
@@ -233,8 +235,9 @@ def _tcbs(now: datetime) -> dict:
             "seconds_left": max(0, int(exp - now.timestamp())) if exp else None, "expired": expired}
 
 
-def overview(config: dict, basket: str, loop, now: datetime) -> dict:
-    """The home screen: indices, plan, alerts, the account and a tile per listing, each with its time and kind."""
+def overview(config: dict, basket: str, loop, now: datetime, *, account_rows: dict | None = None) -> dict:
+    """The home screen: indices, plan, alerts, the account and a tile per listing, each with its time and kind.
+    ``account_rows``, when given, is filled with the account's rows by symbol (the screen itself has only totals)."""
     day = now.date().isoformat()
     state = loop.state if loop is not None else None
     days = _recent(config, basket, day)
@@ -242,6 +245,8 @@ def overview(config: dict, basket: str, loop, now: datetime) -> dict:
     evenings = _evenings(days, day)
     ranking = _ranking(config, basket)
     acc = account(config, basket, loop, now, state=state, days=days, ranking=ranking)
+    if account_rows is not None:
+        account_rows.update({r["symbol"]: r for r in acc.get("rows") or []})
     has_evening = bool(evenings and evenings[-1][0] == day)
     closed = rank.session_closed(day, now) or has_evening
     last_rerank = (evenings[-1][1].get("rerank") or []) if evenings else []
@@ -349,3 +354,213 @@ def chart(config: dict, basket: str, symbol: str, loop, now: datetime, tf: str =
     return {"symbol": symbol, "tf": tf, "candles": candles, "today": today, "levels": levels,
             "real_trades": real, "paper_trades": sim, "alerts": alerts, "held": row is not None,
             "as_of": day if today else last, "kind": "close" if closed or not today else "live"}
+
+
+# --- the office screen ----------------------------------------------------------------------------
+
+OFFICE_HOST = "127.0.0.1 · trên máy này"
+_INDEX_CODES = {"VNINDEX", "VN30"}
+_ACTIVITY_LIMIT = 20
+_RUN_AGENTS = (("morning", "Báo cáo sáng"), ("evening", "Báo cáo chiều"),
+               ("collect", "Thu thập dữ liệu"), ("research", "Phân tích mã"))
+_LEANS = (("Nghiêng Bull", {"buy", "overweight"}), ("Trung lập", {"hold"}),
+          ("Nghiêng Bear", {"underweight", "sell"}))
+_REPORT_TIME = re.compile(r"_\d{4}-\d{2}-\d{2}_(\d{2})-(\d{2})-\d{2}(?:\.md)?$")
+
+
+def _room(room_id: str, name: str, href: str, metrics: list[tuple[str, object]], note: str | None = None) -> dict:
+    return {"id": room_id, "name": name, "href": href,
+            "metrics": [{"label": label, "value": value} for label, value in metrics], "note": note}
+
+
+def _href(symbol: str | None, indices: dict) -> str:
+    return "#/" if not symbol or symbol in _INDEX_CODES or symbol in indices else f"#/chart/{symbol}"
+
+
+def _analysis(config: dict, report: dict) -> tuple[set[str], str]:
+    """One saved analysis: its lines, and the final rating from its header in lower case. A file
+    that cannot be read has neither."""
+    from tradingagents.memory.docgraph import _REPORT_HEADER
+
+    try:
+        text = (Path(config["final_reports_dir"]).expanduser() / report["name"]).read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return set(), ""
+    rating = next((v for k, v in _REPORT_HEADER.findall(text[:2000]) if k == "Rating"), "")
+    return set(text.splitlines()), rating.strip().strip("*").strip().lower()
+
+
+def _debate_rooms(config: dict, today: list[dict]) -> list[dict]:
+    """The news and the bull/bear rooms, from the newest analysis of each listing among ``today``'s."""
+    newest: dict[str, dict] = {}
+    for r in sorted((r for r in today if r["type"] == "research" and not r["is_dir"]), key=lambda r: r["name"]):
+        newest[r["ticker"]] = r
+    read = [_analysis(config, r) for r in newest.values()]
+    leans = {label: sum(rating in ratings for _, rating in read) for label, ratings in _LEANS}
+    # what follows the ticker in a name is the report's date and time
+    latest = max(newest.values(), key=lambda r: r["name"].split("_", 1)[1], default=None)
+    note = None if newest else "Chưa có phân tích hôm nay"
+
+    def having(*agents: str) -> int:
+        return sum(any(f"### {a}" in lines for a in agents) for lines, _ in read)
+
+    return [
+        _room("news", "Phòng Tin tức", "#/control", [
+            ("Mã có tin hôm nay", having("News Analyst")),
+            ("Mã có tâm lý hôm nay", having("Sentiment Analyst")),
+            ("Mã phân tích gần nhất", latest["ticker"] if latest else None)], note),
+        _room("debate", "Phòng Bull & Bear", "#/control", [
+            ("Phiên tranh luận", having("Bull Researcher", "Bear Researcher")),
+            *leans.items(),
+            ("Chưa rõ", len(read) - sum(leans.values()))], note),
+    ]
+
+
+def _rooms(config: dict, o: dict, today: list[dict], killed: bool) -> list[dict]:
+    indices, width, plan, acc = o["indices"], o["width"] or {}, o["plan"] or {}, o["account"]
+    up_down = None
+    if width.get("listings") and width.get("up") is not None and width.get("down") is not None:
+        # the width holds shares of the basket; the room shows how many listings
+        up_down = f"{round(width['up'] * width['listings'])}/{round(width['down'] * width['listings'])}"
+    levels = [a.get("level") for a in o["alerts"]]
+    return [
+        _room("market", "Phòng Thị trường", "#/", [
+            *((code, (indices.get(code) or {}).get("change")) for code in ("VNINDEX", "VN30")),
+            ("Tăng/giảm", up_down)]),
+        _room("strategy", "Phòng Chiến lược", "#/control", [
+            ("Quan điểm", plan.get("stance")), ("Tỷ trọng CP", plan.get("exposure_pct")),
+            ("Mục tiêu", plan.get("target_pct")), ("Xếp hạng ngày", plan.get("ranked_on")),
+            ("Tín hiệu xếp lại", len(o["rerank"]))], None if o["plan"] else "Chưa có kế hoạch"),
+        _room("analysts", "Phòng Phân tích", "#/control", [
+            ("Báo cáo hôm nay", len(today)),
+            ("Phân tích mã hôm nay", sum(r["type"] == "research" for r in today))]),
+        _room("trading", "Phòng Giao dịch", "#/", [
+            ("Mã trong kế hoạch", sum(not t["held"] for t in o["tiles"])),
+            ("Mã đang giữ", sum(t["held"] for t in o["tiles"])),
+            ("Lệnh mua hôm nay", sum(t["action"] in ("buy", "add") for t in o["tiles"]))]),
+        _room("risk", "Phòng Rủi ro", "#/", [
+            ("Cảnh báo hành động", levels.count("action")), ("Cảnh báo theo dõi", levels.count("watch")),
+            ("Khóa lệnh (KILL)", killed)]),
+        _room("account", "Phòng Tài khoản", "#/account", [
+            ("Tổng tài sản", acc.get("capital")), ("Lãi/lỗ chưa chốt", acc.get("unrealized")),
+            ("Hôm nay", acc.get("day"))]),
+        *_debate_rooms(config, today),
+    ]
+
+
+def _agent(agent_id: str, name: str, state: str, detail: str | None = None) -> dict:
+    return {"id": agent_id, "name": name, "state": state, "detail": detail}
+
+
+def _agents(scan: dict, tcbs: dict, docgraph: dict, run: dict | None) -> list[dict]:
+    """What each agent is doing (ready, running, blocked or off), with a line saying more."""
+    if not scan.get("running"):
+        agents = [_agent("scan", "Quét giá", "off")]
+    elif scan.get("red"):       # failing outranks being in the session
+        agents = [_agent("scan", "Quét giá", "blocked", scan.get("error") or None)]
+    else:
+        last = f"Lần quét cuối {scan['last_ok']}" if scan.get("last_ok") else None
+        agents = [_agent("scan", "Quét giá", "running" if scan.get("in_session") else "ready", last)]
+
+    for command, name in _RUN_AGENTS:
+        mine = run is not None and run.get("command") == command
+        if run is None:
+            agents.append(_agent(command, name, "off"))
+        elif mine and run.get("status") == "running":
+            agents.append(_agent(command, name, "running"))
+        elif mine and run.get("status") == "error":
+            agents.append(_agent(command, name, "blocked", run.get("error")))
+        else:
+            agents.append(_agent(command, name, "ready"))
+
+    if tcbs["expired"]:
+        agents.append(_agent("tcbs", "Đăng nhập TCBS", "blocked", "Phiên TCBS đã hết hạn"))
+    else:
+        agents.append(_agent("tcbs", "Đăng nhập TCBS", "ready" if tcbs["signed_in"] else "off"))
+    agents.append(_agent("docgraph", "DocGraph", "ready" if docgraph["configured"] else "off"))
+    return agents
+
+
+def _attention(o: dict, run: dict | None, killed: bool) -> list[dict]:
+    """What needs a person: the failures first, then the warnings."""
+    scan, out = o["scan"], []
+
+    def add(level: str, text: str, href: str) -> None:
+        out.append({"level": level, "text": text, "href": href})
+
+    if o["tcbs"]["expired"]:
+        add("bad", "Phiên TCBS đã hết hạn — đăng nhập lại", "#/control")
+    if scan.get("red"):
+        add("bad", f"Quét lỗi {scan.get('failures')} lần liên tiếp: {scan.get('error')}", "#/control")
+    if killed:
+        add("bad", "KILL đang bật — không mua mới", "#/")
+    if run and run.get("status") == "error":
+        add("bad", f"Lệnh {run.get('command')} lỗi: {run.get('error')}", "#/control")
+    if scan.get("book_error"):
+        add("warn", f"Không đọc được tài khoản ({scan['book_error']})", "#/control")
+    if scan.get("stale"):
+        last = f"lần quét thành công cuối lúc {scan['last_ok']}" if scan.get("last_ok") else "chưa quét được lần nào"
+        add("warn", f"Số liệu cũ: {last}", "#/")
+    for a in o["alerts"]:
+        if a.get("level") == "action":
+            add("warn", f"{a.get('symbol')}: {a.get('message')}", _href(a.get("symbol"), o["indices"]))
+    return out
+
+
+def _report_activity(r: dict) -> dict:
+    """A report as an activity, timed by its name (``""`` when the name has no time)."""
+    m = _REPORT_TIME.search(r["name"])
+    text = {"research": f"Báo cáo phân tích {r['ticker']}", "ranking": f"Xếp hạng {r['basket']}",
+            "morning": f"Báo cáo sáng {r['basket']}", "evening": f"Báo cáo chiều {r['basket']}"}
+    return {"at": f"{m[1]}:{m[2]}" if m else "", "text": text.get(r["type"], f"Báo cáo {r['name']}"),
+            "href": "#/control"}
+
+
+def _activity(o: dict, today: list[dict], run: dict | None) -> list[dict]:
+    """The day's alerts, the runner's last run and the day's reports, newest first."""
+    items = []
+    if run and run.get("command"):
+        command = run["command"]
+        if run.get("finished_at"):      # listed before the start: the newer of the two within one minute
+            text = (f"Lệnh {command} lỗi: {run.get('error')}" if run.get("status") == "error"
+                    else f"Lệnh {command} đã xong")
+            items.append({"at": run["finished_at"], "text": text, "href": "#/control"})
+        if run.get("started_at"):
+            items.append({"at": run["started_at"], "text": f"Bắt đầu lệnh {command}", "href": "#/control"})
+    items += [{"at": a.get("at") or "", "text": f"{a.get('symbol')}: {a.get('message')}",
+               "href": _href(a.get("symbol"), o["indices"])} for a in o["alerts"]]
+    items += [_report_activity(r) for r in today]
+    return sorted(items, key=lambda i: i["at"], reverse=True)[:_ACTIVITY_LIMIT]
+
+
+def _board(acc: dict, tiles: list[dict], rows: dict[str, dict]) -> dict:
+    """The price board: a row per listing held, with its price against the reference."""
+    out = []
+    for t in sorted((t for t in tiles if t["held"]), key=lambda t: t["symbol"]):
+        row, price, ref = rows.get(t["symbol"]) or {}, t["price"], t["ref"]
+        known = price is not None and bool(ref)
+        out.append({"symbol": t["symbol"], "shares": row.get("shares"), "price": price, "ref": ref,
+                    "change": price - ref if known else None, "change_pct": price / ref - 1 if known else None,
+                    "cost": t["cost"], "unrealized_pct": row.get("unrealized_pct"), "alert": t["alert"]})
+    return {"as_of": acc.get("as_of"), "kind": acc.get("source"), "rows": out}
+
+
+def office(config: dict, basket: str, loop, now: datetime, runner=None) -> dict:
+    """The office screen: the rooms, the agents, what needs attention, what has happened today and
+    the price board of the holdings, from the overview, the saved reports and the runner."""
+    rows: dict[str, dict] = {}
+    o = overview(config, basket, loop, now, account_rows=rows)
+    docgraph = status(config, None, now)["docgraph"]     # no loop: its state is read once, by the overview
+    today = [r for r in reports.list_reports(config) if r["date"] == o["day"]]
+    run = runner.status() if runner is not None else None
+    killed = guard.killed(config)
+    agents = _agents(o["scan"], o["tcbs"], docgraph, run)
+    attention = _attention(o, run, killed)
+    tower = {"agents_running": sum(a["state"] == "running" for a in agents), "agents_total": len(agents),
+             "attention": len(attention), "alerts": len(o["alerts"]), "reports_today": len(today),
+             "run": dict(run) if run is not None else None}
+    llm = {"provider": config.get("llm_provider"), "deep": config.get("deep_think_llm"),
+           "quick": config.get("quick_think_llm")}
+    return {"now": o["now"], "day": o["day"], "tower": tower, "rooms": _rooms(config, o, today, killed),
+            "agents": agents, "attention": attention, "activity": _activity(o, today, run), "llm": llm,
+            "host": OFFICE_HOST, "board": _board(o["account"], o["tiles"], rows)}

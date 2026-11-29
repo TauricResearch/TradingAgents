@@ -133,6 +133,10 @@ def create_app(config: dict, basket: str = "VN30", loop=None, now: Callable = ra
     def overview():
         return views.overview(config, basket, loop, now())
 
+    @app.get("/api/office")
+    def office():
+        return views.office(config, basket, loop, now(), runner)
+
     @app.get("/api/account")
     def account():
         return views.account(config, basket, loop, now())
