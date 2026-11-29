@@ -8,9 +8,12 @@ from langchain_anthropic._client_utils import (
     _get_default_async_httpx_client,
     _get_default_httpx_client,
 )
+from langchain_anthropic.chat_models import _supports_forced_tool_choice
 
 from .base_client import BaseLLMClient, normalize_content
 from .validators import validate_model
+
+_DEFAULT_TIMEOUT = 600.0
 
 _PASSTHROUGH_KWARGS = (
     "timeout", "max_retries", "api_key", "max_tokens", "temperature",
@@ -55,6 +58,16 @@ class NormalizedChatAnthropic(ChatAnthropic):
 
     def invoke(self, input, config=None, **kwargs):
         return normalize_content(super().invoke(input, config, **kwargs))
+
+    def with_structured_output(self, schema, *, method=None, **kwargs):
+        # langchain defaults to forced tool calling, which Opus 5.5, Sonnet 5.5
+        # and Fable 5.1 reject (as does extended thinking): the tool call then
+        # goes unforced and a plain-text answer fails the parse. Claude's
+        # native structured output constrains the answer to the schema instead.
+        if method is None:
+            thinking = self.thinking is not None and self.thinking.get("type") in ("enabled", "adaptive")
+            method = "json_schema" if thinking or not _supports_forced_tool_choice(self.model) else "function_calling"
+        return super().with_structured_output(schema, method=method, **kwargs)
 
 
 class SignedInChatAnthropic(NormalizedChatAnthropic):
@@ -120,6 +133,10 @@ class AnthropicClient(BaseLLMClient):
             if key == "effort" and not _supports_effort(self.model):
                 continue
             llm_kwargs[key] = self.kwargs[key]
+        # ChatAnthropic hands the SDK ``timeout=None`` when none is given, which
+        # disables it: a connection dropped mid-request (a network switch) then
+        # waits forever. Keep the SDK's own 10-minute default so it is retried.
+        llm_kwargs.setdefault("timeout", _DEFAULT_TIMEOUT)
 
         if not self.signed_in:
             return NormalizedChatAnthropic(**llm_kwargs)
