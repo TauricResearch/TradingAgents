@@ -488,6 +488,57 @@ def test_the_kill_file_turns_the_lock_on(config):
 
 
 @pytest.mark.unit
+def test_each_rooms_metrics_come_in_their_order(config):
+    rooms = views.office(config, "VN30", None, AFTER)["rooms"]
+    assert [[m["label"] for m in r["metrics"]] for r in rooms] == [
+        ["VNINDEX", "VN30", "Tăng/giảm"],
+        ["Quan điểm", "Tỷ trọng CP", "Mục tiêu", "Xếp hạng ngày", "Tín hiệu xếp lại"],
+        ["Báo cáo hôm nay", "Phân tích mã hôm nay"],
+        ["Mã trong kế hoạch", "Mã đang giữ", "Lệnh mua hôm nay"],
+        ["Cảnh báo hành động", "Cảnh báo theo dõi", "Khóa lệnh (KILL)"],
+        ["Tổng tài sản", "Lãi/lỗ chưa chốt", "Hôm nay"],
+        ["Mã có tin hôm nay", "Mã có tâm lý hôm nay", "Mã phân tích gần nhất"],
+        ["Phiên tranh luận", "Nghiêng Bull", "Trung lập", "Nghiêng Bear", "Chưa rõ"]]
+
+
+@pytest.mark.unit
+def test_the_analysts_room_counts_every_report_of_the_day_and_no_other(config):
+    for name in (f"FPT.VN_{DAY}_09-00-00.md", f"DAILY-VN30-morning_{DAY}_08-00-00.md",
+                 f"VN30_{DAY}_07-00-00.md", "TCB.VN_2026-11-06_09-00-00.md",
+                 "DAILY-VN30-evening_2026-11-06_15-30-00.md"):
+        _report(config, name)
+    body = views.office(config, "VN30", None, AFTER)
+    assert _rooms(body)["analysts"] == {"Báo cáo hôm nay": 3, "Phân tích mã hôm nay": 1}
+    assert body["tower"]["reports_today"] == 3 and len(body["activity"]) == 3
+
+
+@pytest.mark.unit
+def test_the_overview_is_built_once_and_the_account_and_quotes_are_not_asked_for(config, monkeypatch):
+    _records(config)
+    loop = _live(config)
+    calls, asked, real = [], [], views.overview
+
+    def counted(*args, **kwargs):
+        calls.append(1)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(views, "overview", counted)
+    for name in ("book", "portfolio", "list_symbols", "all_matches"):
+        monkeypatch.setattr(tcbs, name, lambda *a, _name=name, **k: asked.append(_name))
+    views.office(config, "VN30", loop, IN_SESSION, _runner())
+    assert len(calls) == 1 and asked == []
+
+
+@pytest.mark.unit
+def test_every_agent_has_a_name_a_known_state_and_a_text_or_no_detail(config):
+    for runner in (None, _runner(), _runner("error", "morning", "08:30", "08:31", "x")):
+        for agent in views.office(config, "VN30", _loop(LoopState()), IN_SESSION, runner)["agents"]:
+            assert set(agent) == {"id", "name", "state", "detail"}
+            assert agent["name"] and agent["state"] in {"ready", "running", "blocked", "off"}
+            assert agent["detail"] is None or isinstance(agent["detail"], str)
+
+
+@pytest.mark.unit
 def test_in_the_session_the_route_agrees_with_the_overview_route(config, tmp_path):
     pytest.importorskip("fastapi")
     pytest.importorskip("httpx")
