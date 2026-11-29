@@ -1,11 +1,16 @@
 # t17: thiết kế "Văn phòng AI"
 
-Nguồn: `docs/office/t17/requirements.md` (AC-1…AC-28), ảnh `design/input/01.jpg`, UI hiện có trong `ui/src/`
+Nguồn: `docs/office/t17/requirements.md` (AC-1…AC-36), ảnh `design/input/01.jpg`, UI hiện có trong `ui/src/`
 (`styles.css`, `App.tsx`, `StatusBar.tsx`, `Dashboard.tsx`, `format.ts`).
 
 Từ ảnh, tôi chỉ lấy bố cục và tông màu: sidebar có nhóm, thanh trên cùng, một "tháp điều hành" ở giữa, các phòng có
-nhãn cam-vàng xếp quanh nó, ô "Cần chú ý" và dải tin chạy ở cuối. Tôi không lấy ảnh 3D, nhân vật, tên thương hiệu,
-mục sidebar không có trong hệ thống hay nút "Duyệt" (đúng Scope). Các phòng là thẻ HTML/CSS.
+nhãn cam-vàng xếp quanh nó, ô "Cần chú ý" và dải tin chạy ở cuối. Tôi không lấy ảnh render, nhân vật, đồ nội thất,
+tên thương hiệu, mục sidebar không có trong hệ thống hay nút "Duyệt" (đúng Scope). Các phòng là thẻ HTML/CSS.
+
+Theo góp ý "kiểu 3D hơn" của người phụ trách, màn có hai chế độ xem (AC-32…AC-35). Chế độ **3D** là mặc định: Trung
+tâm điều hành và 8 phòng (thêm Phòng Tin tức, Phòng Bull & Bear) nằm trên một "mặt sàn" nghiêng bằng CSS, Trung tâm
+ở ô giữa như "tháp" trong ảnh. Chế độ **Phẳng** là lưới thẻ. Hai chế độ dùng cùng một DOM; chỉ class trên phần tử gốc
+và CSS khác nhau.
 
 Nhãn hiển thị bằng tiếng Việt, viết đúng như trong tài liệu này. Mọi chuỗi trong `"…"` là chữ chính xác.
 
@@ -29,6 +34,8 @@ Luồng:
   Đang diễn ra → `item.href`. Không có nút nào chạy lệnh hay đặt lệnh: muốn chạy thì sang Điều khiển.
 - Ô tìm trang: gõ → S4 → Enter/bấm → đổi hash, xóa ô, đóng S4.
 - Nút giao diện: Tối → Sáng → Theo hệ thống → Tối (ở lại màn hiện tại).
+- Nút chế độ xem trên S2 (chỉ khi màn ≥ 1200px): 3D ⇄ Phẳng. Đổi tại chỗ, không đổi hash, không tải lại dữ liệu.
+  Có hai trạng thái con: **S2-3D** (mặc định) và **S2-Phẳng**.
 
 ## 2. Bố cục và thành phần
 
@@ -91,6 +98,7 @@ Luồng:
 | `--info` (mới, "Đang chạy") | `#6cb4ff` | `#1f63b0` |
 | `--up` / `--down` / `--warn` | `#4cc27f` / `#ef6b6b` / `#e2a64a` | như cũ |
 | `--bad-bg` / `--warn-bg` | `#3a1f1f` / `#3a2f1c` | như cũ |
+| `--room-side` (mới, mặt bên/độ dày của thẻ và mặt sàn ở chế độ 3D) | `#0b0a09` | `#d6d1c4` |
 
 - `:root:not([data-theme])` dùng bộ Sáng, và trong `@media (prefers-color-scheme: dark)` dùng bộ Tối. Đây là
   chế độ "Theo hệ thống".
@@ -134,30 +142,119 @@ Chưa có gì trong repo làm được việc này, nên đây là thành phần
 
 ### 2.5 Màn Văn phòng AI (`ui/src/Office.tsx`: `OfficeView` thuần + `Office` tải dữ liệu)
 
-Tiêu đề màn: hàng `.office-head` gồm `<h1 class="office-title">Văn phòng AI</h1>` (18px, 600) và `.muted`
-`"Cập nhật lúc HH:MM · ngày DD/MM"` lấy từ `now` (dùng `stamp(now)` của `format.ts`, ra "13:44 ngày 09/11", ghi
-`"Cập nhật lúc 13:44 ngày 09/11"`).
+Tiêu đề màn: hàng `.office-head` (`display:flex; align-items:baseline; gap:12px; flex-wrap:wrap`) gồm
+`<h1 class="office-title">Văn phòng AI</h1>` (18px, 600), `.muted` `"Cập nhật lúc HH:MM ngày DD/MM"` lấy từ `now`
+(dùng `stamp(now)` của `format.ts`, ra "13:44 ngày 09/11", ghi `"Cập nhật lúc 13:44 ngày 09/11"`), và ở cuối hàng
+(`margin-left:auto`) nút chế độ xem (2.5.1).
 
-Bố cục ≥ 1200px (`.office` là grid 3 cột `repeat(3, minmax(0,1fr))`, `gap: 12px`):
+#### 2.5.1 Nút chế độ xem (3D / Phẳng)
+
+- `<button type="button" class="icon-btn view-toggle">`, cùng kiểu `.icon-btn` của thanh trên cùng.
+- Chữ là chế độ **sẽ chuyển sang**: đang 3D → `"Phẳng"`; đang phẳng → `"3D"`. Trước chữ có ký hiệu `aria-hidden`:
+  `"▦ "` khi chữ là "Phẳng", `"◇ "` khi chữ là "3D" (để chữ của nút, tính cả `textContent` không ẩn, vẫn đúng "3D" /
+  "Phẳng", ký hiệu nằm trong `<span aria-hidden="true">`).
+- `aria-pressed="true"` khi đang 3D, `"false"` khi phẳng. `aria-label`: `"Chế độ xem: 3D. Bấm để chuyển sang Phẳng"` /
+  `"Chế độ xem: Phẳng. Bấm để chuyển sang 3D"`.
+- Lưu `localStorage["office-view"]` = `"3d"` / `"flat"` mỗi lần bấm. Khi mở màn: đọc giá trị; thiếu, giá trị lạ, hoặc
+  `localStorage` ném lỗi → `"3d"`.
+- Chỉ hiện khi đã có dữ liệu (lưới đã vẽ) và màn ≥ 1200px: `@media (max-width: 1199px) { .view-toggle { display:none } }`.
+  Ẩn không đổi giá trị đã lưu.
+
+#### 2.5.2 Cấu trúc DOM (giống nhau ở cả hai chế độ)
+
+```html
+<div class="office office-3d">            <!-- hoặc office-flat -->
+  <section class="attention panel" …>     <!-- Cần chú ý -->
+  <section class="agents panel" …>        <!-- Agent -->
+  <div class="office-floor">
+    <section class="tower" …>              <!-- Trung tâm điều hành AI -->
+    <section class="rooms" aria-label="Các phòng">
+      <a class="room" data-room="market" href="#/">…</a>   <!-- 8 thẻ, đúng thứ tự `rooms` -->
+      …
+    </section>
+  </div>
+  <section class="ticker" …>              <!-- Đang diễn ra -->
+</div>
+```
+
+- Class trên `.office` là `office-3d` khi lựa chọn là 3D và `office-flat` khi phẳng, **bất kể độ rộng màn** (class
+  theo lựa chọn; bố cục theo media query, xem 2.5.4).
+- Không có phần tử nào đặt đè lên mặt sàn (không lớp phủ, không `::before`/`::after` có `pointer-events` trên vùng
+  thẻ). Mọi pseudo-element trang trí của mặt sàn có `pointer-events:none`.
+
+#### 2.5.3 Chế độ phẳng (`.office-flat`, và mọi chế độ khi < 1200px)
+
+`.office-floor` và `.rooms` là `display: contents`, nên tower và 8 thẻ phòng là con trực tiếp của lưới `.office`.
+Bố cục ≥ 1200px (grid 3 cột `repeat(3, minmax(0,1fr))`, `column-gap: 12px`, `row-gap: 22px`):
 
 ```
 ┌──────────────────┬────────────────────────┬──────────────────┐
 │  Cần chú ý (2)   │ TRUNG TÂM ĐIỀU HÀNH AI │  Agent  1/7 chạy │   hàng 1
-│  • TCBS hết hạn  │  Agent đang chạy 1/7   │  ● Quét giá  …   │
-│  • VNINDEX …     │  Cần chú ý 2 · Cảnh báo│  ● Báo cáo sáng… │
-│                  │  5 · Báo cáo 3         │  …               │
 ├──────────────────┼────────────────────────┼──────────────────┤
 │ Phòng Thị trường │ Phòng Chiến lược       │ Phòng Phân tích  │   hàng 2
 ├──────────────────┼────────────────────────┼──────────────────┤
 │ Phòng Giao dịch  │ Phòng Rủi ro           │ Phòng Tài khoản  │   hàng 3
+├──────────────────┼────────────────────────┼──────────────────┤
+│ Phòng Tin tức    │ Phòng Bull & Bear      │   (trống)        │   hàng 4
 ├──────────────────┴────────────────────────┴──────────────────┤
-│ ĐANG DIỄN RA  09:15 · … │ 09:02 · … │ …            [⏸]       │   hàng 4, kéo hết 3 cột
+│ ĐANG DIỄN RA  09:15 · … │ 09:02 · … │ …            [⏸]       │   hàng 5, kéo hết 3 cột
 └───────────────────────────────────────────────────────────────┘
 ```
 
-Đặt chỗ bằng `grid-area`: `attention` | `tower` | `agents` / phòng theo thứ tự `rooms` / `activity` kéo 3 cột. Sáu
-phòng xếp như mặt bằng: hàng trên là ba phòng "nghĩ" (Thị trường, Chiến lược, Phân tích), hàng dưới là ba phòng "làm"
-(Giao dịch, Rủi ro, Tài khoản), đúng thứ tự AC-2.
+`grid-template-areas: "att tower agents" "r1 r2 r3" "r4 r5 r6" "r7 r8 ." "tick tick tick"`; thẻ phòng đặt bằng
+`.rooms .room:nth-child(n) { grid-area: rN }`, tức là theo thứ tự `rooms` (AC-25). Ô cuối hàng 4 để trống, không vẽ
+gì vào đó.
+
+#### 2.5.4 Chế độ 3D (`.office-3d`, chỉ trong `@media (min-width: 1200px)`)
+
+```
+┌───────────────────────────────┬───────────────────────────────┐
+│ Cần chú ý (2)                 │ Agent             1/7 đang chạy│  hàng 1, phẳng (không nghiêng)
+└───────────────────────────────┴───────────────────────────────┘
+        ╱‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾╲          mặt sàn .office-floor, nghiêng 32°
+       ╱ [Thị trường]     [Tin tức]       [Phân tích]  ╲
+      ╱ [Chiến lược]  [TRUNG TÂM ĐIỀU HÀNH] [Bull & Bear]╲
+     ╱ [Giao dịch]       [Rủi ro]          [Tài khoản]    ╲
+    ‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾  (mép trước dày 12px)
+┌───────────────────────────────────────────────────────────────┐
+│ ĐANG DIỄN RA  …                                         [⏸]   │  dưới mặt sàn, phẳng
+└───────────────────────────────────────────────────────────────┘
+```
+
+- `.office-3d`: `grid-template-columns: repeat(2, minmax(0,1fr))`;
+  `grid-template-areas: "att agents" "floor floor" "tick tick"`; `row-gap: 22px`. Cần chú ý và Agent đứng cạnh nhau
+  ở trên, không nghiêng (AC-33). Agent ngang hàng Cần chú ý (thay vì cạnh tower) vì tower đã vào giữa mặt sàn.
+- `.office-3d .office-floor` (một khối mới, vì không có gì trong repo giống mặt sàn):
+  - `grid-area: floor; display: grid; grid-template-columns: repeat(3, minmax(0,1fr));`
+    `grid-template-areas: "market news analysts" "strategy tower debate" "trading risk account";`
+    `gap: 30px 22px; padding: 34px 26px 30px;`
+  - Mặt sàn: nền `--panel`, lưới gạch `background-image: linear-gradient(var(--line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--line) 1px, transparent 1px); background-size: 48px 48px;`, viền 1px `--line`,
+    `border-radius: 16px`, độ dày mép trước `box-shadow: 0 12px 0 var(--room-side), 0 30px 40px #0008`.
+  - Nghiêng: `transform: perspective(1600px) rotateX(32deg); transform-origin: 50% 100%;
+    transform-style: preserve-3d;`. Mép dưới giữ nguyên chỗ và độ rộng (không tràn ngang); hàng trên lùi ra xa và nhỏ
+    lại khoảng 15%. Không dùng `rotateZ`: chữ luôn nằm ngang, nghiêng 32° so với mặt màn hình (< 60°, AC-33).
+  - `margin-top: -80px` để bù khoảng trống mà phần lùi ra xa để lại (khung layout của phần tử không co theo
+    transform); mép trên nhìn thấy của mặt sàn vẫn cách hàng 1 ≥ 16px.
+- `.office-3d .rooms { display: contents }`; mỗi thẻ đặt bằng `[data-room="<id>"] { grid-area: <id> }`, tower bằng
+  `grid-area: tower`. Vị trí chỉ do CSS; DOM vẫn theo thứ tự `rooms` (AC-34).
+- Ý của mặt bằng: hàng trước (gần người xem) là ba phòng "làm" (Giao dịch, Rủi ro, Tài khoản); hàng sau là thông tin
+  vào (Thị trường, Tin tức, Phân tích); hai bên tower là Chiến lược (kế hoạch) và Bull & Bear (tranh luận) — đúng bố cục
+  của AC-33.
+- **Độ dày thẻ phòng**: `box-shadow: 0 1px 0 var(--room-side), 0 2px 0 var(--room-side), 0 3px 0 var(--room-side),
+  0 4px 0 var(--room-side), 0 5px 0 var(--room-side), 0 6px 0 var(--room-side), 0 14px 18px #0007` (mặt trước
+  thấy được dày 6px, và bóng đổ xuống sàn). `transform-style: preserve-3d` trên thẻ.
+- **Tower**: đứng cao hơn: `transform: translateZ(18px)` cố định, độ dày 10px (`box-shadow` như thẻ phòng nhưng tới
+  `0 10px 0`), cộng viền sáng tĩnh `0 0 0 4px var(--accent-bg)` như chế độ phẳng. Bên trong giữ lưới 2×2.
+- **Rê chuột / focus thẻ**: `transform: translateZ(12px)`, độ dày tăng lên 10px, viền `--accent`, nền `--panel`;
+  `transition: transform .15s ease, box-shadow .15s ease`. Vì thẻ là `<a>` thật và trình duyệt tính vùng bấm theo hình
+  đã biến đổi, bấm vào bất kỳ đâu trên hình thẻ nhìn thấy đều mở đúng `href` của thẻ đó.
+- Nhãn phòng `.room-tag` giữ như chế độ phẳng (đè lên mép trên, `top:-11px`, nằm trong khe 30px giữa hai hàng, không
+  chạm thẻ phía sau).
+- `@media (prefers-reduced-motion: reduce)`: `.office-floor, .office-floor * { transition: none; animation: none }`
+  và thẻ không nâng lên khi rê chuột/focus (chỉ đổi viền và nền). Mặt sàn vẫn nghiêng (nghiêng tĩnh không phải chuyển
+  động).
+- Đổi chế độ không có hiệu ứng chuyển: bố cục đổi ngay.
 
 **Trung tâm điều hành** `<section class="tower" aria-labelledby="tower-h">`:
 - Nền `--panel`, viền 2px `--accent`, `border-radius: 10px`, `padding: 14px 16px`, bóng
@@ -183,7 +280,9 @@ phòng xếp như mặt bằng: hàng trên là ba phòng "nghĩ" (Thị trườ
   "Báo cáo chiều", `collect` "Thu thập dữ liệu", `research` "Phân tích mã", `tcbs` "Đăng nhập TCBS",
   `docgraph` "DocGraph".
 
-**Thẻ phòng** `<a class="room" href="<href>">` (một thẻ `<a>` thật, nên Enter và bấm chuột đều mở `href`, không cần JS):
+**Thẻ phòng** `<a class="room" data-room="<id>" href="<href>">` (một thẻ `<a>` thật, nên Enter và bấm chuột đều mở
+`href`, không cần JS). Cùng một thành phần cho cả 8 phòng, kể cả `news` và `debate`; không có kiểu riêng theo phòng
+ngoài thanh tỷ lệ của Bull & Bear bên dưới:
 - Nền `--panel-2`, viền 1px `--line`, `border-radius: 10px`, `padding: 28px 14px 12px`, `position: relative`,
   `min-height: 132px`, chữ `--text`, không gạch chân.
 - Nhãn phòng `<h3 class="room-tag">` đè lên mép trên (`position:absolute; top:-10px; left:12px`): nền `--accent-bg`,
@@ -208,7 +307,23 @@ phòng xếp như mặt bằng: hàng trên là ba phòng "nghĩ" (Thị trườ
 | risk · Khóa lệnh (KILL) | `true` → `"Bật"` màu `--down` đậm; `false` → `"Tắt"` `--muted` |
 | account · Tổng tài sản | `vnd(v)` |
 | account · Lãi/lỗ chưa chốt, Hôm nay | `signed(v)` với class `tone(v)` |
+| news · Mã có tin hôm nay, Mã có tâm lý hôm nay | số nguyên |
+| news · Mã phân tích gần nhất | chuỗi như backend gửi (ví dụ `"FPT"`) |
+| debate · Phiên tranh luận, Trung lập, Chưa rõ | số nguyên |
+| debate · Nghiêng Bull | số nguyên; > 0 có class `up` (màu `--up`) |
+| debate · Nghiêng Bear | số nguyên; > 0 có class `down` (màu `--down`) |
 | mọi `null` | `"—"` (`--muted`) |
+
+Thứ tự dòng số liệu là thứ tự `metrics` backend gửi (AC-29): Tin tức 3 dòng, Bull & Bear 5 dòng.
+
+**Thanh tỷ lệ Bull & Bear** (chỉ phòng `debate`, thành phần nhỏ mới vì không có gì tương tự): dưới `<dl>`, một
+`<div class="lean-bar" aria-hidden="true">` cao 6px, `border-radius: 3px`, `overflow: hidden`, `display:flex`, nền
+`--line`, gồm 4 đoạn có `flex-grow` bằng `Nghiêng Bull`, `Trung lập`, `Nghiêng Bear`, `Chưa rõ`, màu lần lượt `--up`,
+`--muted`, `--down`, `--line`. Chỉ vẽ khi tổng > 0. Nó chỉ để nhìn nhanh; các số đã có trong `<dl>`, nên ẩn với trình
+đọc màn hình.
+
+`note` của hai phòng mới là `"Chưa có phân tích hôm nay"` khi chưa có báo cáo phân tích (AC-30), hiện như mọi note
+(`--warn`).
 
 **Cần chú ý** `<section class="attention panel" aria-labelledby="att-h">`:
 - Đầu: `<h2 id="att-h" class="room-tag">Cần chú ý</h2>`, kèm số `(n)` khi n > 0.
@@ -247,23 +362,28 @@ phòng xếp như mặt bằng: hàng trên là ba phòng "nghĩ" (Thị trườ
 | **Đang tải** (chưa có dữ liệu, chưa lỗi) | Trong `.content`: tiêu đề "Văn phòng AI" + `<p class="muted" role="status">Đang tải…</p>`. Không vẽ khung xương. |
 | **Lỗi lần đầu** (chưa từng có dữ liệu) | Tiêu đề + `<div class="banner bad" role="alert">Không tải được văn phòng: <error>. Đang thử lại mỗi 10 giây.</div>`. Vẫn tải lại theo chu kỳ 10s; có dữ liệu thì banner biến mất. |
 | **Lỗi lần sau** (đã có dữ liệu) | Giữ dữ liệu cũ, trên lưới hiện `<div class="banner" role="status">Số liệu có thể đã cũ — lần tải được cuối lúc HH:MM.</div>` (HH:MM là `now` của lần thành công cuối). Lần tải sau thành công thì banner mất. |
-| **Thành công** | Như mục 2.5. |
-| **Thiếu record** (hệ thống mới, chưa có gì) | Các phòng vẫn đủ 6 thẻ; số liệu `null` là "—", bộ đếm là "0"; Phòng Chiến lược có note "Chưa có kế hoạch". Agent: phần lớn "Tắt"/"Sẵn sàng". Cần chú ý: "✓ Không có gì cần chú ý". Đang diễn ra: "Chưa có hoạt động hôm nay". |
+| **Thành công** | Như mục 2.5, ở chế độ đang chọn (mặc định 3D). Nút chế độ xem chỉ hiện từ trạng thái này (và Lỗi lần sau). |
+| **Thiếu record** (hệ thống mới, chưa có gì) | Các phòng vẫn đủ 8 thẻ; số liệu `null` là "—", bộ đếm là "0"; Phòng Chiến lược có note "Chưa có kế hoạch"; Phòng Tin tức và Phòng Bull & Bear có note "Chưa có phân tích hôm nay", "Mã phân tích gần nhất" là "—", không có thanh tỷ lệ. Agent: phần lớn "Tắt"/"Sẵn sàng". Cần chú ý: "✓ Không có gì cần chú ý". Đang diễn ra: "Chưa có hoạt động hôm nay". |
+| **Có báo cáo khác nhưng chưa có phân tích mã** | Phòng Phân tích đếm báo cáo (ví dụ "Báo cáo hôm nay" 2); Tin tức và Bull & Bear vẫn như dòng trên (0, "—", note "Chưa có phân tích hôm nay"). |
+| **Chế độ 3D / Phẳng** | Cùng nội dung, cùng thứ tự Tab; chỉ vị trí và độ nghiêng khác. Lựa chọn giữ qua tải lại. |
 | **Đang chạy lệnh** | Agent tương ứng `state-running` "Đang chạy"; tower có dòng "Đang chạy: <command> từ …". |
 | **Lệnh lỗi** | Agent "Bị chặn" + dòng lỗi mờ dưới tên; Cần chú ý có mục bad. |
 | **KILL bật** | Phòng Rủi ro: "Khóa lệnh (KILL)" = "Bật" đỏ; Cần chú ý có mục bad. Agent không đổi trạng thái. |
 | **Không bấm được** | Màn này không có nút nào bị vô hiệu hóa. Gợi ý "Không tìm thấy" có `aria-disabled="true"`, không chọn được. |
 | **Chữ rất dài** | Tên agent: ellipsis một dòng, `title` là cả chữ. Dòng lỗi agent: một dòng ellipsis. `note` phòng và mục Cần chú ý: xuống dòng (`overflow-wrap: anywhere`). Giá trị số liệu dài (chuỗi stance): `dd` được xuống dòng, `max-width: 60%`. Mục dải tin: tối đa 48ch, ellipsis. |
-| **Rất nhiều mục** | Cần chú ý (ví dụ 30 alert "action"): cuộn trong ô sau 260px, số `(30)` ở đầu ô và ở tower. Đang diễn ra: backend giới hạn 20. Agent cố định 7, phòng cố định 6. Gợi ý tìm: tối đa 6 mục sidebar + 1 chart, không cần cuộn. |
+| **Rất nhiều mục** | Cần chú ý (ví dụ 30 alert "action"): cuộn trong ô sau 260px, số `(30)` ở đầu ô và ở tower (ở 3D ô này ở hàng trên, không nghiêng, nên vẫn cuộn bình thường). Đang diễn ra: backend giới hạn 20. Agent cố định 7, phòng cố định 8; Phòng Chiến lược (5 dòng) và Bull & Bear (5 dòng + thanh) cao hơn các thẻ khác, các thẻ cùng hàng kéo cao bằng nhau (`align-items: stretch` mặc định của grid). Gợi ý tìm: tối đa 6 mục sidebar + 1 chart, không cần cuộn. |
 | **LLM** | Tải được: "LLM: anthropic". Lỗi/null: "LLM: —". |
 
 ## 4. Màn hẹp
 
 Breakpoint có sẵn: 900px và 600px. Thêm 1200px cho màn Văn phòng.
 
-- **≥ 1200px**: lưới 3 cột như trên.
-- **900–1199px**: lưới 2 cột. Hàng 1: Cần chú ý kéo 2 cột. Hàng 2: Trung tâm điều hành | Agent. Rồi 6 phòng 2×3 theo
-  thứ tự, rồi Đang diễn ra kéo 2 cột.
+- **≥ 1200px**: chế độ đang chọn — 3D (2.5.4) hoặc lưới phẳng 3 cột (2.5.3). Nút chế độ xem hiện.
+- **< 1200px**: luôn là bố cục phẳng, dù `.office` đang có class `office-3d` (mọi quy tắc 3D nằm trong
+  `@media (min-width: 1200px)`); nút chế độ xem ẩn; `localStorage["office-view"]` không bị đổi. Kéo cửa sổ từ hẹp
+  ra rộng thì 3D quay lại ngay.
+- **900–1199px**: lưới 2 cột. Hàng 1: Cần chú ý kéo 2 cột. Hàng 2: Trung tâm điều hành | Agent. Rồi 8 phòng 2×4 theo
+  thứ tự `rooms`, rồi Đang diễn ra kéo 2 cột.
 - **< 900px**:
   - `.shell` còn một cột. Sidebar thành ngăn kéo `position: fixed; inset: 0 auto 0 0; width: 260px;
     transform: translateX(-100%)`, có lớp phủ `.scrim` (`#0008`) phía sau khi mở. Mở: `translateX(0)`, chuyển động
@@ -272,7 +392,9 @@ Breakpoint có sẵn: 900px và 600px. Thêm 1200px cho màn Văn phòng.
     có nút `"✕"` `aria-label="Đóng menu"` cạnh tiêu đề.
   - Đóng khi: bấm một mục (chuyển màn rồi đóng), bấm lớp phủ, Escape, bấm "✕". Mở thì focus vào mục đang `on` (hoặc mục
     đầu); đóng thì focus về nút "☰". Khi mở, phần còn lại có `inert`.
-  - Lưới Văn phòng một cột theo thứ tự: Cần chú ý, Trung tâm điều hành, Agent, 6 phòng, Đang diễn ra (dùng `order`).
+  - Lưới Văn phòng một cột theo thứ tự: Cần chú ý, Trung tâm điều hành, Agent, 8 phòng, Đang diễn ra (dùng
+    `grid-template-areas`). Thứ tự nhìn thấy khác DOM ở chỗ Agent đứng sau tower, nhưng cả hai không có gì để focus nên
+    thứ tự Tab không đổi.
 - **< 600px**: thanh trên cùng ẩn nhãn máy chủ; nút giao diện chỉ còn "◐" (vẫn có `aria-label` đầy đủ); ô tìm
   `flex: 1 1 auto`; nhãn LLM giữ. Tower `.tower-stats` vẫn 2×2.
 - **360px**: không có thanh cuộn ngang của trang: mọi con của grid dùng `minmax(0,1fr)` / `min-width: 0`, dải tin
@@ -281,27 +403,35 @@ Breakpoint có sẵn: 900px và 600px. Thêm 1200px cho màn Văn phòng.
 ## 5. Trợ năng
 
 - **Thứ tự tab**: liên kết "Bỏ qua tới nội dung" (`.sr-only`, hiện khi focus, tới `<main id="main">`) → (hẹp) "☰" →
-  mục sidebar (rộng) → ô tìm → nút giao diện → nội dung màn. Trong Văn phòng: mục Cần chú ý → thẻ phòng theo thứ tự
-  `rooms` → link dải tin → nút dừng dải tin → StatusBar. Tower và Agent không có gì để focus.
+  mục sidebar (rộng) → ô tìm → nút giao diện → nội dung màn. Trong Văn phòng: nút chế độ xem (≥ 1200px) → mục Cần chú
+  ý → 8 thẻ phòng theo thứ tự `rooms` → link dải tin → nút dừng dải tin → StatusBar. Tower và Agent không có gì để
+  focus. Thứ tự này giống hệt ở 3D và phẳng (ở 3D, focus nhảy theo thứ tự `rooms`, không theo vị trí trên mặt sàn; đó
+  là cái giá để giữ AC-34, và vẫn dễ đoán vì cùng thứ tự với chế độ phẳng và trình đọc màn hình).
   Ở ≥ 1200px, sidebar đứng trước thanh trên cùng trong DOM.
 - **Phím tắt**: Ctrl+K / ⌘K focus ô tìm (trong ô tìm, ↓ ↑ Enter Escape như 2.3); Escape đóng ngăn kéo menu.
 - **Tên truy cập**: ô tìm "Tìm trang"; nút menu "Mở menu" / "Đóng menu"; nút giao diện
   `"Giao diện: Tối. Bấm để chuyển sang Sáng"` (và tương tự cho Sáng → Theo hệ thống, Theo hệ thống → Tối); nhãn LLM
-  `"Mô hình LLM — sâu: …, nhanh: …"`; nút dải tin "Tạm dừng dải tin" / "Chạy dải tin"; mỗi thẻ phòng có tên là nội dung
+  `"Mô hình LLM — sâu: …, nhanh: …"`; nút chế độ xem `"Chế độ xem: 3D. Bấm để chuyển sang Phẳng"` /
+  `"Chế độ xem: Phẳng. Bấm để chuyển sang 3D"` kèm `aria-pressed`; nút dải tin "Tạm dừng dải tin" / "Chạy dải tin"; mỗi thẻ phòng có tên là nội dung
   của nó (tên phòng + các dòng số liệu), và `aria-label` không được đặt đè, để trình đọc đọc cả số liệu.
   Vùng: `<aside>` + `<nav aria-label="Điều hướng chính">`, `<header>`, `<main id="main">`; mỗi ô của Văn phòng là một
   `<section>` có tên lấy từ `<h2>` của nó.
-- **Thứ tự tiêu đề**: `h1` "Văn phòng AI" → `h2` Cần chú ý / Trung tâm điều hành AI / Agent / Đang diễn ra → `h3` tên
-  phòng (trong một `<section aria-label="Các phòng">` không có tiêu đề hiện).
+- **Thứ tự tiêu đề** (theo DOM 2.5.2): `h1` "Văn phòng AI" → `h2` Cần chú ý → `h2` Agent → `h2` Trung tâm điều hành AI
+  → `h3` tên 8 phòng (trong `<section aria-label="Các phòng">` không có tiêu đề hiện) → `h2` Đang diễn ra.
 - **Trình đọc nghe khi có thay đổi**: tải định kỳ 10s **không** đọc lại số liệu (không có `aria-live` trên lưới). Chỉ đọc
   khi trạng thái tải đổi: "Đang tải…" (`role=status`), lỗi lần đầu (`role=alert`), "Số liệu có thể đã cũ…"
   (`role=status`). Ô tìm có vùng `aria-live="polite"` `.sr-only` đọc `"3 gợi ý"` / `"Không tìm thấy"` sau khi gõ.
-  Nút giao diện đổi `aria-label` (trình đọc đọc tên mới khi focus vẫn ở nút).
+  Nút giao diện và nút chế độ xem đổi `aria-label` (trình đọc đọc tên mới khi focus vẫn ở nút); đổi chế độ xem không
+  đọc gì thêm, vì nội dung không đổi. Thanh tỷ lệ Bull & Bear `aria-hidden` (số đã có trong `<dl>`).
+- **Đọc được ở 3D**: chữ trên mặt sàn nghiêng 32° và hàng xa nhỏ đi khoảng 15% (dt 13px còn khoảng 11px). Ai thấy khó
+  đọc thì chuyển "Phẳng"; lựa chọn được nhớ. Màu không đổi theo độ nghiêng nên tương phản giữ như dưới. Phóng to trình
+  duyệt dưới 1200px CSS tự về phẳng.
 - **Tương phản** (đã kiểm theo WCAG AA, chữ thường ≥ 4.5:1): tối `--text` trên `--panel` ≈ 14:1; `--muted` trên
   `--panel` ≈ 6:1; `--accent` `#f0a640` trên `--accent-bg` `#3a2a12` ≈ 7:1; `--info` trên `--panel` ≈ 8:1; `--down`
   trên `--bad-bg` ≈ 4.6:1. Sáng: `--accent` `#9a5a00` trên `#fdf3e1` ≈ 5:1; `--info` `#1f63b0` trên trắng ≈ 6:1. Trạng
   thái agent và mức Cần chú ý không chỉ dựa vào màu (luôn có chữ / chữ ẩn).
-- **Chuyển động**: chỉ có dải tin và ngăn kéo menu. Cả hai tắt khi `prefers-reduced-motion: reduce`. Dải tin dừng khi
+- **Chuyển động**: chỉ có dải tin, ngăn kéo menu, và thẻ nâng lên khi rê chuột/focus ở 3D. Cả ba tắt khi
+  `prefers-reduced-motion: reduce`. Dải tin dừng khi
   rê chuột, khi focus vào nó, và có nút dừng (WCAG 2.2.2). Không có nhấp nháy, phát sáng động hay chấm "pulse".
 - **Focus luôn thấy được**: mọi `a`, `button`, `input` mới có `:focus-visible { outline: 2px solid var(--accent);
   outline-offset: 2px }`.
@@ -334,12 +464,25 @@ Breakpoint có sẵn: 900px và 600px. Thêm 1200px cho màn Văn phòng.
 24. **UX-24** Ô "Cần chú ý" liệt kê mỗi mục là `<a>` tới `href`, với class `att-bad` (dải trái `--down`, nền `--bad-bg`, chữ ẩn "Nghiêm trọng: ") hoặc `att-warn` (dải `--warn`, nền `--warn-bg`, chữ ẩn "Lưu ý: "); tiêu đề có `(n)` khi n > 0; danh sách cuộn bên trong sau 260px; rỗng thì hiện "✓ Không có gì cần chú ý".
 25. **UX-25** Dải "Đang diễn ra" có nhãn cố định "Đang diễn ra" bên trái; mỗi mục là `HH:MM · text` (link khi có `href`), tối đa 48ch với ellipsis và `title`; rỗng thì hiện "Chưa có hoạt động hôm nay".
 26. **UX-26** Từ 4 mục trở lên dải tự cuộn ngang (bản sao có `aria-hidden="true"` và link `tabIndex=-1`), dừng khi `:hover`/`:focus-within`, và có nút "Tạm dừng dải tin"/"Chạy dải tin" (`aria-pressed`); với `prefers-reduced-motion: reduce` thì không có animation, không có bản sao, không có nút dừng, và dải cuộn tay được.
-27. **UX-27** ≥ 1200px: lưới 3 cột, hàng 1 là Cần chú ý | Trung tâm điều hành (giữa) | Agent, rồi phòng theo hàng 3 + 3 theo thứ tự `rooms`, rồi Đang diễn ra kéo hết chiều ngang; `row-gap` ≥ 20px để nhãn phòng không đè lên nhau.
-28. **UX-28** 900–1199px: 2 cột, Cần chú ý kéo 2 cột, rồi Trung tâm điều hành | Agent, rồi phòng 2×3, rồi Đang diễn ra; < 900px: một cột theo thứ tự Cần chú ý, Trung tâm điều hành, Agent, phòng, Đang diễn ra.
+27. **UX-27** Chế độ phẳng ≥ 1200px (`.office-flat`): lưới 3 cột, hàng 1 là Cần chú ý | Trung tâm điều hành (giữa) | Agent, rồi 8 phòng theo hàng 3 + 3 + 2 theo thứ tự `rooms` (ô cuối hàng 4 trống), rồi Đang diễn ra kéo hết chiều ngang; `row-gap` ≥ 20px để nhãn phòng không đè lên nhau; `.office-floor` và `.rooms` là `display: contents`.
+28. **UX-28** 900–1199px: 2 cột, Cần chú ý kéo 2 cột, rồi Trung tâm điều hành | Agent, rồi 8 phòng 2×4, rồi Đang diễn ra; < 900px: một cột theo thứ tự Cần chú ý, Trung tâm điều hành, Agent, 8 phòng, Đang diễn ra. Cả hai khoảng này giống nhau dù class là `office-3d` hay `office-flat`.
 29. **UX-29** Ở 360px trang không có thanh cuộn ngang; dưới 600px nhãn máy chủ bị ẩn và nút giao diện chỉ còn "◐" (vẫn giữ `aria-label` đầy đủ).
 30. **UX-30** Có liên kết "Bỏ qua tới nội dung" (ẩn tới khi focus) dẫn tới `<main id="main">`; mọi control mới có `:focus-visible` outline 2px `--accent`; thứ tự tab đúng như mục 5.
 31. **UX-31** Màn Văn phòng không có nút nào chạy lệnh, đặt lệnh hay ghi dữ liệu; mọi thứ bấm được đều là link hash.
-32. **UX-32** Ngăn kéo menu và dải tin là hai chuyển động duy nhất, và cả hai tắt khi `prefers-reduced-motion: reduce`; tower không có hiệu ứng động.
+32. **UX-32** Ngăn kéo menu, dải tin và việc nâng thẻ ở 3D là các chuyển động duy nhất, và cả ba tắt khi `prefers-reduced-motion: reduce`; tower không có hiệu ứng động; đổi 3D ⇄ Phẳng không có hiệu ứng chuyển.
+33. **UX-33** Màn Văn phòng có đúng 8 thẻ `<a class="room" data-room="<id>">`, trong DOM theo thứ tự `market`, `strategy`, `analysts`, `trading`, `risk`, `account`, `news`, `debate`; nhãn là "Phòng Tin tức" và "Phòng Bull & Bear"; cả hai link tới `#/control`.
+34. **UX-34** Phòng Tin tức hiện ba dòng "Mã có tin hôm nay", "Mã có tâm lý hôm nay" (số nguyên) và "Mã phân tích gần nhất" (chuỗi, `null` → "—"); Phòng Bull & Bear hiện năm dòng "Phiên tranh luận", "Nghiêng Bull", "Trung lập", "Nghiêng Bear", "Chưa rõ" là số nguyên, với "Nghiêng Bull" > 0 có class `up` (màu `--up`) và "Nghiêng Bear" > 0 có class `down` (màu `--down`); bằng 0 thì không có màu.
+35. **UX-35** Bull & Bear có thanh `.lean-bar` `aria-hidden="true"` gồm 4 đoạn Bull/Trung lập/Bear/Chưa rõ tỷ lệ theo số đếm (màu `--up`/`--muted`/`--down`/`--line`), chỉ vẽ khi tổng > 0.
+36. **UX-36** Khi chưa có phân tích hôm nay, cả hai phòng mới hiện note "Chưa có phân tích hôm nay" màu `--warn`, các bộ đếm "0", "Mã phân tích gần nhất" là "—", không có thanh tỷ lệ.
+37. **UX-37** `.office-head` có nút `.view-toggle` ở cuối hàng: chữ "Phẳng" khi đang 3D và "3D" khi đang phẳng (ký hiệu đi kèm nằm trong `aria-hidden`), `aria-pressed="true"` khi 3D, `aria-label` "Chế độ xem: 3D. Bấm để chuyển sang Phẳng" / "Chế độ xem: Phẳng. Bấm để chuyển sang 3D"; nút chỉ có khi lưới đã vẽ (không có khi "Đang tải…" hay lỗi lần đầu).
+38. **UX-38** `.office` có class `office-3d` khi lựa chọn là 3D và `office-flat` khi phẳng; bấm nút đổi class ngay, ghi `localStorage["office-view"]` = `"3d"` / `"flat"`; tải lại giữ lựa chọn; thiếu, giá trị lạ hoặc `localStorage` lỗi thì là 3D; đổi chế độ không đổi hash và không tải lại `/api/office`.
+39. **UX-39** DOM trong `.office` theo thứ tự: Cần chú ý, Agent, `.office-floor` (chứa tower rồi `<section class="rooms" aria-label="Các phòng">`), Đang diễn ra; DOM này giống hệt ở hai chế độ, và thứ tự Tab (nút chế độ xem → Cần chú ý → 8 phòng theo `rooms` → dải tin) cũng vậy.
+40. **UX-40** Ở 3D và ≥ 1200px: Cần chú ý | Agent đứng cạnh nhau ở trên, không nghiêng; `.office-floor` là lưới 3×3 `"market news analysts" "strategy tower debate" "trading risk account"`, thẻ đặt bằng `grid-area` theo `data-room`; Đang diễn ra nằm dưới mặt sàn, không nghiêng.
+41. **UX-41** `styles.css` có quy tắc `.office-3d .office-floor` trong `@media (min-width: 1200px)` với `transform: perspective(1600px) rotateX(32deg)`, `transform-origin: 50% 100%`, không có `rotateZ`; mặt sàn có nền lưới gạch theo `--line`, viền `--line`, bo 16px và mép trước dày bằng `box-shadow` màu `--room-side`.
+42. **UX-42** Ở 3D, mỗi thẻ phòng có mặt trước thấy được dày 6px (`box-shadow` nhiều lớp `--room-side`) và tower đứng cao hơn (`translateZ(18px)`, dày 10px); biến `--room-side` có giá trị `#0b0a09` (tối) và `#d6d1c4` (sáng).
+43. **UX-43** Ở 3D, rê chuột hoặc focus một thẻ thì thẻ nâng lên `translateZ(12px)` với `transition` .15s, viền `--accent`; bấm vào bất kỳ điểm nào trên hình thẻ thấy được mở `href` của đúng thẻ đó (không có phần tử hay pseudo-element nào bắt click đè lên mặt sàn); với `prefers-reduced-motion: reduce` thì `.office-floor` và mọi con của nó không có `transition`/`animation`, và thẻ không nâng lên.
+44. **UX-44** Dưới 1200px bố cục luôn phẳng dù class là `office-3d` (mọi quy tắc 3D nằm trong `@media (min-width: 1200px)`), nút chế độ xem bị ẩn, và `localStorage["office-view"]` không bị ghi; ở 360px không có thanh cuộn ngang.
+45. **UX-45** Ở 3D không có thanh cuộn ngang của trang ở 1200px (mép dưới mặt sàn giữ nguyên độ rộng vì `transform-origin` ở mép dưới), và mép trên nhìn thấy của mặt sàn không đè lên hàng Cần chú ý / Agent.
 
 ---
 
@@ -350,5 +493,11 @@ Breakpoint có sẵn: 900px và 600px. Thêm 1200px cho màn Văn phòng.
 - AC-21 nói "số phần trăm hiện theo `pct`". `pct` nhân 100, nên dùng đúng với `VNINDEX`/`VN30` (tỷ lệ). Nhưng
   `plan.exposure_pct`/`target_pct` đã là phần trăm (Dashboard đang hiện `` `${exposure_pct}%` ``). Thiết kế hiện hai giá
   trị này giống Dashboard (UX-21), để cùng một con số không ra hai cách hiện khác nhau.
-- Ảnh đặt "Cần chú ý" ở góc trên phải. Ở đây nó nằm ở cột trái hàng 1, vì AC-25 đặt danh sách agent cạnh Trung tâm
-  điều hành.
+- Ảnh đặt "Cần chú ý" ở góc trên phải. Ở chế độ phẳng nó nằm ở cột trái hàng 1, vì AC-25 đặt danh sách agent cạnh
+  Trung tâm điều hành. Ở 3D nó ở trên bên trái, Agent trên bên phải, vì AC-33 để cả hai ngoài mặt sàn.
+- Ảnh là một văn phòng isometric dựng sẵn, xoay chéo. Thiết kế 3D chỉ nghiêng theo trục X (không xoay Z) để chữ trên
+  thẻ nằm ngang và đọc được, vẫn ra cảm giác "nhìn xuống mặt sàn". Không có đồ nội thất hay nhân vật (Scope).
+- Ở 3D, thứ tự Tab theo `rooms` (AC-34) nên không đi theo vị trí trên mặt sàn (ví dụ Chiến lược, ở hàng giữa, được
+  focus trước Tin tức, ở hàng trên). Đây là điều AC-34 yêu cầu, không phải lỗi.
+- `margin-top: -80px` của mặt sàn và độ nghiêng 32° đã chỉnh trong mockup cho độ cao mặt sàn với 8 phòng như mẫu;
+  nếu nội dung thẻ cao hơn nhiều, người làm có thể chỉnh số này miễn là giữ UX-45.

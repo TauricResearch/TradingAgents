@@ -10,13 +10,13 @@
   color-scheme: dark;
   --bg:#121110; --panel:#1c1a17; --panel-2:#24211c; --text:#efe9df; --muted:#a39a8c; --line:#3a342b;
   --accent:#f0a640; --accent-bg:#3a2a12; --info:#6cb4ff;
-  --up:#4cc27f; --down:#ef6b6b; --warn:#e2a64a; --bad-bg:#3a1f1f; --warn-bg:#3a2f1c;
+  --up:#4cc27f; --down:#ef6b6b; --warn:#e2a64a; --bad-bg:#3a1f1f; --warn-bg:#3a2f1c; --room-side:#0b0a09;
 }
 [data-theme="light"] {
   color-scheme: light;
   --bg:#f7f7f5; --panel:#ffffff; --panel-2:#f1efe9; --text:#1d1d1b; --muted:#6b6b66; --line:#e2e1dc;
   --accent:#9a5a00; --accent-bg:#fdf3e1; --info:#1f63b0;
-  --up:#187a42; --down:#c93b3b; --warn:#8a5a12; --bad-bg:#fbe9e9; --warn-bg:#fdf3e1;
+  --up:#187a42; --down:#c93b3b; --warn:#8a5a12; --bad-bg:#fbe9e9; --warn-bg:#fdf3e1; --room-side:#d6d1c4;
 }
 :root { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size:14px; }
 * { box-sizing:border-box; }
@@ -77,12 +77,49 @@ a { color:inherit; }
 /* ---- office ---- */
 .office-head { display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
 .office-title { font-size:18px; font-weight:600; }
+.office-head .view-toggle { margin-left:auto; }
+/* flat layout = base (every width, both classes) */
 .office { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); column-gap:12px; row-gap:22px;
-  grid-template-areas: "att tower agents" "r1 r2 r3" "r4 r5 r6" "tick tick tick"; }
+  grid-template-areas: "att tower agents" "r1 r2 r3" "r4 r5 r6" "r7 r8 ." "tick tick tick"; }
 .attention{grid-area:att} .tower{grid-area:tower} .agents{grid-area:agents} .ticker{grid-area:tick}
-.rooms { display:contents; }
+.office-floor, .rooms { display:contents; }
 .rooms .room:nth-child(1){grid-area:r1} .rooms .room:nth-child(2){grid-area:r2} .rooms .room:nth-child(3){grid-area:r3}
 .rooms .room:nth-child(4){grid-area:r4} .rooms .room:nth-child(5){grid-area:r5} .rooms .room:nth-child(6){grid-area:r6}
+.rooms .room:nth-child(7){grid-area:r7} .rooms .room:nth-child(8){grid-area:r8}
+
+/* 3D layout. In the product: @media (min-width:1200px) { .office-3d … }. Here .w-wide emulates that width. */
+.w-wide .office-3d { grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-areas:"att agents" "floor floor" "tick tick"; }
+.w-wide .office-3d .office-floor { display:grid; grid-area:floor; grid-template-columns:repeat(3,minmax(0,1fr));
+  grid-template-areas:"market news analysts" "strategy tower debate" "trading risk account";
+  gap:30px 22px; padding:34px 26px 30px; margin-top:-80px; border:1px solid var(--line); border-radius:16px;
+  background-color:var(--panel);
+  background-image:linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px);
+  background-size:48px 48px;
+  box-shadow:0 12px 0 var(--room-side), 0 30px 40px #0008;
+  transform:perspective(1600px) rotateX(32deg); transform-origin:50% 100%; transform-style:preserve-3d; }
+.w-wide .office-3d .rooms { display:contents; }
+.w-wide .office-3d [data-room="market"]{grid-area:market} .w-wide .office-3d [data-room="news"]{grid-area:news}
+.w-wide .office-3d [data-room="analysts"]{grid-area:analysts} .w-wide .office-3d [data-room="strategy"]{grid-area:strategy}
+.w-wide .office-3d [data-room="debate"]{grid-area:debate} .w-wide .office-3d [data-room="trading"]{grid-area:trading}
+.w-wide .office-3d [data-room="risk"]{grid-area:risk} .w-wide .office-3d [data-room="account"]{grid-area:account}
+.w-wide .office-3d .room { transform-style:preserve-3d;
+  box-shadow:0 1px 0 var(--room-side),0 2px 0 var(--room-side),0 3px 0 var(--room-side),0 4px 0 var(--room-side),
+    0 5px 0 var(--room-side),0 6px 0 var(--room-side),0 14px 18px #0007;
+  transition:transform .15s ease, box-shadow .15s ease; }
+.w-wide .office-3d .room:hover, .w-wide .office-3d .room:focus-visible { transform:translateZ(12px);
+  box-shadow:0 2px 0 var(--room-side),0 4px 0 var(--room-side),0 6px 0 var(--room-side),0 8px 0 var(--room-side),
+    0 10px 0 var(--room-side),0 22px 24px #0008; }
+.w-wide .office-3d .tower { transform:translateZ(18px);
+  box-shadow:0 0 0 4px var(--accent-bg),0 2px 0 4px var(--room-side),0 4px 0 4px var(--room-side),0 6px 0 4px var(--room-side),
+    0 8px 0 4px var(--room-side),0 10px 0 4px var(--room-side),0 20px 24px #0008; }
+@media (prefers-reduced-motion: reduce) {
+  .office-floor, .office-floor * { transition:none !important; animation:none !important; }
+  .w-wide .office-3d .room:hover, .w-wide .office-3d .room:focus-visible { transform:none; }
+}
+.lean-bar { display:flex; height:6px; border-radius:3px; overflow:hidden; background:var(--line); margin-top:8px; }
+.lean-bar .b{background:var(--up)} .lean-bar .n{background:var(--muted)} .lean-bar .r{background:var(--down)} .lean-bar .u{background:var(--line)}
+.view-toggle { display:none; } .w-wide .view-toggle { display:inline-block; }
+.frame[data-state="loading"] .view-toggle, .frame[data-state="error"] .view-toggle { display:none; }
 .room-tag { display:inline-block; background:var(--accent-bg); border:1px solid var(--accent); color:var(--accent);
   font-size:12px; font-weight:700; border-radius:6px; padding:2px 10px; }
 .sec-head { display:flex; align-items:center; gap:8px; margin-bottom:8px; }
@@ -148,7 +185,7 @@ a { color:inherit; }
 .scrim { display:none; }
 
 /* ---- 900–1199 emulation ---- */
-.w-mid .office { grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-areas:"att att" "tower agents" "r1 r2" "r3 r4" "r5 r6" "tick tick"; }
+.w-mid .office { grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-areas:"att att" "tower agents" "r1 r2" "r3 r4" "r5 r6" "r7 r8" "tick tick"; }
 /* ---- <900 / 360 emulation ---- */
 .w-narrow .shell { grid-template-columns:minmax(0,1fr); }
 .w-narrow .sidebar { position:absolute; top:0; bottom:0; left:0; width:260px; z-index:20; transform:translateX(-100%); transition:transform .2s ease; }
@@ -159,7 +196,7 @@ a { color:inherit; }
 .w-narrow .search { flex:1 1 auto; }
 .w-narrow .topbar { gap:8px; padding:0 10px; }
 .w-narrow .content { padding:12px 10px 24px; }
-.w-narrow .office { grid-template-columns:minmax(0,1fr); grid-template-areas:"att" "tower" "agents" "r1" "r2" "r3" "r4" "r5" "r6" "tick"; }
+.w-narrow .office { grid-template-columns:minmax(0,1fr); grid-template-areas:"att" "tower" "agents" "r1" "r2" "r3" "r4" "r5" "r6" "r7" "r8" "tick"; }
 .notes { max-width:1320px; margin:0 auto 32px; padding:0 16px; color:#bbb; font-size:13px; line-height:1.5; }
 </style>
 </head>
@@ -222,6 +259,7 @@ a { color:inherit; }
         <div class="office-head">
           <h1 class="office-title">Văn phòng AI</h1>
           <span class="muted st st-ok" style="display:inline">Cập nhật lúc 10:46 ngày 29/11</span>
+          <button type="button" class="icon-btn view-toggle" id="viewToggle" aria-pressed="true" aria-label="Chế độ xem: 3D. Bấm để chuyển sang Phẳng"><span aria-hidden="true">▦ </span>Phẳng</button>
         </div>
 
         <p class="muted st st-loading" role="status">Đang tải…</p>
@@ -229,7 +267,7 @@ a { color:inherit; }
         <div class="banner st st-stale" role="status">Số liệu có thể đã cũ — lần tải được cuối lúc 10:46.</div>
 
         <!-- ===== normal ===== -->
-        <div class="office st st-ok">
+        <div class="office office-3d st st-ok">
           <section class="attention panel" aria-labelledby="att-h">
             <div class="sec-head"><h2 id="att-h" class="room-tag">Cần chú ý (3)</h2></div>
             <ul class="att-list">
@@ -237,17 +275,6 @@ a { color:inherit; }
               <li><a class="att att-bad" href="#/control"><span class="sym" aria-hidden="true">!</span><span><span class="sr-only">Nghiêm trọng: </span>Lệnh morning lỗi: LLM timeout after 120s</span></a></li>
               <li><a class="att att-warn" href="#/chart/HPG"><span class="sym" aria-hidden="true">•</span><span><span class="sr-only">Lưu ý: </span>HPG: thủng cắt lỗ 26.400</span></a></li>
             </ul>
-          </section>
-
-          <section class="tower" aria-labelledby="tower-h">
-            <div class="sec-head"><h2 id="tower-h" class="room-tag">Trung tâm điều hành AI</h2></div>
-            <div class="tower-stats">
-              <div class="panel"><div class="label">Agent đang chạy</div><div class="big">1/7</div></div>
-              <div class="panel"><div class="label">Cần chú ý</div><div class="big down">3</div></div>
-              <div class="panel"><div class="label">Cảnh báo hôm nay</div><div class="big">5</div></div>
-              <div class="panel"><div class="label">Báo cáo hôm nay</div><div class="big">3</div></div>
-            </div>
-            <div class="tower-run"><span class="dot" aria-hidden="true"></span>Đang chạy: collect từ 10:41 ngày 29/11</div>
           </section>
 
           <section class="agents panel" aria-labelledby="agents-h">
@@ -263,26 +290,46 @@ a { color:inherit; }
             </ul>
           </section>
 
+          <div class="office-floor">
+          <section class="tower" aria-labelledby="tower-h">
+            <div class="sec-head"><h2 id="tower-h" class="room-tag">Trung tâm điều hành AI</h2></div>
+            <div class="tower-stats">
+              <div class="panel"><div class="label">Agent đang chạy</div><div class="big">1/7</div></div>
+              <div class="panel"><div class="label">Cần chú ý</div><div class="big down">3</div></div>
+              <div class="panel"><div class="label">Cảnh báo hôm nay</div><div class="big">5</div></div>
+              <div class="panel"><div class="label">Báo cáo hôm nay</div><div class="big">7</div></div>
+            </div>
+            <div class="tower-run"><span class="dot" aria-hidden="true"></span>Đang chạy: collect từ 10:41 ngày 29/11</div>
+          </section>
+
           <section class="rooms" aria-label="Các phòng">
-            <a class="room" href="#/"><h3 class="room-tag">Phòng Thị trường</h3>
+            <a class="room" data-room="market" href="#/"><h3 class="room-tag">Phòng Thị trường</h3>
               <dl class="metrics"><dt>VNINDEX</dt><dd class="up">+0,84%</dd><dt>VN30</dt><dd class="down">−0,21%</dd><dt>Tăng/giảm</dt><dd>212/158</dd></dl>
               <span class="arrow" aria-hidden="true">→</span></a>
-            <a class="room" href="#/control"><h3 class="room-tag">Phòng Chiến lược</h3>
+            <a class="room" data-room="strategy" href="#/control"><h3 class="room-tag">Phòng Chiến lược</h3>
               <dl class="metrics"><dt>Quan điểm</dt><dd>Thận trọng</dd><dt>Tỷ trọng CP</dt><dd>60%</dd><dt>Mục tiêu</dt><dd>70%</dd><dt>Xếp hạng ngày</dt><dd>28/11</dd><dt>Tín hiệu xếp lại</dt><dd>1</dd></dl>
               <span class="arrow" aria-hidden="true">→</span></a>
-            <a class="room" href="#/control"><h3 class="room-tag">Phòng Phân tích</h3>
-              <dl class="metrics"><dt>Báo cáo hôm nay</dt><dd>3</dd><dt>Phân tích mã hôm nay</dt><dd>1</dd></dl>
+            <a class="room" data-room="analysts" href="#/control"><h3 class="room-tag">Phòng Phân tích</h3>
+              <dl class="metrics"><dt>Báo cáo hôm nay</dt><dd>7</dd><dt>Phân tích mã hôm nay</dt><dd>5</dd></dl>
               <span class="arrow" aria-hidden="true">→</span></a>
-            <a class="room" href="#/"><h3 class="room-tag">Phòng Giao dịch</h3>
+            <a class="room" data-room="trading" href="#/"><h3 class="room-tag">Phòng Giao dịch</h3>
               <dl class="metrics"><dt>Mã trong kế hoạch</dt><dd>4</dd><dt>Mã đang giữ</dt><dd>6</dd><dt>Lệnh mua hôm nay</dt><dd>2</dd></dl>
               <span class="arrow" aria-hidden="true">→</span></a>
-            <a class="room" href="#/"><h3 class="room-tag">Phòng Rủi ro</h3>
+            <a class="room" data-room="risk" href="#/"><h3 class="room-tag">Phòng Rủi ro</h3>
               <dl class="metrics"><dt>Cảnh báo hành động</dt><dd class="down">1</dd><dt>Cảnh báo theo dõi</dt><dd>3</dd><dt>Khóa lệnh (KILL)</dt><dd class="flat">Tắt</dd></dl>
               <span class="arrow" aria-hidden="true">→</span></a>
-            <a class="room" href="#/account"><h3 class="room-tag">Phòng Tài khoản</h3>
+            <a class="room" data-room="account" href="#/account"><h3 class="room-tag">Phòng Tài khoản</h3>
               <dl class="metrics"><dt>Tổng tài sản</dt><dd>812.450.000</dd><dt>Lãi/lỗ chưa chốt</dt><dd class="up">+24.310.000</dd><dt>Hôm nay</dt><dd class="down">−3.120.000</dd></dl>
               <span class="arrow" aria-hidden="true">→</span></a>
+            <a class="room" data-room="news" href="#/control"><h3 class="room-tag">Phòng Tin tức</h3>
+              <dl class="metrics"><dt>Mã có tin hôm nay</dt><dd>3</dd><dt>Mã có tâm lý hôm nay</dt><dd>3</dd><dt>Mã phân tích gần nhất</dt><dd>FPT</dd></dl>
+              <span class="arrow" aria-hidden="true">→</span></a>
+            <a class="room" data-room="debate" href="#/control"><h3 class="room-tag">Phòng Bull &amp; Bear</h3>
+              <dl class="metrics"><dt>Phiên tranh luận</dt><dd>4</dd><dt>Nghiêng Bull</dt><dd class="up">2</dd><dt>Trung lập</dt><dd>1</dd><dt>Nghiêng Bear</dt><dd class="down">1</dd><dt>Chưa rõ</dt><dd>0</dd></dl>
+              <div class="lean-bar" aria-hidden="true"><span class="b" style="flex-grow:2"></span><span class="n" style="flex-grow:1"></span><span class="r" style="flex-grow:1"></span><span class="u" style="flex-grow:0"></span></div>
+              <span class="arrow" aria-hidden="true">→</span></a>
           </section>
+          </div>
 
           <section class="ticker" aria-labelledby="tick-h" id="ticker">
             <h2 id="tick-h" class="ticker-tag">Đang diễn ra</h2>
@@ -308,19 +355,10 @@ a { color:inherit; }
         </div>
 
         <!-- ===== empty: no records ===== -->
-        <div class="office st st-empty">
+        <div class="office office-3d st st-empty">
           <section class="attention panel" aria-labelledby="att-h2">
             <div class="sec-head"><h2 id="att-h2" class="room-tag">Cần chú ý</h2></div>
             <p class="muted att-empty"><span class="ok" aria-hidden="true">✓</span> Không có gì cần chú ý</p>
-          </section>
-          <section class="tower" aria-labelledby="tower-h2">
-            <div class="sec-head"><h2 id="tower-h2" class="room-tag">Trung tâm điều hành AI</h2></div>
-            <div class="tower-stats">
-              <div class="panel"><div class="label">Agent đang chạy</div><div class="big">0/7</div></div>
-              <div class="panel"><div class="label">Cần chú ý</div><div class="big">0</div></div>
-              <div class="panel"><div class="label">Cảnh báo hôm nay</div><div class="big">0</div></div>
-              <div class="panel"><div class="label">Báo cáo hôm nay</div><div class="big">0</div></div>
-            </div>
           </section>
           <section class="agents panel" aria-labelledby="agents-h2">
             <div class="sec-head"><h2 id="agents-h2" class="room-tag">Agent</h2><span class="muted">0/7 đang chạy</span></div>
@@ -334,14 +372,27 @@ a { color:inherit; }
               <li class="agent state-off"><span class="dot" aria-hidden="true"></span><span class="name">DocGraph</span><span class="state">Tắt</span></li>
             </ul>
           </section>
-          <section class="rooms" aria-label="Các phòng">
-            <a class="room" href="#/"><h3 class="room-tag">Phòng Thị trường</h3><dl class="metrics"><dt>VNINDEX</dt><dd class="flat">—</dd><dt>VN30</dt><dd class="flat">—</dd><dt>Tăng/giảm</dt><dd class="flat">—</dd></dl><span class="arrow" aria-hidden="true">→</span></a>
-            <a class="room" href="#/control"><h3 class="room-tag">Phòng Chiến lược</h3><dl class="metrics"><dt>Quan điểm</dt><dd class="flat">—</dd><dt>Tỷ trọng CP</dt><dd class="flat">—</dd><dt>Mục tiêu</dt><dd class="flat">—</dd><dt>Xếp hạng ngày</dt><dd class="flat">—</dd><dt>Tín hiệu xếp lại</dt><dd>0</dd></dl><p class="room-note">Chưa có kế hoạch</p><span class="arrow" aria-hidden="true">→</span></a>
-            <a class="room" href="#/control"><h3 class="room-tag">Phòng Phân tích</h3><dl class="metrics"><dt>Báo cáo hôm nay</dt><dd>0</dd><dt>Phân tích mã hôm nay</dt><dd>0</dd></dl><span class="arrow" aria-hidden="true">→</span></a>
-            <a class="room" href="#/"><h3 class="room-tag">Phòng Giao dịch</h3><dl class="metrics"><dt>Mã trong kế hoạch</dt><dd>0</dd><dt>Mã đang giữ</dt><dd>0</dd><dt>Lệnh mua hôm nay</dt><dd>0</dd></dl><span class="arrow" aria-hidden="true">→</span></a>
-            <a class="room" href="#/"><h3 class="room-tag">Phòng Rủi ro</h3><dl class="metrics"><dt>Cảnh báo hành động</dt><dd>0</dd><dt>Cảnh báo theo dõi</dt><dd>0</dd><dt>Khóa lệnh (KILL)</dt><dd class="flat">Tắt</dd></dl><span class="arrow" aria-hidden="true">→</span></a>
-            <a class="room" href="#/account"><h3 class="room-tag">Phòng Tài khoản</h3><dl class="metrics"><dt>Tổng tài sản</dt><dd class="flat">—</dd><dt>Lãi/lỗ chưa chốt</dt><dd class="flat">—</dd><dt>Hôm nay</dt><dd class="flat">—</dd></dl><span class="arrow" aria-hidden="true">→</span></a>
+          <div class="office-floor">
+          <section class="tower" aria-labelledby="tower-h2">
+            <div class="sec-head"><h2 id="tower-h2" class="room-tag">Trung tâm điều hành AI</h2></div>
+            <div class="tower-stats">
+              <div class="panel"><div class="label">Agent đang chạy</div><div class="big">0/7</div></div>
+              <div class="panel"><div class="label">Cần chú ý</div><div class="big">0</div></div>
+              <div class="panel"><div class="label">Cảnh báo hôm nay</div><div class="big">0</div></div>
+              <div class="panel"><div class="label">Báo cáo hôm nay</div><div class="big">0</div></div>
+            </div>
           </section>
+          <section class="rooms" aria-label="Các phòng">
+            <a class="room" data-room="market" href="#/"><h3 class="room-tag">Phòng Thị trường</h3><dl class="metrics"><dt>VNINDEX</dt><dd class="flat">—</dd><dt>VN30</dt><dd class="flat">—</dd><dt>Tăng/giảm</dt><dd class="flat">—</dd></dl><span class="arrow" aria-hidden="true">→</span></a>
+            <a class="room" data-room="strategy" href="#/control"><h3 class="room-tag">Phòng Chiến lược</h3><dl class="metrics"><dt>Quan điểm</dt><dd class="flat">—</dd><dt>Tỷ trọng CP</dt><dd class="flat">—</dd><dt>Mục tiêu</dt><dd class="flat">—</dd><dt>Xếp hạng ngày</dt><dd class="flat">—</dd><dt>Tín hiệu xếp lại</dt><dd>0</dd></dl><p class="room-note">Chưa có kế hoạch</p><span class="arrow" aria-hidden="true">→</span></a>
+            <a class="room" data-room="analysts" href="#/control"><h3 class="room-tag">Phòng Phân tích</h3><dl class="metrics"><dt>Báo cáo hôm nay</dt><dd>0</dd><dt>Phân tích mã hôm nay</dt><dd>0</dd></dl><span class="arrow" aria-hidden="true">→</span></a>
+            <a class="room" data-room="trading" href="#/"><h3 class="room-tag">Phòng Giao dịch</h3><dl class="metrics"><dt>Mã trong kế hoạch</dt><dd>0</dd><dt>Mã đang giữ</dt><dd>0</dd><dt>Lệnh mua hôm nay</dt><dd>0</dd></dl><span class="arrow" aria-hidden="true">→</span></a>
+            <a class="room" data-room="risk" href="#/"><h3 class="room-tag">Phòng Rủi ro</h3><dl class="metrics"><dt>Cảnh báo hành động</dt><dd>0</dd><dt>Cảnh báo theo dõi</dt><dd>0</dd><dt>Khóa lệnh (KILL)</dt><dd class="flat">Tắt</dd></dl><span class="arrow" aria-hidden="true">→</span></a>
+            <a class="room" data-room="account" href="#/account"><h3 class="room-tag">Phòng Tài khoản</h3><dl class="metrics"><dt>Tổng tài sản</dt><dd class="flat">—</dd><dt>Lãi/lỗ chưa chốt</dt><dd class="flat">—</dd><dt>Hôm nay</dt><dd class="flat">—</dd></dl><span class="arrow" aria-hidden="true">→</span></a>
+            <a class="room" data-room="news" href="#/control"><h3 class="room-tag">Phòng Tin tức</h3><dl class="metrics"><dt>Mã có tin hôm nay</dt><dd>0</dd><dt>Mã có tâm lý hôm nay</dt><dd>0</dd><dt>Mã phân tích gần nhất</dt><dd class="flat">—</dd></dl><p class="room-note">Chưa có phân tích hôm nay</p><span class="arrow" aria-hidden="true">→</span></a>
+            <a class="room" data-room="debate" href="#/control"><h3 class="room-tag">Phòng Bull &amp; Bear</h3><dl class="metrics"><dt>Phiên tranh luận</dt><dd>0</dd><dt>Nghiêng Bull</dt><dd>0</dd><dt>Trung lập</dt><dd>0</dd><dt>Nghiêng Bear</dt><dd>0</dd><dt>Chưa rõ</dt><dd>0</dd></dl><p class="room-note">Chưa có phân tích hôm nay</p><span class="arrow" aria-hidden="true">→</span></a>
+          </section>
+          </div>
           <section class="ticker" aria-labelledby="tick-h2">
             <h2 id="tick-h2" class="ticker-tag">Đang diễn ra</h2>
             <div class="ticker-view" style="padding:0 14px"><span class="muted">Chưa có hoạt động hôm nay</span></div>
@@ -361,7 +412,7 @@ a { color:inherit; }
 </div>
 
 <div class="notes">
-  <p>Mockup minh họa design.md, không phải code chạy được. Ở ≥1200px: Cần chú ý | Trung tâm điều hành | Agent, rồi 6 phòng (3 + 3), rồi dải "Đang diễn ra". Trạng thái "Số liệu cũ" giữ dữ liệu và thêm banner. Ở "Chưa có record", số liệu không biết được là "—", bộ đếm là 0, và Phòng Chiến lược có note "Chưa có kế hoạch". Dải tin dừng khi rê chuột, khi focus, hoặc khi bấm ⏸; nếu bật prefers-reduced-motion thì dải không chạy.</p>
+  <p>Mockup minh họa design.md, không phải code chạy được. Ở ≥1200px mặc định là <b>3D</b>: Cần chú ý | Agent ở trên (không nghiêng), mặt sàn nghiêng 32° với 8 phòng quanh Trung tâm điều hành, rồi dải "Đang diễn ra" (cũng không nghiêng). Bấm nút "Phẳng" / "3D" ở cuối hàng tiêu đề để đổi chế độ: cùng một DOM, chỉ đổi class <code>office-3d</code> / <code>office-flat</code>. Chế độ phẳng: Cần chú ý | Trung tâm điều hành | Agent, rồi 8 phòng (3 + 3 + 2). Dưới 1200px luôn là phẳng và nút bị ẩn. Ở 3D, rê chuột lên một phòng thì phòng nâng lên. Trạng thái "Số liệu cũ" giữ dữ liệu và thêm banner. Ở "Chưa có record", số liệu không biết được là "—", bộ đếm là 0, và Phòng Chiến lược có note "Chưa có kế hoạch". Dải tin dừng khi rê chuột, khi focus, hoặc khi bấm ⏸; nếu bật prefers-reduced-motion thì dải không chạy.</p>
 </div>
 
 <script>
@@ -389,6 +440,17 @@ a { color:inherit; }
   });
   document.querySelectorAll("[data-set-theme]").forEach(function (b) {
     b.addEventListener("click", function () { document.documentElement.setAttribute("data-theme", b.getAttribute("data-set-theme")); press("data-set-theme", b); });
+  });
+  var vt = document.getElementById("viewToggle");
+  vt.addEventListener("click", function () {
+    var to3d = vt.getAttribute("aria-pressed") !== "true";
+    frame.querySelectorAll(".office").forEach(function (o) {
+      o.classList.toggle("office-3d", to3d);
+      o.classList.toggle("office-flat", !to3d);
+    });
+    vt.setAttribute("aria-pressed", String(to3d));
+    vt.innerHTML = to3d ? '<span aria-hidden="true">▦ </span>Phẳng' : '<span aria-hidden="true">◇ </span>3D';
+    vt.setAttribute("aria-label", to3d ? "Chế độ xem: 3D. Bấm để chuyển sang Phẳng" : "Chế độ xem: Phẳng. Bấm để chuyển sang 3D");
   });
   var pause = document.getElementById("pause"), ticker = document.getElementById("ticker");
   pause.addEventListener("click", function () {
