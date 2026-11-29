@@ -1401,22 +1401,34 @@ Every class (with its public methods) and top-level function: `L<line>` and its 
 
 ## tradingagents/ui/views.py
 
-- L19 `def _hm(t)`
-- L23 `def _recent(config, basket, day, keep)` The last ``keep`` recorded days up to ``day``, oldest first: the tail of ``daily.journal``.
-- L29 `def _evenings(days, day)`
-- L33 `def _latest(days, part, day)`
-- L37 `def _stops(days, day)` Each holding's stop from the latest review in ``days`` (as ``scan.latest_levels`` reads it).
-- L49 `def _ranking(config, basket)`
-- L54 `def _zones(ranking, prices)` Each pick's entry zone; with the listing's price known, only levels within half to double of it.
-- L67 `def scan_status(loop, now, state)` The scan loop's health for the banner, from one snapshot of its state.
-- L79 `def account(config, basket, loop, now, moves, *, state, days, ranking)` The real account's rows and totals (``pnl.table``), or after ``moves`` (``pnl.whatif``): in the session from…
-- L129 `def _indices(scans, evenings, day, closed)` The indices: today's scan (``live``, or ``last`` once the session is over) until the evening is written, else…
-- L147 `def _plan(ranking, evenings)`
-- L157 `def _bars(config, symbols, day)` Each listing's minute closes of the latest collected day up to ``day``, as ``[HH:MM, close]``, and that day.
-- L183 `def _tiles(config, scans, acc, ranking, day, kind)` A tile per holding and pick.
-- L224 `def _tcbs(now)`
-- L236 `def overview(config, basket, loop, now)` The home screen: indices, plan, alerts, the account and a tile per listing, each with its time and kind.
-- L264 `def _last_collect(config)`
-- L280 `def status(config, loop, now)` The status page: the scan loop, the TCBS sign-in, DocGraph and the last collection.
-- L288 `def _candle(points, t)` One candle from ``[time, price]`` points (no volume is known for them).
-- L294 `def chart(config, basket, symbol, loop, now, tf, days)` Everything the chart of one listing draws: daily candles from ``market.db``, today's line (scan points, else…
+- L21 `def _hm(t)`
+- L25 `def _recent(config, basket, day, keep)` The last ``keep`` recorded days up to ``day``, oldest first: the tail of ``daily.journal``.
+- L31 `def _evenings(days, day)`
+- L35 `def _latest(days, part, day)`
+- L39 `def _stops(days, day)` Each holding's stop from the latest review in ``days`` (as ``scan.latest_levels`` reads it).
+- L51 `def _ranking(config, basket)`
+- L56 `def _zones(ranking, prices)` Each pick's entry zone; with the listing's price known, only levels within half to double of it.
+- L69 `def scan_status(loop, now, state)` The scan loop's health for the banner, from one snapshot of its state.
+- L81 `def account(config, basket, loop, now, moves, *, state, days, ranking)` The real account's rows and totals (``pnl.table``), or after ``moves`` (``pnl.whatif``): in the session from…
+- L131 `def _indices(scans, evenings, day, closed)` The indices: today's scan (``live``, or ``last`` once the session is over) until the evening is written, else…
+- L149 `def _plan(ranking, evenings)`
+- L159 `def _bars(config, symbols, day)` Each listing's minute closes of the latest collected day up to ``day``, as ``[HH:MM, close]``, and that day.
+- L185 `def _tiles(config, scans, acc, ranking, day, kind)` A tile per holding and pick.
+- L226 `def _tcbs(now)`
+- L238 `def overview(config, basket, loop, now, *, account_rows)` The home screen: indices, plan, alerts, the account and a tile per listing, each with its time and kind.
+- L269 `def _last_collect(config)`
+- L285 `def status(config, loop, now)` The status page: the scan loop, the TCBS sign-in, DocGraph and the last collection.
+- L293 `def _candle(points, t)` One candle from ``[time, price]`` points (no volume is known for them).
+- L299 `def chart(config, basket, symbol, loop, now, tf, days)` Everything the chart of one listing draws: daily candles from ``market.db``, today's line (scan points, else…
+- L371 `def _room(room_id, name, href, metrics, note)`
+- L376 `def _href(symbol, indices)`
+- L380 `def _analysis(config, report)` One saved analysis: its lines, and the final rating from its header in lower case.
+- L393 `def _debate_rooms(config, today)` The news and the bull/bear rooms, from the newest analysis of each listing among ``today``'s.
+- L419 `def _rooms(config, o, today, killed)`
+- L451 `def _agent(agent_id, name, state, detail)`
+- L455 `def _agents(scan, tcbs, docgraph, run)` What each agent is doing (ready, running, blocked or off), with a line saying more.
+- L484 `def _attention(o, run, killed)` What needs a person: the failures first, then the warnings.
+- L510 `def _report_activity(r)` A report as an activity, timed by its name (``""`` when the name has no time).
+- L519 `def _activity(o, today, run)` The day's alerts, the runner's last run and the day's reports, newest first.
+- L536 `def _board(acc, tiles, rows)` The price board: a row per listing held, with its price against the reference.
+- L548 `def office(config, basket, loop, now, runner)` The office screen: the rooms, the agents, what needs attention, what has happened today and the price board o…
