@@ -454,22 +454,77 @@ cd ui && npm install && npm run build && cd ..          # một lần, và sau m
 tradingagents ui --open                                 # http://127.0.0.1:8700
 ```
 
-Ba màn chính, chuyển bằng thanh điều hướng:
+Mở trang không kèm đường dẫn (hoặc đường dẫn lạ) thì vào **Văn phòng AI**.
+
+### Khung trang
+
+- **Sidebar** bên trái, chia nhóm: `TỔNG QUAN` gồm "Văn phòng AI" (`#/office`) và "Dashboard" (`#/`); `GIAO DỊCH` gồm "Điều khiển" (`#/control`), "Backtest" (`#/replay`), "Tài khoản" (`#/account`). Màn đang xem được tô sáng; ở trang biểu đồ mã không mục nào được tô. Màn hẹp dưới 900px thì sidebar ẩn, bấm nút ☰ ("Mở menu") để mở; chọn một mục, bấm ra ngoài, bấm ✕ hoặc Escape thì đóng.
+- **Tìm trang** (ô trên thanh trên cùng): nhấn **Ctrl+K** (macOS: **⌘K**) từ bất kỳ đâu. Gõ tên trang, không cần dấu và không phân biệt hoa thường ("dieu" ra "Điều khiển"). Gõ 2–5 chữ hoặc số thì có thêm gợi ý "Chart <MÃ>" mở biểu đồ mã đó. Mũi tên lên/xuống để chọn, Enter để mở gợi ý đang chọn (mặc định là gợi ý đầu), Escape để xóa ô. Không khớp gì thì hiện "Không tìm thấy".
+- **Nhãn LLM**: `LLM: <provider>` theo cấu hình; rê chuột để xem model deep và quick. Chưa đọc được thì hiện `LLM: —`. Cạnh đó là nhãn máy chủ `127.0.0.1 · trên máy này` (ẩn trên màn rất hẹp).
+- **Nút giao diện**: bấm để xoay vòng **Tối → Sáng → Theo hệ thống → Tối**. Lần đầu là Tối; lựa chọn được trình duyệt nhớ lại.
+- **Thanh trạng thái** ở cuối mỗi màn: TCBS (còn bao lâu / hết hạn), vòng quét, DocGraph, lần collect gần nhất.
+
+### Văn phòng AI (`#/office`)
+
+Một màn để biết hệ thống đang làm gì và có gì cần xử lý. Số liệu lấy từ `GET /api/office`; endpoint này **chỉ đọc**: không ghi file nào, không gọi mạng, không gọi model. Màn tự tải lại mỗi 10 giây khi tab đang hiển thị; tải lại lỗi thì giữ số cũ và báo "Số liệu có thể đã cũ". Số chưa biết hiện `—` (khác với `0`). Bấm vào một phòng để sang màn liên quan. Không có nút nào trên màn này chạy lệnh hay đặt lệnh.
+
+**Trung tâm điều hành AI**: số agent đang chạy (x/7), số mục cần chú ý, số cảnh báo hôm nay, số báo cáo hôm nay, và khi có lệnh đang chạy thì tên lệnh kèm giờ bắt đầu.
+
+**8 phòng** và ý nghĩa các số:
+
+| Phòng | Số liệu |
+|---|---|
+| Thị trường | `VNINDEX`, `VN30`: % thay đổi của chỉ số. `Tăng/giảm`: số mã tăng/số mã giảm trong rổ theo lần quét gần nhất trong ngày (hôm nay chưa quét thì `—`) |
+| Chiến lược | `Quan điểm`, `Tỷ trọng CP`, `Mục tiêu`, `Xếp hạng ngày`: theo kế hoạch từ lần xếp hạng gần nhất (`Tỷ trọng CP` lấy theo báo cáo chiều gần nhất nếu có ghi). `Tín hiệu xếp lại`: số tín hiệu đề nghị xếp hạng lại, từ báo cáo chiều gần nhất và các lần quét hôm nay. Chưa có xếp hạng thì ghi "Chưa có kế hoạch" |
+| Phân tích | `Báo cáo hôm nay`: mọi báo cáo đề ngày hôm nay. `Phân tích mã hôm nay`: số báo cáo phân tích mã trong đó (một mã chạy hai lần tính hai) |
+| Giao dịch | `Mã trong kế hoạch`: mã của kế hoạch **chưa** nắm giữ. `Mã đang giữ`: mã đang nắm giữ. `Lệnh mua hôm nay`: số mã mà kế hoạch hiện hành ghi hành động mua hoặc mua thêm; đây không phải số lệnh đã đặt hay đã khớp |
+| Rủi ro | `Cảnh báo hành động`, `Cảnh báo theo dõi`: cảnh báo hôm nay theo mức. `Khóa lệnh (KILL)`: Bật (không mua mới) hoặc Tắt |
+| Tài khoản | `Tổng tài sản`, `Lãi/lỗ chưa chốt`, `Hôm nay`: cùng số với Dashboard |
+| Tin tức | `Mã có tin hôm nay`: số mã mà báo cáo có mục News Analyst. `Mã có tâm lý hôm nay`: số mã có mục Sentiment Analyst. `Mã phân tích gần nhất`: mã của báo cáo mới nhất hôm nay. Phòng này không tải tin mới |
+| Bull & Bear | `Phiên tranh luận`: số mã mà báo cáo có phần Bull Researcher hoặc Bear Researcher. `Nghiêng Bull` (Buy, Overweight), `Trung lập` (Hold), `Nghiêng Bear` (Underweight, Sell), `Chưa rõ` (REVIEW, không có Rating, giá trị khác, hoặc file không đọc được) |
+
+Phòng Tin tức và Phòng Bull & Bear đếm từ các **báo cáo phân tích mã đã lưu hôm nay** trong thư mục `final_reports` (xem mục 4); không tính báo cáo morning, evening, xếp hạng. Mỗi mã chỉ tính **báo cáo mới nhất** trong ngày. Rating lấy từ dòng `- Rating:` ở phần đầu báo cáo (2.000 ký tự đầu), tức quyết định cuối cùng của báo cáo, không phải ý kiến của Bull hay Bear. Bốn nhóm cộng lại bằng số mã được phân tích hôm nay. Chưa có báo cáo nào thì cả hai phòng ghi "Chưa có phân tích hôm nay".
+
+**Agent**: 7 agent (Quét giá, Báo cáo sáng, Báo cáo chiều, Thu thập dữ liệu, Phân tích mã, Đăng nhập TCBS, DocGraph), mỗi agent một trong 4 trạng thái. Agent có thông tin thêm (ví dụ lỗi) thì rê chuột để xem; agent bị chặn hiện luôn lý do dưới tên.
+
+| Trạng thái | Quét giá | Sáng, chiều, thu thập, phân tích mã | Đăng nhập TCBS | DocGraph |
+|---|---|---|---|---|
+| Sẵn sàng | vòng quét đang bật, ngoài phiên, chưa lỗi tới 3 lần liên tiếp | không đang chạy và không phải lệnh vừa lỗi | đã đăng nhập, chưa hết hạn | đã cấu hình `docgraph_url` |
+| Đang chạy | vòng quét đang bật, trong phiên | lệnh này đang chạy | — | — |
+| Bị chặn | quét lỗi 3 lần liên tiếp (kể cả trong phiên) | lần chạy gần nhất là lệnh này và bị lỗi | phiên đã hết hạn | — |
+| Tắt | không có hoặc không bật vòng quét | giao diện không có bộ chạy lệnh | chưa đăng nhập | chưa cấu hình |
+
+Giao diện chỉ nhớ lần chạy lệnh gần nhất, nên "Bị chặn" của một lệnh mất đi khi bạn chạy lệnh khác. KILL không đổi trạng thái agent nào; nó hiện ở Phòng Rủi ro và ô Cần chú ý.
+
+**Cần chú ý**: việc cần bạn xem, mỗi mục bấm được. Theo thứ tự: TCBS hết hạn, quét lỗi 3 lần liên tiếp, KILL đang bật, lệnh chạy gần nhất bị lỗi (bốn loại này là nghiêm trọng, màu đỏ); không đọc được tài khoản, số liệu cũ, và từng cảnh báo mức hành động (màu vàng; bấm cảnh báo của một mã thì mở biểu đồ, của chỉ số thì về Dashboard). Cảnh báo mức theo dõi không vào ô này. Không có gì thì ghi "Không có gì cần chú ý".
+
+**Đang diễn ra** (dải ở cuối màn): tối đa 20 hoạt động trong ngày, mới nhất trước, dạng `HH:MM · nội dung`, gồm cảnh báo, lần chạy lệnh gần nhất từ khi mở giao diện (bắt đầu, xong hoặc lỗi) và báo cáo hôm nay. Lần chạy lệnh chỉ ghi giờ, nên giao diện để mở qua đêm vẫn hiện lần chạy hôm trước. Từ 4 mục trở lên thì dải tự chạy ngang; dải dừng khi rê chuột, khi focus vào một mục, hoặc khi bấm nút tạm dừng. Máy bật "giảm chuyển động" thì dải đứng yên, cuộn tay. Chưa có gì thì ghi "Chưa có hoạt động hôm nay".
+
+**Bảng giá danh mục** (bảng điện): mỗi dòng là một mã **đang nắm giữ**, xếp theo mã, với các cột Mã, Giá, +/-, % (so với giá tham chiếu), KL (số cổ phiếu), Giá vốn, Lãi/lỗ (%). Mã trong kế hoạch nhưng chưa mua không có ở đây. Bảng không lấy thêm nguồn giá nào: giá, tham chiếu, giá vốn và cảnh báo lấy từ các ô mã đang giữ của Dashboard; KL và Lãi/lỗ lấy từ dòng tài khoản cùng mã. Dòng phụ cho biết loại số của tài khoản ("Trực tiếp", "Phiên gần nhất" hoặc "Giá đóng cửa") và giờ.
+
+- Màu của Giá, +/-, %: **xanh** là cao hơn tham chiếu, **đỏ** là thấp hơn, **vàng** là bằng tham chiếu, **xám** là không biết (thiếu giá hoặc tham chiếu). Cột Lãi/lỗ tô theo dấu của lãi/lỗ: xanh lãi, đỏ lỗ, vàng hòa, xám không biết. Bảng không tô màu trần/sàn.
+- Mã có cảnh báo hôm nay (mức hành động hoặc theo dõi) có dấu **!** trước mã và dòng được tô nền.
+- Khi lần tải mới có giá khác lần trước, ô Giá **nháy** xanh (tăng) hoặc đỏ (giảm) trong chốc lát; bật "giảm chuyển động" thì không nháy.
+- Hơn 8 mã thì cuộn trong bảng. Không giữ mã nào thì ghi "Chưa nắm giữ mã nào".
+
+**Chế độ xem 3D / Phẳng**: chỉ có trên màn rộng từ 1200px. **3D** (mặc định) là **mặt bằng văn phòng nhìn thẳng từ trên xuống**, không nghiêng phối cảnh: 8 phòng có tường, cửa và bàn làm việc xếp quanh bảng điện ở giữa; Trung tâm điều hành, Cần chú ý và Agent nằm phía trên, Đang diễn ra ở dưới. **Phẳng** là lưới thẻ, bảng điện kéo hết chiều ngang. Chữ trên nút là chế độ sẽ chuyển sang; lựa chọn được trình duyệt nhớ lại. Màn dưới 1200px luôn hiện dạng phẳng và ẩn nút.
+
+### Các màn khác
 
 - **Dashboard** (`#/`): bốn ô tài khoản (tổng tài sản, lãi/lỗ chưa chốt, hôm nay, nếu bán hết), bảng danh mục với cột "Mục tiêu hôm nay" (hành động, đợt mua, vùng giá từ kế hoạch), cảnh báo và thị trường. Bấm vào mã để mở biểu đồ.
 - **Điều khiển** (`#/control`): chạy lệnh Morning / Evening / Collect / Research, streaming log, danh sách báo cáo (lọc theo loại). Nếu TCBS hết đăng nhập, nhập Smart OTP ngay trên trang (tài khoản và mật khẩu đã lưu từ CLI). Morning và evening gọi model (tốn tiền) nên cần xác nhận.
 - **Backtest** (`#/replay`): phát lại dữ liệu 1 phút từ market.db qua hệ thống paper account. Đặt vốn, bấm Bắt đầu, xem đường equity so với mua-và-giữ VN30. Tốc độ ×1 đến ×100. Kết quả chỉ mang tính tham khảo.
 
-Thanh trạng thái ở cuối mỗi màn: TCBS (còn bao lâu / hết hạn), vòng quét, DocGraph, lần collect gần nhất.
+### Dữ liệu và vận hành
 
 Trong phiên (09:00–15:00, thứ Hai đến thứ Sáu), giao diện tự chạy `scan` mỗi 2 phút (không gọi model), đọc tài khoản TCBS và đẩy số mới lên trang. Cảnh báo, giá và lệnh khớp trong ngày được ghi vào nhật ký như khi bạn chạy `scan`. Ngoài phiên, trang đọc số của `morning`/`evening`. Mỗi số có nhãn "giá đang khớp", "giá quét cuối phiên" (sau 15:00 trước khi `evening` chạy), hoặc "giá đóng cửa" và giờ.
 
 - **Tài khoản - giả định giá**: thanh trượt cho phép kéo giá một mã hay toàn danh mục để xem lãi/lỗ tức thời. Khi đang xem giá giả định, trang hiện dải "GIẢ ĐỊNH" và các nhãn có kèm "(giả định)"; "Đặt lại" hoặc "Tải lại" trở về số thực. Khi không đặt giả định, trang Tài khoản tự tải lại số thật mỗi 2 phút.
-- **Biểu đồ mã**: bấm vào ô mã trên trang Tổng quan để xem biểu đồ nến ngày, các mức giá (cắt lỗ, chốt lời, giá vốn, vùng mua), lệnh khớp thật và giả lập, cảnh báo trong phiên. Trong phiên, nến hôm nay cập nhật mỗi 2 phút theo giá quét; ngoài phiên dùng nến 1 phút đã thu thập. Mã không nằm trong kế hoạch hoặc danh mục thì không có biểu đồ.
+- **Biểu đồ mã**: bấm vào mã trên Dashboard hoặc Bảng giá danh mục để xem biểu đồ nến ngày, các mức giá (cắt lỗ, chốt lời, giá vốn, vùng mua), lệnh khớp thật và giả lập, cảnh báo trong phiên. Trong phiên, nến hôm nay cập nhật mỗi 2 phút theo giá quét; ngoài phiên dùng nến 1 phút đã thu thập. Mã không nằm trong kế hoạch hoặc danh mục thì không có biểu đồ.
 - **Làm dừng**: Ctrl+C dừng server trong vài giây, kể cả khi trang đang mở.
 - **An toàn**: trang chỉ nghe trên 127.0.0.1 hoặc localhost, từ chối yêu cầu từ máy khác.
 - TCBS hết đăng nhập: trang giữ số cũ kèm giờ và nhắc `tradingagents login tcbs`.
-- Quá 5 phút không quét được trong phiên: màn Tổng quan hiện dải báo "Số liệu cũ" kèm giờ quét thành công cuối. Lỗi 3 lần liên tiếp: dải báo đỏ.
+- Quá 5 phút không quét được trong phiên: màn Dashboard hiện dải báo "Số liệu cũ" kèm giờ quét thành công cuối. Lỗi 3 lần liên tiếp: dải báo đỏ.
 - Ngày lễ: sau 9:20 nếu chỉ số chưa có phiên hôm nay, giao diện dừng quét đến hôm sau.
 - Lãi/lỗ chưa trừ lãi vay margin (API không trả dư nợ), dùng phí 0,15% mỗi chiều và thuế 0,1% (đổi phí trong `risk_limits.fee_pct`).
 

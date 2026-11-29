@@ -1,0 +1,563 @@
+<!doctype html>
+<html lang="vi" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>t17 · Mockup Văn phòng AI (mặt bằng nhìn từ trên + bảng điện)</title>
+<style>
+/* ---- product variables (design.md §2.2) ---- */
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg:#121110; --panel:#1c1a17; --panel-2:#24211c; --text:#efe9df; --muted:#a39a8c; --line:#3a342b;
+  --accent:#f0a640; --accent-bg:#3a2a12; --info:#6cb4ff;
+  --up:#4cc27f; --down:#ef6b6b; --warn:#e2a64a; --bad-bg:#3a1f1f; --warn-bg:#3a2f1c;
+  --floor:#15130f; --floor-line:#221f19; --wall:#5b5243; --room-floor:#1f1b15; --desk:#6e5a3c; --screen:#2c4a68; --board-bg:#060606;
+}
+[data-theme="light"] {
+  color-scheme: light;
+  --bg:#f7f7f5; --panel:#ffffff; --panel-2:#f1efe9; --text:#1d1d1b; --muted:#6b6b66; --line:#e2e1dc;
+  --accent:#9a5a00; --accent-bg:#fdf3e1; --info:#1f63b0;
+  --up:#187a42; --down:#c93b3b; --warn:#8a5a12; --bad-bg:#fbe9e9; --warn-bg:#fdf3e1;
+  --floor:#e6e1d6; --floor-line:#d6cfc0; --wall:#857a68; --room-floor:#faf6ee; --desk:#c4a274; --screen:#3d5f84; --board-bg:#161513;
+}
+:root { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size:14px; }
+* { box-sizing:border-box; }
+body { margin:0; background:#0a0a09; color:var(--text); }
+h1,h2,h3,p { margin:0; }
+a { color:inherit; }
+
+/* ---- mockup chrome (not part of the product) ---- */
+.mock-bar { position:sticky; top:0; z-index:50; display:flex; flex-wrap:wrap; gap:6px; align-items:center;
+  padding:8px 12px; background:#000; color:#ddd; font-size:12px; border-bottom:1px solid #333; }
+.mock-bar b { margin-right:6px; }
+.mock-bar button { background:#222; color:#ddd; border:1px solid #444; border-radius:4px; padding:3px 8px; cursor:pointer; font-size:12px; }
+.mock-bar button[aria-pressed="true"] { background:#f0a640; color:#000; border-color:#f0a640; }
+.mock-bar .sep { width:1px; height:18px; background:#444; margin:0 4px; }
+.stage { padding:16px; overflow-x:auto; }
+.frame { margin:0 auto; border:1px solid #333; border-radius:8px; overflow:hidden; background:var(--bg); position:relative; }
+.frame.w-1440 { width:1440px; } .frame.w-1200 { width:1200px; } .frame.w-mid { width:1040px; } .frame.w-narrow { width:360px; }
+
+/* ---- shell ---- */
+.shell { display:grid; grid-template-columns:220px minmax(0,1fr); min-height:820px; }
+.sidebar { background:var(--panel); border-right:1px solid var(--line); padding-bottom:16px; }
+.brand { font-size:16px; font-weight:700; padding:14px 16px; display:flex; justify-content:space-between; align-items:center; }
+.nav-group { font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); padding:14px 16px 4px; }
+.nav-item { display:flex; align-items:center; height:36px; padding:0 13px; margin:0 8px; border-radius:6px; text-decoration:none; border-left:3px solid transparent; }
+.nav-item:hover { background:var(--panel-2); }
+.nav-item.on { background:var(--accent-bg); color:var(--accent); font-weight:600; border-left-color:var(--accent); }
+.main-col { min-width:0; display:flex; flex-direction:column; }
+.topbar { height:48px; display:flex; align-items:center; gap:12px; padding:0 16px; background:var(--panel); border-bottom:1px solid var(--line); position:relative; z-index:5; }
+.search { position:relative; flex:0 1 360px; min-width:0; }
+.search input { width:100%; height:32px; border:1px solid var(--line); background:var(--bg); color:var(--text); border-radius:6px; padding:0 10px 0 30px; font-size:13px; }
+.search input:focus { border-color:var(--accent); outline:2px solid var(--accent); outline-offset:1px; }
+.search .ico { position:absolute; left:9px; top:7px; font-size:13px; }
+.search-list { position:absolute; top:36px; left:0; right:0; list-style:none; margin:0; padding:4px 0; background:var(--panel); border:1px solid var(--line); border-radius:6px; box-shadow:0 4px 16px #0006; max-width:calc(100vw - 24px); }
+.search-list li { height:32px; display:flex; align-items:center; justify-content:space-between; padding:0 10px; cursor:pointer; }
+.search-list li[aria-selected="true"] { background:var(--accent-bg); color:var(--accent); }
+.right { margin-left:auto; display:flex; align-items:center; gap:12px; white-space:nowrap; }
+.pill { border:1px solid var(--accent); color:var(--accent); border-radius:12px; padding:2px 10px; font-size:12px; font-weight:600; }
+.icon-btn { border:1px solid var(--line); background:var(--panel); color:var(--text); border-radius:6px; padding:4px 10px; font-size:13px; cursor:pointer; }
+.muted { color:var(--muted); font-size:12px; }
+.content { padding:16px 16px 32px; max-width:1400px; width:100%; }
+.statusbar { display:flex; flex-wrap:wrap; gap:8px 20px; padding:10px 0; border-top:1px solid var(--line); font-size:11px; color:var(--muted); margin-top:16px; }
+.statusbar .tcbs-expired { color:var(--down); font-weight:600; text-decoration:none; }
+.banner { padding:8px 12px; border-radius:6px; margin-bottom:8px; background:var(--warn-bg); overflow-wrap:anywhere; }
+.banner.bad { background:var(--bad-bg); }
+.panel { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px 12px; }
+.label { font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin-bottom:4px; }
+.big { font-size:20px; font-weight:600; font-variant-numeric:tabular-nums; }
+.up{color:var(--up)} .down{color:var(--down)} .flat{color:var(--muted)}
+.sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+
+/* ---- office: flat layout = base (every width, both classes) ---- */
+.office-head { display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
+.office-title { font-size:18px; font-weight:600; }
+.office-head .view-toggle { margin-left:auto; }
+.office { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); column-gap:12px; row-gap:22px;
+  grid-template-areas:"att tower agents" "board board board" "r1 r2 r3" "r4 r5 r6" "r7 r8 ." "tick tick tick"; }
+.attention{grid-area:att} .tower{grid-area:tower} .agents{grid-area:agents} .ticker{grid-area:tick} .board{grid-area:board}
+.office > * { min-width:0; }
+.office-floor, .rooms { display:contents; }
+.rooms .room:nth-child(1){grid-area:r1} .rooms .room:nth-child(2){grid-area:r2} .rooms .room:nth-child(3){grid-area:r3}
+.rooms .room:nth-child(4){grid-area:r4} .rooms .room:nth-child(5){grid-area:r5} .rooms .room:nth-child(6){grid-area:r6}
+.rooms .room:nth-child(7){grid-area:r7} .rooms .room:nth-child(8){grid-area:r8}
+.desks { display:none; }
+
+/* ---- 3D = top-down floor plan. Product: @media (min-width:1200px) { .office-3d … }. Here .wide emulates ≥1200. ---- */
+/* No rotateX / rotateY / rotateZ / skew / perspective / translateZ anywhere below (AC-38). */
+.wide .office-3d { grid-template-areas:"att tower agents" "floor floor floor" "tick tick tick"; }
+.wide .office-3d .office-floor { display:grid; grid-area:floor; position:relative; min-width:0;
+  grid-template-columns:minmax(0,1fr) minmax(0,1.5fr) minmax(0,1fr);
+  grid-template-areas:"market news analysts" "strategy board debate" "trading risk account";
+  gap:18px; padding:18px;
+  background-color:var(--floor);
+  background-image:linear-gradient(var(--floor-line) 1px, transparent 1px), linear-gradient(90deg, var(--floor-line) 1px, transparent 1px);
+  background-size:32px 32px;
+  border:8px solid var(--wall); border-radius:4px;
+  box-shadow:inset 0 0 0 1px #0005, inset 0 0 24px #0006, 0 10px 28px #0007; }
+.wide .office-3d .office-floor::after { content:""; position:absolute; bottom:-8px; left:calc(50% - 32px); width:64px; height:8px; background:var(--floor); pointer-events:none; }
+.wide .office-3d .rooms { display:contents; }
+.wide .office-3d .board { grid-area:board; box-shadow:inset 0 0 0 3px #1d1c1a, 0 8px 20px #0009; }
+.wide .office-3d [data-room="market"]{grid-area:market} .wide .office-3d [data-room="news"]{grid-area:news}
+.wide .office-3d [data-room="analysts"]{grid-area:analysts} .wide .office-3d [data-room="strategy"]{grid-area:strategy}
+.wide .office-3d [data-room="debate"]{grid-area:debate} .wide .office-3d [data-room="trading"]{grid-area:trading}
+.wide .office-3d [data-room="risk"]{grid-area:risk} .wide .office-3d [data-room="account"]{grid-area:account}
+.wide .office-3d .room { background-color:var(--room-floor);
+  background-image:repeating-linear-gradient(90deg, transparent 0 23px, #00000014 23px 24px);
+  border:6px solid var(--wall); border-radius:3px; padding:10px 12px 8px; min-height:150px;
+  box-shadow:inset 0 3px 6px #0005, 0 4px 10px #0006;
+  transition:border-color .15s, background-color .15s; }
+.wide .office-3d .room:hover, .wide .office-3d .room:focus-visible { border-color:var(--accent); background-color:var(--panel); }
+.wide .office-3d .room .room-tag { margin:0 0 8px; }
+/* doors: gap in the wall on the side facing the board */
+.wide .office-3d .room::after { content:""; position:absolute; background:var(--floor); pointer-events:none; }
+.wide .office-3d [data-room="market"]::after   { bottom:-6px; right:24px; width:40px; height:6px; }
+.wide .office-3d [data-room="news"]::after     { bottom:-6px; left:calc(50% - 20px); width:40px; height:6px; }
+.wide .office-3d [data-room="analysts"]::after { bottom:-6px; left:24px; width:40px; height:6px; }
+.wide .office-3d [data-room="strategy"]::after { right:-6px; top:calc(50% - 20px); width:6px; height:40px; }
+.wide .office-3d [data-room="debate"]::after   { left:-6px; top:calc(50% - 20px); width:6px; height:40px; }
+.wide .office-3d [data-room="trading"]::after  { top:-6px; right:24px; width:40px; height:6px; }
+.wide .office-3d [data-room="risk"]::after     { top:-6px; left:calc(50% - 20px); width:40px; height:6px; }
+.wide .office-3d [data-room="account"]::after  { top:-6px; left:24px; width:40px; height:6px; }
+.wide .office-3d .room-foot { justify-content:space-between; padding-top:12px; }
+.wide .office-3d .desks { display:flex; flex-wrap:wrap; gap:14px 12px; min-width:0; flex:0 1 auto; padding-bottom:8px; pointer-events:none; }
+.desk { flex:none; position:relative; width:32px; height:16px; background:var(--desk); border-radius:2px; box-shadow:0 2px 3px #0006; }
+.desk-screen { position:absolute; left:8px; top:2px; width:16px; height:4px; background:var(--screen); border-radius:1px; }
+.desk::after { content:""; position:absolute; left:11px; bottom:-8px; width:10px; height:7px; border-radius:5px 5px 3px 3px; background:var(--wall); }
+@media (prefers-reduced-motion: reduce) {
+  .office-floor, .office-floor * { transition:none !important; animation:none !important; }
+}
+.view-toggle { display:none; } .wide .view-toggle { display:inline-block; }
+.frame[data-state="loading"] .view-toggle, .frame[data-state="error"] .view-toggle { display:none; }
+
+/* ---- shared pieces ---- */
+.room-tag { display:inline-block; max-width:100%; min-width:0; background:var(--accent-bg); border:1px solid var(--accent); color:var(--accent); font-size:12px; font-weight:700; line-height:1.35; border-radius:6px; padding:2px 10px; overflow-wrap:anywhere; }
+.sec-head { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; margin-bottom:8px; min-width:0; }
+.tower { background:var(--panel); border:2px solid var(--accent); border-radius:10px; padding:14px 16px; box-shadow:0 0 0 4px var(--accent-bg); }
+.tower .sec-head { justify-content:center; }
+.tower-stats { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.tower-stats .panel { background:var(--panel-2); min-width:0; overflow-wrap:anywhere; }
+.tower-run { margin-top:10px; font-size:13px; display:flex; align-items:center; gap:6px; min-width:0; overflow-wrap:anywhere; }
+.tower-run .dot { flex:none; }
+.attention, .agents, .tower { min-width:0; }
+.tower-run .dot { background:var(--info); }
+.agent-list { list-style:none; margin:0; padding:0; }
+.agent { display:grid; grid-template-columns:8px minmax(0,1fr) auto; column-gap:8px; align-items:center; padding:5px 0; border-bottom:1px solid var(--line); }
+.agent:last-child { border-bottom:0; }
+.dot { width:8px; height:8px; border-radius:50%; display:inline-block; }
+.agent .name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.agent .state { font-size:12px; font-weight:600; }
+.agent .why { grid-column:2 / 4; font-size:12px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.state-ready .dot{background:var(--up)} .state-ready .state{color:var(--up)}
+.state-running .dot{background:var(--info)} .state-running .state{color:var(--info)}
+.state-blocked .dot{background:var(--down)} .state-blocked .state{color:var(--down)}
+.state-off .dot{background:var(--muted)} .state-off .state, .state-off .name{color:var(--muted)}
+/* Room card: everything in normal flow (sửa lần 3, AC-46…AC-49). No absolute text, no fixed height, no overflow:hidden. */
+.room { position:relative; display:flex; flex-direction:column; min-width:0; background:var(--panel-2); border:1px solid var(--line); border-radius:10px; padding:0 14px 10px; min-height:132px; text-decoration:none; color:var(--text); }
+.room:hover, .room:focus-visible { border-color:var(--accent); background:var(--panel); }
+/* tag hangs on the top border by a negative margin, but stays in flow: a 2-line tag pushes the metrics down instead of covering them */
+.room .room-tag { align-self:flex-start; margin:-11px 0 8px; }
+.metrics { display:grid; grid-template-columns:minmax(0,1fr) fit-content(60%); gap:4px 10px; margin:0; min-width:0; }
+.metrics dt { min-width:0; color:var(--muted); font-size:13px; overflow-wrap:anywhere; }
+.metrics dd { min-width:0; margin:0; font-weight:600; text-align:right; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.room-note { margin-top:8px; min-width:0; font-size:12px; color:var(--warn); overflow-wrap:anywhere; }
+.room-foot { display:flex; align-items:flex-end; justify-content:flex-end; gap:8px; margin-top:auto; padding-top:6px; min-width:0; }
+.room .arrow { flex:none; color:var(--muted); line-height:1; }
+.lean-bar { display:flex; height:6px; border-radius:3px; overflow:hidden; background:var(--line); margin-top:8px; }
+.lean-bar .b{background:var(--up)} .lean-bar .n{background:var(--muted)} .lean-bar .r{background:var(--down)} .lean-bar .u{background:var(--line)}
+.att-list { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:6px; max-height:260px; overflow-y:auto; }
+.att { display:flex; gap:6px; padding:6px 10px; border-radius:6px; text-decoration:none; border-left:3px solid; overflow-wrap:anywhere; }
+.att-bad { background:var(--bad-bg); border-left-color:var(--down); }
+.att-warn { background:var(--warn-bg); border-left-color:var(--warn); }
+.att-bad .sym{color:var(--down);font-weight:700} .att-warn .sym{color:var(--warn);font-weight:700}
+.att-empty .ok { color:var(--up); }
+
+/* ---- price board (design.md §2.5.6) ---- */
+.board { --text:#f1efe9; --muted:#9b978f; --up:#3fd17f; --down:#ff6464; --warn:#f2c14e; --accent:#f0a640; --line:#262421;
+  background:var(--board-bg); border:1px solid #000; border-radius:8px; padding:10px 12px; box-shadow:inset 0 0 0 3px #1d1c1a; color:var(--text); min-width:0; }
+.board-head { display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; margin-bottom:6px; }
+.board-title { font-size:13px; font-weight:700; text-transform:uppercase; letter-spacing:.06em; color:var(--accent); }
+.board-sub, .board-count { font-size:11px; color:var(--muted); }
+.board-count { margin-left:auto; }
+.board-scroll { max-height:234px; overflow:auto; }
+.board-table { width:100%; border-collapse:collapse; font-size:12px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.board-table tr { height:26px; }
+.board-table thead th { font-size:11px; font-weight:600; color:var(--muted); text-align:right; padding:4px 6px; border-bottom:1px solid var(--line);
+  position:sticky; top:0; background:var(--board-bg); z-index:1; }
+.board-table thead th:first-child { text-align:left; }
+.board-table tbody th, .board-table td { padding:4px 6px; border-bottom:1px solid var(--line); text-align:right; }
+.board-table tbody th { text-align:left; font-weight:700; }
+.board-table tbody tr:hover { background:#ffffff0d; }
+.board-table a { color:var(--text); text-decoration:none; }
+.board-table a:hover { text-decoration:underline; }
+.board-alert { background:#f2c14e14; }
+.board-flag { color:var(--warn); font-weight:700; margin-right:4px; }
+.px-up{color:var(--up)} .px-down{color:var(--down)} .px-ref{color:var(--warn)} .px-none{color:var(--muted)}
+.board-empty { font-size:13px; color:var(--muted); padding:16px 0; text-align:center; }
+.flash-up { animation:flash-up 1.5s ease-out; } .flash-down { animation:flash-down 1.5s ease-out; }
+@keyframes flash-up { from { background:#1f7a45; } to { background:transparent; } }
+@keyframes flash-down { from { background:#8a2a2a; } to { background:transparent; } }
+@media (prefers-reduced-motion: reduce) { .flash-up, .flash-down { animation:none; } }
+.extra { display:none; } .frame[data-state="many"] .extra { display:table-row; }
+.long-only { display:none; } .frame[data-state="long"] .long-only { display:inline; } .frame[data-state="long"] .short-only { display:none; }
+.frame[data-state="long"] p.long-only, .frame[data-state="long"] li.long-only { display:block; }
+.cnt-12 { display:none; } .frame[data-state="many"] .cnt-12 { display:inline; } .frame[data-state="many"] .cnt-6 { display:none; }
+
+/* ---- ticker ---- */
+.ticker { display:flex; align-items:center; height:36px; background:var(--panel); border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+.ticker-tag { flex:none; padding:0 12px; font-size:11px; font-weight:700; text-transform:uppercase; color:var(--accent); display:flex; align-items:center; gap:6px; border-right:1px solid var(--line); height:100%; }
+.ticker-tag::before { content:""; width:6px; height:6px; border-radius:50%; background:var(--down); }
+.ticker-view { flex:1; min-width:0; overflow:hidden; }
+.ticker-track { display:flex; list-style:none; margin:0; padding:0; width:max-content; animation:ticker 60s linear infinite; }
+.ticker:hover .ticker-track, .ticker:focus-within .ticker-track, .ticker.paused .ticker-track { animation-play-state:paused; }
+.ticker-track li { padding:0 14px; border-right:1px solid var(--line); white-space:nowrap; max-width:48ch; overflow:hidden; text-overflow:ellipsis; }
+.ticker-track a { text-decoration:none; }
+.ticker-track .t { color:var(--muted); font-variant-numeric:tabular-nums; }
+.ticker .icon-btn { margin:0 6px; padding:2px 8px; }
+@keyframes ticker { to { transform:translateX(-50%); } }
+@media (prefers-reduced-motion: reduce) { .ticker-track { animation:none; } .ticker-view { overflow-x:auto; } .ticker .dup, .ticker .icon-btn { display:none; } }
+
+/* ---- states (mockup switch) ---- */
+.st { display:none; }
+.frame[data-state="loading"] .st-loading, .frame[data-state="error"] .st-error, .frame[data-state="stale"] .st-stale { display:block; }
+.frame:not([data-state="loading"]):not([data-state="error"]):not([data-state="empty"]) .office.st-ok,
+.frame[data-state="empty"] .office.st-empty { display:grid; }
+.frame:not([data-state="loading"]):not([data-state="error"]) .head-ok { display:inline; }
+.search-list { display:none; } .frame[data-state="search"] .search-list { display:block; }
+.only-narrow { display:none; }
+.scrim { display:none; }
+
+/* ---- 900–1199 emulation ---- */
+.w-mid .office { grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-areas:"att att" "tower agents" "board board" "r1 r2" "r3 r4" "r5 r6" "r7 r8" "tick tick"; }
+/* ---- <900 / 360 emulation ---- */
+.w-narrow .shell { grid-template-columns:minmax(0,1fr); }
+.w-narrow .sidebar { position:absolute; top:0; bottom:0; left:0; width:260px; z-index:20; transform:translateX(-100%); transition:transform .2s ease; }
+.w-narrow[data-state="menu"] .sidebar { transform:none; }
+.w-narrow[data-state="menu"] .scrim { display:block; position:absolute; inset:0; background:#0008; z-index:15; }
+.w-narrow .only-narrow { display:inline-block; }
+.w-narrow .host, .w-narrow .theme-word { display:none; }
+.w-narrow .search { flex:1 1 auto; }
+.w-narrow .topbar { gap:8px; padding:0 10px; }
+.w-narrow .content { padding:12px 10px 24px; }
+.w-narrow .office { grid-template-columns:minmax(0,1fr); grid-template-areas:"att" "tower" "board" "agents" "r1" "r2" "r3" "r4" "r5" "r6" "r7" "r8" "tick"; }
+.notes { max-width:1320px; margin:0 auto 32px; padding:0 16px; color:#bbb; font-size:13px; line-height:1.55; }
+.notes code { color:#f0a640; }
+</style>
+</head>
+<body>
+
+<div class="mock-bar" role="toolbar" aria-label="Chọn trạng thái mockup">
+  <b>Trạng thái:</b>
+  <button data-set-state="ok" aria-pressed="true">Bình thường</button>
+  <button data-set-state="many">Bảng &gt; 8 mã</button>
+  <button data-set-state="long">Chữ dài</button>
+  <button data-set-state="loading">Đang tải</button>
+  <button data-set-state="error">Lỗi lần đầu</button>
+  <button data-set-state="stale">Số liệu cũ</button>
+  <button data-set-state="empty">Chưa có record</button>
+  <button data-set-state="search">Tìm trang "dieu"</button>
+  <button data-set-state="menu">Menu mở (hẹp)</button>
+  <button id="flashBtn">Lần tải mới (nháy giá)</button>
+  <span class="sep"></span><b>Độ rộng:</b>
+  <button data-set-width="w-1440 wide" aria-pressed="true">1440</button>
+  <button data-set-width="w-1200 wide">1200</button>
+  <button data-set-width="w-mid">900–1199</button>
+  <button data-set-width="w-narrow">360</button>
+  <span class="sep"></span><b>Giao diện:</b>
+  <button data-set-theme="dark" aria-pressed="true">Tối</button>
+  <button data-set-theme="light">Sáng</button>
+</div>
+
+<div class="stage">
+<div class="frame w-1440 wide" id="frame" data-state="ok">
+  <div class="scrim"></div>
+  <div class="shell">
+    <aside class="sidebar" id="sidebar">
+      <nav aria-label="Điều hướng chính">
+        <div class="brand">TradingAgents <button class="icon-btn only-narrow" aria-label="Đóng menu">✕</button></div>
+        <div class="nav-group">TỔNG QUAN</div>
+        <a class="nav-item on" aria-current="page" href="#/office">Văn phòng AI</a>
+        <a class="nav-item" href="#/">Dashboard</a>
+        <div class="nav-group">GIAO DỊCH</div>
+        <a class="nav-item" href="#/control">Điều khiển</a>
+        <a class="nav-item" href="#/replay">Backtest</a>
+        <a class="nav-item" href="#/account">Tài khoản</a>
+      </nav>
+    </aside>
+
+    <div class="main-col">
+      <header class="topbar">
+        <button class="icon-btn only-narrow" aria-label="Mở menu" aria-expanded="false" aria-controls="sidebar">☰</button>
+        <div class="search" role="combobox" aria-expanded="false">
+          <span class="ico" aria-hidden="true">🔍</span>
+          <input type="search" aria-label="Tìm trang" placeholder="Tìm trang… (Ctrl+K)" value="">
+          <ul class="search-list" role="listbox" id="search-list">
+            <li role="option" aria-selected="true">Điều khiển <span class="muted">Giao dịch</span></li>
+            <li role="option">Chart DIEU <span class="muted">Biểu đồ</span></li>
+          </ul>
+        </div>
+        <div class="right">
+          <span class="pill" title="Mô hình LLM — sâu: claude-opus-5-5, nhanh: claude-sonnet-5-5">LLM: anthropic</span>
+          <button class="icon-btn" aria-label="Giao diện: Tối. Bấm để chuyển sang Sáng">◐<span class="theme-word"> Tối</span></button>
+          <span class="muted host">127.0.0.1 · trên máy này</span>
+        </div>
+      </header>
+
+      <main class="content" id="main">
+        <div class="office-head">
+          <h1 class="office-title">Văn phòng AI</h1>
+          <span class="muted st head-ok">Cập nhật lúc 10:46 ngày 29/11</span>
+          <button type="button" class="icon-btn view-toggle" id="viewToggle" aria-pressed="true" aria-label="Chế độ xem: 3D. Bấm để chuyển sang Phẳng"><span aria-hidden="true">▦ </span>Phẳng</button>
+        </div>
+
+        <p class="muted st st-loading" role="status">Đang tải…</p>
+        <div class="banner bad st st-error" role="alert">Không tải được văn phòng: Failed to fetch. Đang thử lại mỗi 10 giây.</div>
+        <div class="banner st st-stale" role="status">Số liệu có thể đã cũ — lần tải được cuối lúc 10:46.</div>
+
+        <!-- ===== normal ===== -->
+        <div class="office office-3d st st-ok">
+          <section class="attention panel" aria-labelledby="att-h">
+            <div class="sec-head"><h2 id="att-h" class="room-tag">Cần chú ý (3)</h2></div>
+            <ul class="att-list">
+              <li><a class="att att-bad" href="#/control"><span class="sym" aria-hidden="true">!</span><span><span class="sr-only">Nghiêm trọng: </span>Phiên TCBS đã hết hạn — đăng nhập lại</span></a></li>
+              <li><a class="att att-bad" href="#/control"><span class="sym" aria-hidden="true">!</span><span><span class="sr-only">Nghiêm trọng: </span>Lệnh morning lỗi: LLM timeout after 120s</span></a></li>
+              <li class="long-only"><a class="att att-warn" href="#/control"><span class="sym" aria-hidden="true">•</span><span><span class="sr-only">Lưu ý: </span>Không đọc được tài khoản (TCBSAPIERROR_GIAMTYTRONGCOPHIEUXUONG40PHANTRAMNGAYMAI)</span></a></li>
+              <li><a class="att att-warn" href="#/chart/HPG"><span class="sym" aria-hidden="true">•</span><span><span class="sr-only">Lưu ý: </span>HPG: thủng cắt lỗ 26.400</span></a></li>
+            </ul>
+          </section>
+
+          <section class="tower" aria-labelledby="tower-h">
+            <div class="sec-head"><h2 id="tower-h" class="room-tag">Trung tâm điều hành AI</h2></div>
+            <div class="tower-stats">
+              <div class="panel"><div class="label">Agent đang chạy</div><div class="big">1/7</div></div>
+              <div class="panel"><div class="label">Cần chú ý</div><div class="big down">3</div></div>
+              <div class="panel"><div class="label">Cảnh báo hôm nay</div><div class="big">5</div></div>
+              <div class="panel"><div class="label">Báo cáo hôm nay</div><div class="big">7</div></div>
+            </div>
+            <div class="tower-run"><span class="dot" aria-hidden="true"></span>Đang chạy: collect từ 10:41 ngày 29/11</div>
+          </section>
+
+          <section class="agents panel" aria-labelledby="agents-h">
+            <div class="sec-head"><h2 id="agents-h" class="room-tag">Agent</h2><span class="muted">1/7 đang chạy</span></div>
+            <ul class="agent-list">
+              <li class="agent state-ready"><span class="dot" aria-hidden="true"></span><span class="name">Quét giá</span><span class="state">Sẵn sàng</span></li>
+              <li class="agent state-blocked" title="LLM timeout after 120s"><span class="dot" aria-hidden="true"></span><span class="name">Báo cáo sáng</span><span class="state">Bị chặn</span><span class="why">LLM timeout after 120s</span></li>
+              <li class="agent state-ready"><span class="dot" aria-hidden="true"></span><span class="name">Báo cáo chiều</span><span class="state">Sẵn sàng</span></li>
+              <li class="agent state-running"><span class="dot" aria-hidden="true"></span><span class="name" title="Thu thập dữ liệu"><span class="short-only">Thu thập dữ liệu</span><span class="long-only">Thu thập dữ liệu thị trường và báo cáo tài chính cuối ngày</span></span><span class="state">Đang chạy</span></li>
+              <li class="agent state-ready"><span class="dot" aria-hidden="true"></span><span class="name">Phân tích mã</span><span class="state">Sẵn sàng</span></li>
+              <li class="agent state-blocked" title="Phiên đã hết hạn"><span class="dot" aria-hidden="true"></span><span class="name">Đăng nhập TCBS</span><span class="state">Bị chặn</span><span class="why">Phiên đã hết hạn</span></li>
+              <li class="agent state-off"><span class="dot" aria-hidden="true"></span><span class="name">DocGraph</span><span class="state">Tắt</span></li>
+            </ul>
+          </section>
+
+          <div class="office-floor">
+            <section class="board" aria-labelledby="board-h">
+              <div class="board-head">
+                <h2 id="board-h" class="board-title">Bảng giá danh mục</h2>
+                <span class="board-sub" id="board-sub">Trực tiếp · 10:46 ngày 29/11</span>
+                <span class="board-count"><span class="cnt-6">6 mã</span><span class="cnt-12">12 mã</span></span>
+              </div>
+              <div class="board-scroll" tabindex="0" aria-labelledby="board-h">
+                <table class="board-table" aria-labelledby="board-h" aria-describedby="board-sub">
+                  <thead><tr><th scope="col">Mã</th><th scope="col">Giá</th><th scope="col" aria-label="Thay đổi">+/-</th><th scope="col" aria-label="Thay đổi phần trăm">%</th><th scope="col" aria-label="Khối lượng nắm giữ">KL</th><th scope="col">Giá vốn</th><th scope="col">Lãi/lỗ</th></tr></thead>
+                  <tbody>
+                    <tr class="extra"><th scope="row"><a href="#/chart/ACB">ACB</a></th><td class="px-up">24.150</td><td class="px-up">+150</td><td class="px-up">+0,62%</td><td>1.000</td><td>23.500</td><td class="px-up">+2,77%</td></tr>
+                    <tr class="extra"><th scope="row"><a href="#/chart/BID">BID</a></th><td class="px-down">45.200</td><td class="px-down">−400</td><td class="px-down">−0,88%</td><td>300</td><td>44.000</td><td class="px-up">+2,73%</td></tr>
+                    <tr class="extra"><th scope="row"><a href="#/chart/CTG">CTG</a></th><td class="px-ref">33.900</td><td class="px-ref">0</td><td class="px-ref">0,00%</td><td>500</td><td>34.500</td><td class="px-down">−1,74%</td></tr>
+                    <tr><th scope="row"><a href="#/chart/FPT">FPT</a></th><td class="px-up" id="pxFPT">119.800</td><td class="px-up">+1.600</td><td class="px-up">+1,35%</td><td>300</td><td>112.400</td><td class="px-up">+6,58%</td></tr>
+                    <tr class="extra"><th scope="row"><a href="#/chart/GAS">GAS</a></th><td class="px-up">70.300</td><td class="px-up">+500</td><td class="px-up">+0,72%</td><td>100</td><td>72.000</td><td class="px-down">−2,36%</td></tr>
+                    <tr><th scope="row"><a href="#/chart/HDB">HDB</a></th><td class="px-up">22.500</td><td class="px-up">+50</td><td class="px-up">+0,22%</td><td>5</td><td>21.806</td><td class="px-up">+3,18%</td></tr>
+                    <tr class="board-alert"><th scope="row"><a href="#/chart/HPG"><span class="board-flag" aria-hidden="true">!</span><span class="sr-only">Có cảnh báo: </span>HPG</a></th><td class="px-down">26.350</td><td class="px-down">−450</td><td class="px-down">−1,68%</td><td>2.000</td><td>27.100</td><td class="px-down">−2,77%</td></tr>
+                    <tr class="extra"><th scope="row"><a href="#/chart/MBB">MBB</a></th><td class="px-up">22.850</td><td class="px-up">+150</td><td class="px-up">+0,66%</td><td>800</td><td>21.900</td><td class="px-up">+4,34%</td></tr>
+                    <tr><th scope="row"><a href="#/chart/MWG">MWG</a></th><td class="px-ref">61.500</td><td class="px-ref">0</td><td class="px-ref">0,00%</td><td>200</td><td>58.900</td><td class="px-up">+4,41%</td></tr>
+                    <tr class="extra"><th scope="row"><a href="#/chart/SSI">SSI</a></th><td class="px-down">30.050</td><td class="px-down">−350</td><td class="px-down">−1,15%</td><td>600</td><td>31.200</td><td class="px-down">−3,69%</td></tr>
+                    <tr><th scope="row"><a href="#/chart/TCB">TCB</a></th><td class="px-down" id="pxTCB">21.650</td><td class="px-down">−300</td><td class="px-down">−1,37%</td><td>433</td><td>22.909</td><td class="px-down">−5,50%</td></tr>
+                    <tr><th scope="row"><a href="#/chart/VNM">VNM</a></th><td class="px-none">—</td><td class="px-none">—</td><td class="px-none">—</td><td>100</td><td>66.200</td><td class="px-none">—</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            <section class="rooms" aria-label="Các phòng">
+              <a class="room" data-room="market" href="#/"><h3 class="room-tag"><span class="short-only">Phòng Thị trường</span><span class="long-only">Phòng Thị trường, Chỉ số và Phái sinh mở rộng</span></h3>
+                <dl class="metrics"><dt>VNINDEX</dt><dd class="up">+0,84%</dd><dt>VN30</dt><dd class="down">−0,21%</dd><dt><span class="short-only">Tăng/giảm</span><span class="long-only">Tăng/giảm toàn thị trường hôm nay (HOSE + HNX + UPCoM)</span></dt><dd>212/158</dd></dl>
+                <div class="room-foot"><div class="desks" aria-hidden="true"><span class="desk"><span class="desk-screen"></span></span><span class="desk"><span class="desk-screen"></span></span><span class="desk"><span class="desk-screen"></span></span></div><span class="arrow" aria-hidden="true">→</span></div></a>
+              <a class="room" data-room="strategy" href="#/control"><h3 class="room-tag">Phòng Chiến lược</h3>
+                <dl class="metrics"><dt>Quan điểm</dt><dd><span class="short-only">Thận trọng</span><span class="long-only">GIAMTYTRONGCOPHIEUXUONG40PHANTRAMNGAYMAI</span></dd><dt>Tỷ trọng CP</dt><dd>60%</dd><dt>Mục tiêu</dt><dd>70%</dd><dt>Xếp hạng ngày</dt><dd>28/11</dd><dt>Tín hiệu xếp lại</dt><dd>1</dd></dl>
+                <div class="room-foot"><div class="desks" aria-hidden="true"><span class="desk"><span class="desk-screen"></span></span><span class="desk"><span class="desk-screen"></span></span><span class="desk"><span class="desk-screen"></span></span></div><span class="arrow" aria-hidden="true">→</span></div></a>
+              <a class="room" data-room="analysts" href="#/control"><h3 class="room-tag">Phòng Phân tích</h3>
+                <dl class="metrics"><dt>Báo cáo hôm nay</dt><dd>7</dd><dt>Phân tích mã hôm nay</dt><dd>5</dd></dl>
+                <div class="room-foot"><div class="desks" aria-hidden="true"><span class="desk"><span class="desk-screen"></span></span><span class="desk"><span class="desk-screen"></span></span><span class="desk"><span class="desk-screen"></span></span></div><span class="arrow" aria-hidden="true">→</span></div></a>
+              <a class="room" data-room="trading" href="#/"><h3 class="room-tag">Phòng Giao dịch</h3>
+                <dl class="metrics"><dt>Mã trong kế hoạch</dt><dd>4</dd><dt>Mã đang giữ</dt><dd>6</dd><dt>Lệnh mua hôm nay</dt><dd>2</dd></dl>
+                <div class="room-foot"><div class="desks" aria-hidden="true"><span class="desk"><span class="desk-screen"></span></span><span class="desk"><span class="desk-screen"></span></span><span class="desk"><span class="desk-screen"></span></span></div><span class="arrow" aria-hidden="true">→</span></div></a>
+              <a class="room" data-room="risk" href="#/"><h3 class="room-tag">Phòng Rủi ro</h3>
+                <dl class="metrics"><dt>Cảnh báo hành động</dt><dd class="down">1</dd><dt>Cảnh báo theo dõi</dt><dd>3</dd><dt>Khóa lệnh (KILL)</dt><dd class="flat">Tắt</dd></dl>
+                <div class="room-foot"><div class="desks" aria-hidden="true"><span class="desk"><span class="desk-screen"></span></span><span class="desk"><span class="desk-screen"></span></span><span class="desk"><span class="desk-screen"></span></span></div><span class="arrow" aria-hidden="true">→</span></div></a>
+              <a class="room" data-room="account" href="#/account"><h3 class="room-tag">Phòng Tài khoản</h3>
+                <dl class="metrics"><dt>Tổng tài sản</dt><dd><span class="short-only">812.450.000</span><span class="long-only">812.450.000.000.000</span></dd><dt>Lãi/lỗ chưa chốt</dt><dd class="up"><span class="short-only">+24.310.000</span><span class="long-only">+124.310.000.000.000</span></dd><dt>Hôm nay</dt><dd class="down">−3.120.000</dd></dl>
+                <div class="room-foot"><div class="desks" aria-hidden="true"><span class="desk"><span class="desk-screen"></span></span><span class="desk"><span class="desk-screen"></span></span><span class="desk"><span class="desk-screen"></span></span></div><span class="arrow" aria-hidden="true">→</span></div></a>
+              <a class="room" data-room="news" href="#/control"><h3 class="room-tag">Phòng Tin tức</h3>
+                <dl class="metrics"><dt>Mã có tin hôm nay</dt><dd>3</dd><dt>Mã có tâm lý hôm nay</dt><dd>3</dd><dt>Mã phân tích gần nhất</dt><dd><span class="short-only">FPT</span><span class="long-only">VNDIAMOND1</span></dd></dl>
+                <p class="room-note long-only">Chưa có phân tích hôm nay cho 12 mã trong kế hoạch — lần chạy research gần nhất của FPT bị lỗi giải mã UTF-8 nên không được tính</p>
+                <div class="room-foot"><div class="desks" aria-hidden="true"><span class="desk"><span class="desk-screen"></span></span><span class="desk"><span class="desk-screen"></span></span><span class="desk"><span class="desk-screen"></span></span></div><span class="arrow" aria-hidden="true">→</span></div></a>
+              <a class="room" data-room="debate" href="#/control"><h3 class="room-tag">Phòng Bull &amp; Bear</h3>
+                <dl class="metrics"><dt>Phiên tranh luận</dt><dd>4</dd><dt>Nghiêng Bull</dt><dd class="up">2</dd><dt>Trung lập</dt><dd>1</dd><dt>Nghiêng Bear</dt><dd class="down">1</dd><dt>Chưa rõ</dt><dd>0</dd></dl>
+                <div class="lean-bar" aria-hidden="true"><span class="b" style="flex-grow:2"></span><span class="n" style="flex-grow:1"></span><span class="r" style="flex-grow:1"></span><span class="u" style="flex-grow:0"></span></div>
+                <div class="room-foot"><div class="desks" aria-hidden="true"><span class="desk"><span class="desk-screen"></span></span><span class="desk"><span class="desk-screen"></span></span><span class="desk"><span class="desk-screen"></span></span></div><span class="arrow" aria-hidden="true">→</span></div></a>
+            </section>
+          </div>
+
+          <section class="ticker" aria-labelledby="tick-h" id="ticker">
+            <h2 id="tick-h" class="ticker-tag">Đang diễn ra</h2>
+            <div class="ticker-view">
+              <ul class="ticker-track">
+                <li><span class="t">10:41</span> · <span>Bắt đầu collect</span></li>
+                <li><a href="#/chart/HPG"><span class="t">10:38</span> · HPG: thủng cắt lỗ 26.400</a></li>
+                <li><a href="#/chart/FPT"><span class="t">10:22</span> · FPT: chạm vùng mua 118.000–120.500</a></li>
+                <li><a href="#/control"><span class="t">09:05</span> · Báo cáo research FPT</a></li>
+                <li><span class="t">08:52</span> · morning lỗi: LLM timeout after 120s</li>
+                <li><span class="t">08:30</span> · Bắt đầu morning</li>
+                <li class="dup" aria-hidden="true"><span class="t">10:41</span> · Bắt đầu collect</li>
+                <li class="dup" aria-hidden="true"><a tabindex="-1" href="#/chart/HPG"><span class="t">10:38</span> · HPG: thủng cắt lỗ 26.400</a></li>
+                <li class="dup" aria-hidden="true"><a tabindex="-1" href="#/chart/FPT"><span class="t">10:22</span> · FPT: chạm vùng mua 118.000–120.500</a></li>
+                <li class="dup" aria-hidden="true"><a tabindex="-1" href="#/control"><span class="t">09:05</span> · Báo cáo research FPT</a></li>
+                <li class="dup" aria-hidden="true"><span class="t">08:52</span> · morning lỗi: LLM timeout after 120s</li>
+                <li class="dup" aria-hidden="true"><span class="t">08:30</span> · Bắt đầu morning</li>
+              </ul>
+            </div>
+            <button class="icon-btn" id="pause" aria-label="Tạm dừng dải tin" aria-pressed="false">⏸</button>
+          </section>
+        </div>
+
+        <!-- ===== empty: no records ===== -->
+        <div class="office office-3d st st-empty">
+          <section class="attention panel" aria-labelledby="att-h2">
+            <div class="sec-head"><h2 id="att-h2" class="room-tag">Cần chú ý</h2></div>
+            <p class="muted att-empty"><span class="ok" aria-hidden="true">✓</span> Không có gì cần chú ý</p>
+          </section>
+          <section class="tower" aria-labelledby="tower-h2">
+            <div class="sec-head"><h2 id="tower-h2" class="room-tag">Trung tâm điều hành AI</h2></div>
+            <div class="tower-stats">
+              <div class="panel"><div class="label">Agent đang chạy</div><div class="big">0/7</div></div>
+              <div class="panel"><div class="label">Cần chú ý</div><div class="big">0</div></div>
+              <div class="panel"><div class="label">Cảnh báo hôm nay</div><div class="big">0</div></div>
+              <div class="panel"><div class="label">Báo cáo hôm nay</div><div class="big">0</div></div>
+            </div>
+          </section>
+          <section class="agents panel" aria-labelledby="agents-h2">
+            <div class="sec-head"><h2 id="agents-h2" class="room-tag">Agent</h2><span class="muted">0/7 đang chạy</span></div>
+            <ul class="agent-list">
+              <li class="agent state-off"><span class="dot" aria-hidden="true"></span><span class="name">Quét giá</span><span class="state">Tắt</span></li>
+              <li class="agent state-ready"><span class="dot" aria-hidden="true"></span><span class="name">Báo cáo sáng</span><span class="state">Sẵn sàng</span></li>
+              <li class="agent state-ready"><span class="dot" aria-hidden="true"></span><span class="name">Báo cáo chiều</span><span class="state">Sẵn sàng</span></li>
+              <li class="agent state-ready"><span class="dot" aria-hidden="true"></span><span class="name">Thu thập dữ liệu</span><span class="state">Sẵn sàng</span></li>
+              <li class="agent state-ready"><span class="dot" aria-hidden="true"></span><span class="name">Phân tích mã</span><span class="state">Sẵn sàng</span></li>
+              <li class="agent state-off"><span class="dot" aria-hidden="true"></span><span class="name">Đăng nhập TCBS</span><span class="state">Tắt</span></li>
+              <li class="agent state-off"><span class="dot" aria-hidden="true"></span><span class="name">DocGraph</span><span class="state">Tắt</span></li>
+            </ul>
+          </section>
+          <div class="office-floor">
+            <section class="board" aria-labelledby="board-h2">
+              <div class="board-head"><h2 id="board-h2" class="board-title">Bảng giá danh mục</h2><span class="board-sub" id="board-sub2">—</span></div>
+              <div class="board-scroll" tabindex="0" aria-labelledby="board-h2">
+                <table class="board-table" aria-labelledby="board-h2" aria-describedby="board-sub2">
+                  <thead><tr><th scope="col">Mã</th><th scope="col">Giá</th><th scope="col" aria-label="Thay đổi">+/-</th><th scope="col" aria-label="Thay đổi phần trăm">%</th><th scope="col" aria-label="Khối lượng nắm giữ">KL</th><th scope="col">Giá vốn</th><th scope="col">Lãi/lỗ</th></tr></thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+              <p class="board-empty">Chưa nắm giữ mã nào</p>
+            </section>
+            <section class="rooms" aria-label="Các phòng">
+              <a class="room" data-room="market" href="#/"><h3 class="room-tag">Phòng Thị trường</h3><dl class="metrics"><dt>VNINDEX</dt><dd class="flat">—</dd><dt>VN30</dt><dd class="flat">—</dd><dt>Tăng/giảm</dt><dd class="flat">—</dd></dl><div class="room-foot"><div class="desks" aria-hidden="true"><span class="desk"><span class="desk-screen"></span></span><span class="desk"><span class="desk-screen"></span></span><span class="desk"><span class="desk-screen"></span></span></div><span class="arrow" aria-hidden="true">→</span></div></a>
+              <a class="room" data-room="strategy" href="#/control"><h3 class="room-tag">Phòng Chiến lược</h3><dl class="metrics"><dt>Quan điểm</dt><dd class="flat">—</dd><dt>Tỷ trọng CP</dt><dd class="flat">—</dd><dt>Mục tiêu</dt><dd class="flat">—</dd><dt>Xếp hạng ngày</dt><dd class="flat">—</dd><dt>Tín hiệu xếp lại</dt><dd>0</dd></dl><p class="room-note">Chưa có kế hoạch</p><div class="room-foot"><div class="desks" aria-hidden="true"><span class="desk"><span class="desk-screen"></span></span><span class="desk"><span class="desk-screen"></span></span><span class="desk"><span class="desk-screen"></span></span></div><span class="arrow" aria-hidden="true">→</span></div></a>
+              <a class="room" data-room="analysts" href="#/control"><h3 class="room-tag">Phòng Phân tích</h3><dl class="metrics"><dt>Báo cáo hôm nay</dt><dd>0</dd><dt>Phân tích mã hôm nay</dt><dd>0</dd></dl><div class="room-foot"><div class="desks" aria-hidden="true"><span class="desk"><span class="desk-screen"></span></span><span class="desk"><span class="desk-screen"></span></span><span class="desk"><span class="desk-screen"></span></span></div><span class="arrow" aria-hidden="true">→</span></div></a>
+              <a class="room" data-room="trading" href="#/"><h3 class="room-tag">Phòng Giao dịch</h3><dl class="metrics"><dt>Mã trong kế hoạch</dt><dd>0</dd><dt>Mã đang giữ</dt><dd>0</dd><dt>Lệnh mua hôm nay</dt><dd>0</dd></dl><div class="room-foot"><div class="desks" aria-hidden="true"><span class="desk"><span class="desk-screen"></span></span><span class="desk"><span class="desk-screen"></span></span><span class="desk"><span class="desk-screen"></span></span></div><span class="arrow" aria-hidden="true">→</span></div></a>
+              <a class="room" data-room="risk" href="#/"><h3 class="room-tag">Phòng Rủi ro</h3><dl class="metrics"><dt>Cảnh báo hành động</dt><dd>0</dd><dt>Cảnh báo theo dõi</dt><dd>0</dd><dt>Khóa lệnh (KILL)</dt><dd class="flat">Tắt</dd></dl><div class="room-foot"><div class="desks" aria-hidden="true"><span class="desk"><span class="desk-screen"></span></span><span class="desk"><span class="desk-screen"></span></span><span class="desk"><span class="desk-screen"></span></span></div><span class="arrow" aria-hidden="true">→</span></div></a>
+              <a class="room" data-room="account" href="#/account"><h3 class="room-tag">Phòng Tài khoản</h3><dl class="metrics"><dt>Tổng tài sản</dt><dd class="flat">—</dd><dt>Lãi/lỗ chưa chốt</dt><dd class="flat">—</dd><dt>Hôm nay</dt><dd class="flat">—</dd></dl><div class="room-foot"><div class="desks" aria-hidden="true"><span class="desk"><span class="desk-screen"></span></span><span class="desk"><span class="desk-screen"></span></span><span class="desk"><span class="desk-screen"></span></span></div><span class="arrow" aria-hidden="true">→</span></div></a>
+              <a class="room" data-room="news" href="#/control"><h3 class="room-tag">Phòng Tin tức</h3><dl class="metrics"><dt>Mã có tin hôm nay</dt><dd>0</dd><dt>Mã có tâm lý hôm nay</dt><dd>0</dd><dt>Mã phân tích gần nhất</dt><dd class="flat">—</dd></dl><p class="room-note">Chưa có phân tích hôm nay</p><div class="room-foot"><div class="desks" aria-hidden="true"><span class="desk"><span class="desk-screen"></span></span><span class="desk"><span class="desk-screen"></span></span><span class="desk"><span class="desk-screen"></span></span></div><span class="arrow" aria-hidden="true">→</span></div></a>
+              <a class="room" data-room="debate" href="#/control"><h3 class="room-tag">Phòng Bull &amp; Bear</h3><dl class="metrics"><dt>Phiên tranh luận</dt><dd>0</dd><dt>Nghiêng Bull</dt><dd>0</dd><dt>Trung lập</dt><dd>0</dd><dt>Nghiêng Bear</dt><dd>0</dd><dt>Chưa rõ</dt><dd>0</dd></dl><p class="room-note">Chưa có phân tích hôm nay</p><div class="room-foot"><div class="desks" aria-hidden="true"><span class="desk"><span class="desk-screen"></span></span><span class="desk"><span class="desk-screen"></span></span><span class="desk"><span class="desk-screen"></span></span></div><span class="arrow" aria-hidden="true">→</span></div></a>
+            </section>
+          </div>
+          <section class="ticker" aria-labelledby="tick-h2">
+            <h2 id="tick-h2" class="ticker-tag">Đang diễn ra</h2>
+            <div class="ticker-view" style="padding:0 14px"><span class="muted">Chưa có hoạt động hôm nay</span></div>
+          </section>
+        </div>
+
+        <div class="statusbar">
+          <span><a href="#/control" class="tcbs-expired">TCBS: hết hạn</a></span>
+          <span>Quét: mỗi 2 phút · lần cuối 10:44</span>
+          <span>DocGraph: <span class="muted">chưa cấu hình</span></span>
+          <span>Collect: 28/11 lúc 18:05</span>
+        </div>
+      </main>
+    </div>
+  </div>
+</div>
+</div>
+
+<div class="notes">
+  <p><b>Sửa lần 3 — chữ không tràn viền phòng.</b> Mọi chữ trong thẻ phòng nằm trong luồng: nhãn phòng chỉ treo lên mép viền bằng margin âm (không <code>position:absolute</code>), dài thì xuống dòng và đẩy số liệu xuống; cột giá trị là <code>fit-content(60%)</code> và cả nhãn lẫn giá trị có <code>overflow-wrap:anywhere</code>; <code>note</code> xuống dòng; mũi tên <code>→</code> và bàn làm việc nằm ở hàng chân <code>.room-foot</code> dưới cùng (không đè lên dòng cuối). Bấm "Chữ dài" để xem tên phòng dài, nhãn dài, chuỗi 40 ký tự không khoảng trắng, số tiền 15 chữ số, mã 10 ký tự và note dài ở cả bốn độ rộng và hai chế độ.</p>
+  <p><b>Mockup minh họa design.md (sửa lần 2 và 3), không phải code chạy được.</b> Ở ≥1200px (nút "1440"/"1200"), mặc định là <b>3D = mặt bằng nhìn thẳng từ trên xuống</b>: hàng trên là Cần chú ý | Trung tâm điều hành | Agent; bên dưới là văn phòng có tường bao, sàn gạch, lối vào ở tường dưới, 8 phòng có tường dày, cửa quay vào giữa và 3 bàn làm việc mỗi phòng, xếp quanh <b>bảng điện "Bảng giá danh mục"</b> ở ô giữa (cột giữa rộng 1,5 lần). Không có <code>rotateX</code>/<code>perspective</code> nào: chữ nằm ngang như chế độ phẳng.</p>
+  <p>Bấm "Phẳng" / "3D" ở cuối hàng tiêu đề để đổi chế độ (cùng DOM, chỉ đổi class <code>office-3d</code> / <code>office-flat</code>). Chế độ phẳng: hàng 1 như trên, bảng điện kéo hết chiều ngang, rồi 8 phòng dạng thẻ (3 + 3 + 2), không tường, không bàn. Dưới 1200px luôn là phẳng và nút bị ẩn; bảng điện đứng ngay sau Trung tâm điều hành, và ở 360px cuộn ngang trong khung của nó.</p>
+  <p>Bảng điện: xanh = tăng so với tham chiếu, đỏ = giảm, vàng = đứng giá (MWG), xám = thiếu giá (VNM); dòng HPG có cảnh báo ("!"). "Bảng &gt; 8 mã" cho thấy bảng cuộn bên trong với tiêu đề cột đứng yên. "Lần tải mới" mô phỏng giá FPT tăng và TCB giảm: ô giá nháy nền một lần trong 1,5 giây (không nháy nếu bật giảm chuyển động). "Chưa có record": bảng ghi "Chưa nắm giữ mã nào", dòng phụ "—".</p>
+</div>
+
+<script>
+(function () {
+  var frame = document.getElementById("frame");
+  function press(attr, btn) {
+    document.querySelectorAll("[" + attr + "]").forEach(function (b) { b.setAttribute("aria-pressed", String(b === btn)); });
+  }
+  document.querySelectorAll("[data-set-state]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var s = b.getAttribute("data-set-state");
+      frame.setAttribute("data-state", s);
+      press("data-set-state", b);
+      frame.querySelector(".search input").value = s === "search" ? "dieu" : "";
+      frame.querySelector(".search").setAttribute("aria-expanded", String(s === "search"));
+      if (s === "menu") {
+        frame.className = "frame w-narrow";
+        press("data-set-width", document.querySelector('[data-set-width="w-narrow"]'));
+      }
+    });
+  });
+  document.querySelectorAll("[data-set-width]").forEach(function (b) {
+    b.addEventListener("click", function () { frame.className = "frame " + b.getAttribute("data-set-width"); press("data-set-width", b); });
+  });
+  document.querySelectorAll("[data-set-theme]").forEach(function (b) {
+    b.addEventListener("click", function () { document.documentElement.setAttribute("data-theme", b.getAttribute("data-set-theme")); press("data-set-theme", b); });
+  });
+  var vt = document.getElementById("viewToggle");
+  vt.addEventListener("click", function () {
+    var to3d = vt.getAttribute("aria-pressed") !== "true";
+    frame.querySelectorAll(".office").forEach(function (o) {
+      o.classList.toggle("office-3d", to3d);
+      o.classList.toggle("office-flat", !to3d);
+    });
+    vt.setAttribute("aria-pressed", String(to3d));
+    vt.innerHTML = to3d ? '<span aria-hidden="true">▦ </span>Phẳng' : '<span aria-hidden="true">⊞ </span>3D';
+    vt.setAttribute("aria-label", to3d ? "Chế độ xem: 3D. Bấm để chuyển sang Phẳng" : "Chế độ xem: Phẳng. Bấm để chuyển sang 3D");
+  });
+  var fpt = document.getElementById("pxFPT"), tcb = document.getElementById("pxTCB");
+  document.getElementById("flashBtn").addEventListener("click", function () {
+    fpt.textContent = "120.100"; tcb.textContent = "21.600";
+    [[fpt, "flash-up"], [tcb, "flash-down"]].forEach(function (p) {
+      p[0].classList.remove(p[1]); void p[0].offsetWidth; p[0].classList.add(p[1]);
+      setTimeout(function () { p[0].classList.remove(p[1]); }, 1500);
+    });
+  });
+  var pause = document.getElementById("pause"), ticker = document.getElementById("ticker");
+  pause.addEventListener("click", function () {
+    var on = !ticker.classList.contains("paused");
+    ticker.classList.toggle("paused", on);
+    pause.textContent = on ? "▶" : "⏸";
+    pause.setAttribute("aria-pressed", String(on));
+    pause.setAttribute("aria-label", on ? "Chạy dải tin" : "Tạm dừng dải tin");
+  });
+})();
+</script>
+</body>
+</html>
