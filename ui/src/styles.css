@@ -1,21 +1,100 @@
-:root {
-  color-scheme: light dark;
-  --bg: #f7f7f5; --panel: #ffffff; --text: #1d1d1b; --muted: #6b6b66; --line: #e2e1dc;
+:root { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 14px; }
+
+/* Theme: data-theme on <html> is "dark" or "light"; without it the system's scheme decides. */
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #121110; --panel: #1c1a17; --panel-2: #24211c; --text: #efe9df; --muted: #a39a8c; --line: #3a342b;
+  --accent: #f0a640; --accent-bg: #3a2a12; --info: #6cb4ff;
+  --up: #4cc27f; --down: #ef6b6b; --warn: #e2a64a; --bad-bg: #3a1f1f; --warn-bg: #3a2f1c;
+  --floor: #15130f; --floor-line: #221f19; --wall: #5b5243; --room-floor: #1f1b15; --desk: #6e5a3c;
+  --screen: #2c4a68; --board-bg: #060606;
+}
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f7f7f5; --panel: #ffffff; --panel-2: #f1efe9; --text: #1d1d1b; --muted: #6b6b66; --line: #e2e1dc;
+  --accent: #9a5a00; --accent-bg: #fdf3e1; --info: #1f63b0;
   --up: #187a42; --down: #c93b3b; --warn: #8a5a12; --bad-bg: #fbe9e9; --warn-bg: #fdf3e1;
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 14px;
+  --floor: #e6e1d6; --floor-line: #d6cfc0; --wall: #857a68; --room-floor: #faf6ee; --desk: #c4a274;
+  --screen: #3d5f84; --board-bg: #161513;
+}
+:root:not([data-theme]) {
+  color-scheme: light dark;
+  --bg: #f7f7f5; --panel: #ffffff; --panel-2: #f1efe9; --text: #1d1d1b; --muted: #6b6b66; --line: #e2e1dc;
+  --accent: #9a5a00; --accent-bg: #fdf3e1; --info: #1f63b0;
+  --up: #187a42; --down: #c93b3b; --warn: #8a5a12; --bad-bg: #fbe9e9; --warn-bg: #fdf3e1;
+  --floor: #e6e1d6; --floor-line: #d6cfc0; --wall: #857a68; --room-floor: #faf6ee; --desk: #c4a274;
+  --screen: #3d5f84; --board-bg: #161513;
 }
 @media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #141413; --panel: #1e1e1c; --text: #ecebe6; --muted: #9b9a94; --line: #33322f;
+  :root:not([data-theme]) {
+    --bg: #121110; --panel: #1c1a17; --panel-2: #24211c; --text: #efe9df; --muted: #a39a8c; --line: #3a342b;
+    --accent: #f0a640; --accent-bg: #3a2a12; --info: #6cb4ff;
     --up: #4cc27f; --down: #ef6b6b; --warn: #e2a64a; --bad-bg: #3a1f1f; --warn-bg: #3a2f1c;
+    --floor: #15130f; --floor-line: #221f19; --wall: #5b5243; --room-floor: #1f1b15; --desk: #6e5a3c;
+    --screen: #2c4a68; --board-bg: #060606;
   }
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); }
-.app { max-width: 1400px; margin: 0 auto; padding: 0 16px 32px; }
-.nav { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); margin-bottom: 12px; }
-.nav a { color: var(--muted); text-decoration: none; }
-.nav a.on { color: var(--text); font-weight: 600; }
+
+/* Shell: sidebar, top bar, content */
+.shell { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: 100vh; }
+.skip-link { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.skip-link:focus { position: fixed; top: 8px; left: 8px; z-index: 30; width: auto; height: auto; clip: auto;
+  padding: 6px 12px; border-radius: 6px; background: var(--panel); color: var(--accent); }
+.sidebar { position: sticky; top: 0; height: 100vh; overflow-y: auto; padding-bottom: 16px; background: var(--panel); border-right: 1px solid var(--line); }
+.brand { display: flex; justify-content: space-between; align-items: center; padding: 14px 16px; font-size: 16px; font-weight: 700; }
+.nav-group { padding: 14px 16px 4px; margin: 0; }
+.nav-item { display: flex; align-items: center; height: 36px; margin: 0 8px; padding: 0 16px 0 13px; border-left: 3px solid transparent;
+  border-radius: 6px; color: var(--text); text-decoration: none; }
+.nav-item:hover { background: var(--panel-2); }
+.nav-item.on { background: var(--accent-bg); color: var(--accent); font-weight: 600; border-left-color: var(--accent); }
+.main-col { display: flex; flex-direction: column; min-width: 0; }
+.topbar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 16px;
+  background: var(--panel); border-bottom: 1px solid var(--line); }
+.topbar-right { display: flex; align-items: center; gap: 12px; min-width: 0; margin-left: auto; white-space: nowrap; }
+.pill { overflow: hidden; text-overflow: ellipsis; border: 1px solid var(--accent); color: var(--accent); border-radius: 12px;
+  padding: 2px 10px; font-size: 12px; font-weight: 600; }
+.icon-btn { flex: none; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text); font-size: 13px; cursor: pointer; }
+.sidebar .only-narrow, .topbar .only-narrow { display: none; }
+.content { width: 100%; max-width: 1400px; margin: 0 auto; padding: 16px 16px 32px; }
+.content:focus { outline: none; }
+
+/* Page search */
+.search { position: relative; flex: 0 1 360px; min-width: 0; }
+.search input { width: 100%; height: 32px; padding: 0 10px 0 30px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); font-size: 13px; }
+.search input:focus { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 1px; }
+.search-icon { position: absolute; left: 9px; top: 7px; font-size: 13px; pointer-events: none; }
+.search-list { position: absolute; top: 36px; left: 0; right: 0; max-width: calc(100vw - 24px); max-height: 320px; overflow-y: auto;
+  margin: 0; padding: 4px 0; list-style: none; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 4px 16px #0006; }
+.search-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 32px; padding: 0 10px; cursor: pointer; }
+.search-list li[aria-selected="true"] { background: var(--accent-bg); color: var(--accent); }
+.search-list li.search-empty { color: var(--muted); cursor: default; }
+
+.nav-item:focus-visible, .icon-btn:focus-visible, .skip-link:focus-visible, .board-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Below 900px the sidebar is a drawer */
+@media (max-width: 899.98px) {
+  .shell { grid-template-columns: minmax(0, 1fr); }
+  /* hidden, not only off screen, so a closed drawer is out of the tab order */
+  .sidebar { position: fixed; inset: 0 auto 0 0; z-index: 20; width: 260px; height: auto; transform: translateX(-100%);
+    visibility: hidden; transition: transform .2s ease, visibility 0s linear .2s; }
+  .sidebar.open { transform: translateX(0); visibility: visible; transition: transform .2s ease; }
+  .scrim { position: fixed; inset: 0; z-index: 15; background: #0008; }
+  .sidebar .only-narrow, .topbar .only-narrow { display: inline-block; }
+}
+@media (max-width: 599.98px) {
+  .topbar { gap: 8px; padding: 0 10px; }
+  .topbar-right { gap: 8px; }
+  .topbar .host, .theme-word { display: none; }
+  .pill { max-width: 130px; }
+  .search { flex: 1 1 auto; }
+  /* the narrow search box would squeeze the list: hang it across the window under the bar */
+  .search-list { position: fixed; top: 48px; left: 12px; right: 12px; }
+  .content { padding: 12px 10px 24px; }
+}
+@media (prefers-reduced-motion: reduce) { .sidebar, .sidebar.open { transition: none; } }
+
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
 .label { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin-bottom: 4px; }
 .big { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
