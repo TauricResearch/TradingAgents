@@ -1133,31 +1133,32 @@ Every class (with its public methods) and top-level function: `L<line>` and its 
 
 - L32 `def _validate_trade_date(trade_date)` The run date as a canonical ``YYYY-MM-DD`` string no later than today.
 - L54 `class TradingAgentsGraph` Main class that orchestrates the trading agents framework.
-  - L122 `.resolve_instrument_context(ticker, asset_type, trade_date)` Resolve ticker identity once and return the full instrument context.
-  - L173 `.propagate(company_name, trade_date, asset_type, portfolio)` Run the trading agents graph for a company on a specific date.
-  - L198 `.begin_checkpoint(company_name, trade_date, asset_type, portfolio)` Recompile the graph with a per-ticker checkpointer and return the ``thread_id`` to inject into the stream/inv…
-  - L227 `.checkpoint_input(init_state)` The value to stream/invoke: ``None`` to resume an existing checkpoint, else the initial state for a fresh run.
-  - L237 `.end_checkpoint()` Restore the plain uncheckpointed graph after a checkpointed run.
-  - L246 `.checkpoint_scope(company_name, trade_date, asset_type, portfolio)` Context-manager form of begin/end_checkpoint for the propagate path.
-  - L253 `.clear_checkpoint_on_success(company_name, trade_date, asset_type, portfolio)` Drop a completed run's checkpoint so a later run starts fresh (#1249).
-  - L261 `.run_settings()` What produces this graph's runs, for the saved report and state log.
-  - L283 `.save_reports(final_state, ticker, save_path, html, pdf)` Write the report tree for a completed run, like the CLI does.
-  - L295 `.default_report_path(ticker)` Where a run's reports go unless told otherwise: under results_dir, stamped now.
-  - L300 `.create_run_state(company_name, trade_date, asset_type, portfolio)` Build a run's initial state; propagate() and the CLI both start here.
-  - L364 `.settle_pending(company_name)` Settle this ticker's decisions whose holding window has now traded.
-  - L375 `.settle_all_pending(wait)` Settle every ticker's decisions whose holding window has now traded (#1445).
-  - L385 `.record_decision(company_name, trade_date, final_state)` Record a finished run: its state log, its final report in ``final_reports_dir``, and its decision in the memo…
-  - L448 `.stream_run(graph_input, **args)` Stream a run as ``(messages, state)`` pairs.
+  - L117 `.resolve_instrument_context(ticker, asset_type, trade_date)` Resolve ticker identity once and return the full instrument context.
+  - L168 `.propagate(company_name, trade_date, asset_type, portfolio)` Run the trading agents graph for a company on a specific date.
+  - L193 `.begin_checkpoint(company_name, trade_date, asset_type, portfolio)` Recompile the graph with a per-ticker checkpointer and return the ``thread_id`` to inject into the stream/inv…
+  - L222 `.checkpoint_input(init_state)` The value to stream/invoke: ``None`` to resume an existing checkpoint, else the initial state for a fresh run.
+  - L232 `.end_checkpoint()` Restore the plain uncheckpointed graph after a checkpointed run.
+  - L241 `.checkpoint_scope(company_name, trade_date, asset_type, portfolio)` Context-manager form of begin/end_checkpoint for the propagate path.
+  - L248 `.clear_checkpoint_on_success(company_name, trade_date, asset_type, portfolio)` Drop a completed run's checkpoint so a later run starts fresh (#1249).
+  - L256 `.run_settings()` What produces this graph's runs, for the saved report and state log.
+  - L278 `.save_reports(final_state, ticker, save_path, html, pdf)` Write the report tree for a completed run, like the CLI does.
+  - L290 `.default_report_path(ticker)` Where a run's reports go unless told otherwise: under results_dir, stamped now.
+  - L295 `.create_run_state(company_name, trade_date, asset_type, portfolio)` Build a run's initial state; propagate() and the CLI both start here.
+  - L359 `.settle_pending(company_name)` Settle this ticker's decisions whose holding window has now traded.
+  - L370 `.settle_all_pending(wait)` Settle every ticker's decisions whose holding window has now traded (#1445).
+  - L380 `.record_decision(company_name, trade_date, final_state)` Record a finished run: its state log, its final report in ``final_reports_dir``, and its decision in the memo…
+  - L443 `.stream_run(graph_input, **args)` Stream a run as ``(messages, state)`` pairs.
 
 ## tradingagents/llm_clients/anthropic_client.py
 
-- L34 `def _supports_effort(model)` Whether Anthropic accepts the ``effort`` parameter for this model.
-- L48 `class NormalizedChatAnthropic(ChatAnthropic)` ChatAnthropic with normalized content output.
-  - L56 `.invoke(input, config, **kwargs)`
-- L60 `class SignedInChatAnthropic(NormalizedChatAnthropic)` ChatAnthropic that sends the person's Anthropic sign-in, never an API key.
-- L98 `class AnthropicClient(BaseLLMClient)` Client for Anthropic Claude models.
-  - L109 `.get_llm()` Return configured ChatAnthropic instance.
-  - L137 `.validate_model()` Validate model for Anthropic.
+- L37 `def _supports_effort(model)` Whether Anthropic accepts the ``effort`` parameter for this model.
+- L51 `class NormalizedChatAnthropic(ChatAnthropic)` ChatAnthropic with normalized content output.
+  - L59 `.invoke(input, config, **kwargs)`
+  - L62 `.with_structured_output(schema, *, method, **kwargs)`
+- L73 `class SignedInChatAnthropic(NormalizedChatAnthropic)` ChatAnthropic that sends the person's Anthropic sign-in, never an API key.
+- L111 `class AnthropicClient(BaseLLMClient)` Client for Anthropic Claude models.
+  - L122 `.get_llm()` Return configured ChatAnthropic instance.
+  - L154 `.validate_model()` Validate model for Anthropic.
 
 ## tradingagents/llm_clients/api_key_env.py
 
@@ -1252,8 +1253,8 @@ Every class (with its public methods) and top-level function: `L<line>` and its 
 
 ## tradingagents/llm_clients/model_catalog.py
 
-- L232 `def get_model_options(provider, mode)` Return shared model options for a provider and selection mode.
-- L250 `def get_known_models()` Build known model names from the shared CLI catalog plus legacy IDs.
+- L233 `def get_model_options(provider, mode)` Return shared model options for a provider and selection mode.
+- L251 `def get_known_models()` Build known model names from the shared CLI catalog plus legacy IDs.
 
 ## tradingagents/llm_clients/openai_client.py
 
