@@ -16,12 +16,32 @@
  * automatically (removing it safely would need a breaker of its own): the lock stays unavailable and
  * `stuck` names the file to delete by hand. It takes a crash during a takeover after a crash.
  */
+import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { constants, promises as fs } from "node:fs";
 import { hostname } from "node:os";
 import { dirname, join } from "node:path";
+import { promisify } from "node:util";
 
 type Holder = { pid: number; host: string; token: string; started?: string };
+
+type CommandRunner = (file: string, args: string[], env?: NodeJS.ProcessEnv) => Promise<{ stdout: string }>;
+
+type StartedOptions = {
+  platform?: NodeJS.Platform;
+  run?: CommandRunner;
+};
+
+type StaleOptions = StartedOptions & {
+  alive?: (pid: number) => boolean;
+  selfPid?: number;
+};
+
+const execFileAsync = promisify(execFile);
+const runCommand: CommandRunner = (file, args, env) =>
+  env === undefined
+    ? execFileAsync(file, args)
+    : execFileAsync(file, args, { env: { ...process.env, ...env } });
 
 /** The locks this process holds, by token. */
 const HELD = new Set<string>();
@@ -138,33 +158,72 @@ async function readHolder(path: string): Promise<Holder | undefined> {
   return undefined;
 }
 
-async function isStale(holder: Holder): Promise<boolean> {
+export async function isStale(holder: Holder, options: StaleOptions = {}): Promise<boolean> {
+  const selfPid = options.selfPid ?? process.pid;
+  const alive =
+    options.alive ??
+    ((pid: number) => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch (error) {
+        return (error as NodeJS.ErrnoException).code !== "ESRCH";
+      }
+    });
   if (holder.host !== hostname()) return false;
-  // This process's own number: another lock by it is one left by an earlier process that had the
-  // number, unless the start times say it is this one (where they are known).
-  if (holder.pid === process.pid) {
+  if (holder.pid === selfPid) {
     if (HELD.has(holder.token)) return false;
-    const mine = (await startedOf(process.pid)).started;
+    const mine = (await startedOf(selfPid, options)).started;
     return holder.started === undefined || mine === undefined || holder.started !== mine;
   }
-  try {
-    process.kill(holder.pid, 0);
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "ESRCH";
-  }
-  // Alive: the holder only if it started when the lock says (when both times are known).
-  const now = (await startedOf(holder.pid)).started;
+  if (!alive(holder.pid)) return true;
+  const now = (await startedOf(holder.pid, options)).started;
   return holder.started !== undefined && now !== undefined && now !== holder.started;
 }
 
-/** When a process started, in the system's ticks since boot, where the system says (Linux). */
-async function startedOf(pid: number): Promise<{ started?: string }> {
-  try {
-    const stat = await fs.readFile(`/proc/${pid}/stat`, "utf8");
-    // The fields after the command name (in parentheses, and it may hold spaces): the 20th is the start.
-    const started = stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19];
-    return started ? { started } : {};
-  } catch {
-    return {};
+/**
+ * When a process started, normalized to epoch milliseconds where the system
+ * reports it. Linux reads `/proc`; macOS and Windows use one bounded command
+ * call, with arguments passed separately from the executable.
+ */
+export async function startedOf(pid: number, options: StartedOptions = {}): Promise<{ started?: string }> {
+  const platform = options.platform ?? process.platform;
+  const run = options.run ?? runCommand;
+  if (platform === "linux") {
+    try {
+      const stat = await fs.readFile(`/proc/${pid}/stat`, "utf8");
+      const started = stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19];
+      return started ? { started } : {};
+    } catch {
+      return {};
+    }
   }
+  if (platform === "darwin") {
+    try {
+      const { stdout } = await run("/bin/ps", ["-p", String(pid), "-o", "lstart="], { TZ: "UTC" });
+      return normalizeDate(`${stdout.trim()} UTC`);
+    } catch {
+      return {};
+    }
+  }
+  if (platform === "win32") {
+    try {
+      const { stdout } = await run("powershell.exe", [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "(Get-Process -Id $args[0]).StartTime.ToUniversalTime().ToString('o')",
+        String(pid),
+      ]);
+      return normalizeDate(stdout);
+    } catch {
+      return {};
+    }
+  }
+  return {};
+}
+
+function normalizeDate(stdout: string): { started?: string } {
+  const parsed = Date.parse(stdout.trim());
+  return Number.isFinite(parsed) ? { started: String(parsed) } : {};
 }
