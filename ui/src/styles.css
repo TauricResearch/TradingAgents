@@ -429,8 +429,21 @@ a.alert-row:hover { background: var(--line); border-radius: 4px; }
   .desk::after { content: ""; position: absolute; left: 11px; bottom: -8px; width: 10px; height: 7px; border-radius: 5px 5px 3px 3px; background: var(--wall); }
 }
 
+/* The target of a deep link; the top bar is sticky, so leave room above it */
+[data-section], tr[data-symbol] { scroll-margin-top: 64px; }
+.deep-target { outline: 2px solid var(--accent); outline-offset: 2px; animation: deep-pulse 2s ease-out; }
+@keyframes deep-pulse { from { box-shadow: 0 0 0 6px var(--accent-bg); } to { box-shadow: 0 0 0 0 transparent; } }
+/* a table row cannot hold a box-shadow: tint its cells instead, and keep the outline inside the table */
+.dashboard-table tr.deep-target { outline-offset: -2px; animation: none; }
+.dashboard-table tr.deep-target > td { animation: deep-row 2s ease-out; }
+@keyframes deep-row { from { background: var(--accent-bg); } to { background: transparent; } }
+/* the focus stays on the target after the highlight; a plain region needs no ring of its own */
+[data-section]:focus:not(.deep-target), tr[data-symbol]:focus:not(.deep-target) { outline: none; }
+
 @media (prefers-reduced-motion: reduce) {
   .office-floor, .office-floor * { transition: none !important; animation: none !important; }
   .flash-up, .flash-down { animation: none; }
   .ticker.running .ticker-track { animation: none; }
+  .deep-target, .dashboard-table tr.deep-target > td { animation: none; transition: none; }
+  .dashboard-table tr.deep-target > td { background: var(--accent-bg); }
 }

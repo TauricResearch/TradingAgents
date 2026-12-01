@@ -55,6 +55,22 @@ test.each([
   expect(nav().querySelectorAll(".on")).toHaveLength(1);
 });
 
+test.each([
+  ["#/control?report=x", "Control screen", "Điều khiển"],
+  ["#/control?section=run", "Control screen", "Điều khiển"],
+  ["#/?section=alerts", "Dashboard screen", "Dashboard"],
+  ["#/?symbol=FPT", "Dashboard screen", "Dashboard"],
+])("deep link %j shows %s and marks only %s as current (t39 AC-34)", (hash, text, label) => {
+  window.location.hash = hash;
+  render(<App />);
+  expect(screen.getByText(text)).toBeInTheDocument();
+  const current = within(nav()).getAllByRole("link").filter((a) => a.hasAttribute("aria-current"));
+  expect(current.map((a) => a.textContent)).toEqual([label]);
+  expect(current[0]).toHaveAttribute("aria-current", "page");
+  expect(current[0]).toHaveClass("nav-item", "on");
+  expect(nav().querySelectorAll(".on")).toHaveLength(1);
+});
+
 test("the current item follows the hash", () => {
   render(<App />);
   go("#/replay");

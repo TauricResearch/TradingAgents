@@ -155,6 +155,28 @@ test("the board is darker than the floor in every theme (AC-42)", () => {
   for (const [, floor, board] of themes) expect(light(board)).toBeLessThan(light(floor));
 });
 
+test("deep link target: pulse once, stand still under reduced motion (t39 AC-31)", () => {
+  const target = body(base, ".deep-target");
+  expect(target).toMatch(/outline:\s*2px solid var\(--accent\)/);
+  expect(target).toMatch(/animation:\s*deep-pulse 2s ease-out/);
+  expect(css).toContain("@keyframes deep-pulse");
+  const row = ".dashboard-table tr.deep-target > td";
+  expect(body(base, ".dashboard-table tr.deep-target")).toMatch(/outline-offset:\s*-2px/);
+  expect(body(base, row)).toMatch(/animation:\s*deep-row 2s/);
+  for (const s of ["[data-section]", "tr[data-symbol]"]) {
+    expect(body(base, s)).toMatch(/scroll-margin-top:\s*64px/);
+    expect(body(base, `${s}:focus:not(.deep-target)`)).toMatch(/outline:\s*none/);
+  }
+  const still = media("(prefers-reduced-motion: reduce)").join("\n");
+  for (const s of [".deep-target", row]) {
+    expect(body(still, s)).toMatch(/animation:\s*none/);
+    expect(body(still, s)).toMatch(/transition:\s*none/);
+  }
+  expect(body(still, row)).toMatch(/background:\s*var\(--accent-bg\)/);
+  // the static outline stays
+  expect(body(still, ".deep-target")).not.toMatch(/outline/);
+});
+
 test("reduced motion stops floor, flash and ticker; hover and focus pause it (AC-24, AC-34, AC-43)", () => {
   const still = media("(prefers-reduced-motion: reduce)").join("\n");
   for (const s of [".office-floor", ".office-floor *"]) {
