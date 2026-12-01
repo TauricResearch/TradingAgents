@@ -515,6 +515,18 @@ Giao diện chỉ nhớ lần chạy lệnh gần nhất, nên "Bị chặn" c�
 - **Điều khiển** (`#/control`): chạy lệnh Morning / Evening / Collect / Research, streaming log, danh sách báo cáo (lọc theo loại). Nếu TCBS hết đăng nhập, nhập Smart OTP ngay trên trang (tài khoản và mật khẩu đã lưu từ CLI). Morning và evening gọi model (tốn tiền) nên cần xác nhận.
 - **Backtest** (`#/replay`): phát lại dữ liệu 1 phút từ market.db qua hệ thống paper account. Đặt vốn, bấm Bắt đầu, xem đường equity so với mua-và-giữ VN30. Tốc độ ×1 đến ×100. Kết quả chỉ mang tính tham khảo.
 
+**Liên kết sâu**: thêm tham số sau dấu `?` để mở đúng chỗ thay vì đầu trang.
+
+| Liên kết | Kết quả |
+|---|---|
+| `#/control?report=…` | Mở sẵn báo cáo có tên đó |
+| `#/control?filter=all\|morning\|evening\|ranking\|research` | Chọn sẵn bộ lọc báo cáo |
+| `#/control?section=run\|login\|reports` | Cuộn tới và làm nổi khối nút lệnh, khối đăng nhập TCBS (chỉ khi đang hiện) hoặc danh sách báo cáo |
+| `#/?section=holdings\|alerts\|market` | Cuộn tới và làm nổi bảng danh mục, cảnh báo hoặc thị trường |
+| `#/?symbol=…` | Cuộn tới và làm nổi dòng của mã trong bảng danh mục (không phân biệt hoa thường) |
+
+Các tham số kết hợp được bằng `&`, ví dụ `#/control?filter=ranking&section=reports`. Khi có cả `symbol` và `section` hợp lệ, chỉ dòng của mã được làm nổi. Phần được làm nổi nhận focus bàn phím; viền nổi mất sau 2 giây, và không có hiệu ứng chuyển động nếu hệ điều hành bật giảm chuyển động. Tham số sai hoặc không tồn tại sẽ bị bỏ qua, màn mở như bình thường.
+
 ### Dữ liệu và vận hành
 
 Trong phiên (09:00–15:00, thứ Hai đến thứ Sáu), giao diện tự chạy `scan` mỗi 2 phút (không gọi model), đọc tài khoản TCBS và đẩy số mới lên trang. Cảnh báo, giá và lệnh khớp trong ngày được ghi vào nhật ký như khi bạn chạy `scan`. Ngoài phiên, trang đọc số của `morning`/`evening`. Mỗi số có nhãn "giá đang khớp", "giá quét cuối phiên" (sau 15:00 trước khi `evening` chạy), hoặc "giá đóng cửa" và giờ.
