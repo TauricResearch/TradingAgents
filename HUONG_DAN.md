@@ -466,7 +466,20 @@ Mở trang không kèm đường dẫn (hoặc đường dẫn lạ) thì vào *
 
 ### Văn phòng AI (`#/office`)
 
-Một màn để biết hệ thống đang làm gì và có gì cần xử lý. Số liệu lấy từ `GET /api/office`; endpoint này **chỉ đọc**: không ghi file nào, không gọi mạng, không gọi model. Màn tự tải lại mỗi 10 giây khi tab đang hiển thị; tải lại lỗi thì giữ số cũ và báo "Số liệu có thể đã cũ". Số chưa biết hiện `—` (khác với `0`). Bấm vào một phòng để sang màn liên quan. Không có nút nào trên màn này chạy lệnh hay đặt lệnh.
+Một màn để biết hệ thống đang làm gì và có gì cần xử lý. Số liệu lấy từ `GET /api/office`; endpoint này **chỉ đọc**: không ghi file nào, không gọi mạng, không gọi model. Màn tự tải lại mỗi 10 giây khi tab đang hiển thị; tải lại lỗi thì giữ số cũ và báo "Số liệu có thể đã cũ". Số chưa biết hiện `—` (khác với `0`). Bấm vào một thẻ phòng (nhãn "Xem chi tiết", cả chế độ 3D và Phẳng) mở bảng chi tiết phòng: ngăn kéo bên phải từ 900px, toàn màn dưới 900px. Bảng có tên phòng, các con số của phòng và danh sách mục; mỗi mục là một liên kết (biểu đồ của một mã hoặc một báo cáo, qua liên kết sâu). Trạng thái mở nằm trong URL `#/office?room=<id>` với 8 id `market`, `strategy`, `analysts`, `trading`, `risk`, `account`, `news`, `debate`, nên chia sẻ được; id sai thì vẫn hiện văn phòng, không có bảng. Back, Escape, nút ✕ hoặc bấm vào nền đều đóng bảng. Khi bảng đang mở, số liệu vẫn tự tải lại mỗi 10 giây. Nút "Mở <màn hình>" trong bảng dẫn tới đúng khối của màn liên quan:
+
+| Phòng (`room`) | Liên kết | Nút |
+|---|---|---|
+| `market` | `#/?section=market` | Mở Dashboard |
+| `strategy` | `#/control?filter=ranking` | Mở Điều khiển |
+| `analysts` | `#/control?section=reports` | Mở Điều khiển |
+| `trading` | `#/?section=holdings` | Mở Dashboard |
+| `risk` | `#/?section=alerts` | Mở Dashboard |
+| `account` | `#/account` | Mở Tài khoản |
+| `news` | `#/control?filter=research` | Mở Điều khiển |
+| `debate` | `#/control?filter=research` | Mở Điều khiển |
+
+Không có nút nào trên màn này chạy lệnh hay đặt lệnh.
 
 **Trung tâm điều hành AI**: số agent đang chạy (x/7), số mục cần chú ý, số cảnh báo hôm nay, số báo cáo hôm nay, và khi có lệnh đang chạy thì tên lệnh kèm giờ bắt đầu.
 
