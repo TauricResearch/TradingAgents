@@ -42,6 +42,8 @@ test.each([
   ["#/xyz", "Office screen", "Văn phòng AI"],
   ["#/", "Dashboard screen", "Dashboard"],
   ["#/control", "Control screen", "Điều khiển"],
+  ["#/control?report=VN30%20basket%2Fa.md", "Control screen", "Điều khiển"],
+  ["#/control?report=%E0", "Control screen", "Điều khiển"],
   ["#/replay", "Backtest screen", "Backtest"],
   ["#/account", "Account screen", "Tài khoản"],
 ])("hash %j shows %s and marks only %s as current", (hash, text, label) => {
