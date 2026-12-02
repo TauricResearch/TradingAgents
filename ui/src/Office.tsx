@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { fetchOffice, type Activity, type AgentState, type Attention, type OfficeAgent, type OfficeData, type Room,
   type RoomMetric, type Tower } from "./api";
 import { pct, pctTone, signed, stamp, tone, vnd } from "./format";
+import { useHashParams } from "./hashParams";
 import PriceBoard, { type Flashes } from "./PriceBoard";
+import RoomPanel from "./RoomPanel";
 
 const REFRESH_MS = 10_000;
 const FLASH_MS = 1500;
@@ -45,7 +47,7 @@ function AttentionBox({ items }: { items: Attention[] }) {
           <ul className="att-list">
             {items.map((a, i) => (
               <li key={i}>
-                <a className={`att att-${a.level}`} href={a.href}>
+                <a className={`att att-${a.level}`} href={a.href} title={a.title || undefined}>
                   <span className="sym" aria-hidden="true">{a.level === "bad" ? "!" : "•"}</span>
                   <span>
                     <span className="sr-only">{a.level === "bad" ? "Nghiêm trọng: " : "Lưu ý: "}</span>
@@ -111,7 +113,7 @@ function Agents({ agents, tower }: { agents: OfficeAgent[]; tower: Tower }) {
 }
 
 /** A room's figure as text and colour; the metrics carry no type, so the room and label say which it is. */
-function figure(room: Room["id"], { label, value }: RoomMetric): { text: string; cls?: string } {
+export function figure(room: Room["id"], { label, value }: RoomMetric): { text: string; cls?: string } {
   if (value == null) return { text: "—", cls: "flat" };
   if (typeof value === "boolean") return value ? { text: "Bật", cls: "down strong" } : { text: "Tắt", cls: "flat" };
   if (typeof value === "string") return { text: label === "Xếp hạng ngày" ? stamp(value) : value };
@@ -127,7 +129,7 @@ function figure(room: Room["id"], { label, value }: RoomMetric): { text: string;
 
 const LEANS = [["Nghiêng Bull", "b"], ["Trung lập", "n"], ["Nghiêng Bear", "r"], ["Chưa rõ", "u"]] as const;
 
-function LeanBar({ metrics }: { metrics: RoomMetric[] }) {
+export function LeanBar({ metrics }: { metrics: RoomMetric[] }) {
   const parts = LEANS.map(([label, cls]) => ({ cls, n: Number(metrics.find((m) => m.label === label)?.value) || 0 }));
   if (!parts.some((p) => p.n > 0)) return null;
   return (
@@ -137,9 +139,9 @@ function LeanBar({ metrics }: { metrics: RoomMetric[] }) {
   );
 }
 
-function RoomCard({ room }: { room: Room }) {
+function RoomCard({ room, open, onOpen }: { room: Room; open: boolean; onOpen: () => void }) {
   return (
-    <a className="room" data-room={room.id} href={room.href}>
+    <a className={open ? "room room-open" : "room"} data-room={room.id} href={`#/office?room=${room.id}`} onClick={(e) => { if (e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) onOpen(); }}>
       <h3 className="room-tag">{room.name}</h3>
       <dl className="metrics">
         {room.metrics.map((m) => {
@@ -154,7 +156,7 @@ function RoomCard({ room }: { room: Room }) {
         <div className="desks" aria-hidden="true">
           {[0, 1, 2].map((i) => <span key={i} className="desk"><span className="desk-screen" /></span>)}
         </div>
-        <span className="arrow" aria-hidden="true">→</span>
+        <span className="room-more">Xem chi tiết</span>
       </div>
     </a>
   );
@@ -171,12 +173,12 @@ function useReducedMotion() {
   return reduced;
 }
 
-const clock = (at: string) => /\d{2}:\d{2}/.exec(at)?.[0];
+export const clock = (at: string) => /\d{2}:\d{2}/.exec(at)?.[0];
 
 function Entry({ item, copy }: { item: Activity; copy?: boolean }) {
   const time = clock(item.at);
   const body = <><span className="t">{time ?? "—"}</span> · {item.text}</>;
-  const full = `${time ?? "—"} · ${item.text}`;
+  const full = `${time ?? "—"} · ${item.text}${item.title ? ` — ${item.title}` : ""}`;
   return (
     <li className={copy ? "dup" : undefined} aria-hidden={copy || undefined}>
       {item.href
@@ -233,10 +235,29 @@ export function OfficeView({ data, error = null, flashes }: ViewProps) {
     saveView(next);
     setView(next);
   };
+  const { params } = useHashParams();
+  const roomId = params.get("room");
+  const open = (data && roomId && data.rooms.find((r) => r.id === roomId)) || null;
+  // a panel opened by a card click leaves a history entry, which closing pops; one opened by URL replaces the hash
+  const viaCard = useRef(false);
+  const shown = useRef<string | null>(null);
+  useEffect(() => {
+    if (open) shown.current = open.id;
+    else {
+      const gone = shown.current !== null && shown.current === roomId;
+      shown.current = null;
+      viaCard.current = false;
+      if (gone) window.location.replace("#/office"); // the open room left the data
+    }
+  }, [open, roomId]);
+  const close = () => {
+    if (viaCard.current) history.back();
+    else window.location.replace("#/office");
+  };
   return (
     <>
       <div className="office-head">
-        <h1 className="office-title">Văn phòng AI</h1>
+        <h1 className="office-title" tabIndex={-1}>Văn phòng AI</h1>
         {data && <span className="muted">Cập nhật lúc {stamp(data.now)}</span>}
         {data && <ViewToggle view={view} onToggle={toggle} />}
       </div>
@@ -258,12 +279,13 @@ export function OfficeView({ data, error = null, flashes }: ViewProps) {
           <div className="office-floor">
             <PriceBoard board={data.board} flashes={flashes} />
             <section className="rooms" aria-label="Các phòng">
-              {data.rooms.map((r) => <RoomCard key={r.id} room={r} />)}
+              {data.rooms.map((r) => <RoomCard key={r.id} room={r} open={open?.id === r.id} onOpen={() => { viaCard.current = true; }} />)}
             </section>
           </div>
           <Ticker items={data.activity} />
         </div>
       )}
+      {data && open && <RoomPanel room={open} data={data} stale={!!error} onClose={close} />}
     </>
   );
 }

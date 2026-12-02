@@ -39,7 +39,7 @@ test("the eight rooms are links in the backend's order, with their names and des
   for (const r of office.rooms) {
     const card = room(container, r.id);
     expect(card.tagName).toBe("A");
-    expect(card).toHaveAttribute("href", r.href);
+    expect(card).toHaveAttribute("href", `#/office?room=${r.id}`);
     expect(within(card).getByRole("heading", { level: 3 })).toHaveTextContent(r.name);
     expect([...card.querySelectorAll("dt")].map((d) => d.textContent)).toEqual(r.metrics.map((m) => m.label));
     const desks = card.querySelector(".room-foot > .desks")!;
@@ -47,7 +47,8 @@ test("the eight rooms are links in the backend's order, with their names and des
     expect(desks.querySelectorAll(".desk")).toHaveLength(3);
     for (const d of desks.querySelectorAll(".desk")) expect(d.querySelectorAll(".desk-screen")).toHaveLength(1);
     expect(desks.querySelector("a, button, [tabindex]")).toBeNull();
-    expect(card.querySelector(".room-foot > .arrow")).toHaveTextContent("→");
+    expect(card.querySelector(".room-foot > .room-more")).toHaveTextContent("Xem chi tiết");
+    expect(card.querySelector(".arrow")).toBeNull();
   }
   expect(screen.getByRole("heading", { level: 3, name: "Phòng Tin tức" })).toBeInTheDocument();
   expect(screen.getByRole("heading", { level: 3, name: "Phòng Bull & Bear" })).toBeInTheDocument();
@@ -137,15 +138,17 @@ test("each agent has its state's class and label, with the detail in the title",
 
 test("attention entries are links told apart by level; none says so", () => {
   const data = clone();
-  data.attention.push({ level: "warn", text: "HPG: thủng cắt lỗ", href: "#/chart/HPG" });
+  data.attention.push({ level: "warn", text: "HPG: thủng cắt lỗ", href: "#/chart/HPG", title: "Mở biểu đồ HPG" });
   const { rerender } = render(<OfficeView data={data} />);
   const box = screen.getByRole("region", { name: "Cần chú ý (2)" });
   const links = within(box).getAllByRole("link");
   expect(links[0]).toHaveClass("att-bad");
-  expect(links[0]).toHaveAttribute("href", "#/control");
+  expect(links[0]).toHaveAttribute("href", "#/control?section=run");
+  expect(links[0]).toHaveAttribute("title", "Mở Điều khiển: khối nút lệnh");
   expect(links[0]).toHaveTextContent("Nghiêm trọng: Lệnh research lỗi: LLM timeout");
   expect(links[1]).toHaveClass("att-warn");
   expect(links[1]).toHaveAttribute("href", "#/chart/HPG");
+  expect(links[1]).toHaveAttribute("title", "Mở biểu đồ HPG");
   rerender(<OfficeView data={{ ...data, attention: [] }} />);
   expect(screen.getByRole("region", { name: "Cần chú ý" })).toHaveTextContent("✓ Không có gì cần chú ý");
 });
@@ -156,7 +159,7 @@ test("the ticker lists time and text as links, standing still below four entries
   const links = within(ticker).getAllByRole("link");
   expect(links.map((a) => a.textContent)).toEqual(["13:14 · TCB: theo kế hoạch cần bán", "09:05 · Báo cáo research FPT"]);
   expect(links[0]).toHaveAttribute("href", "#/chart/TCB");
-  expect(links[0]).toHaveAttribute("title", "13:14 · TCB: theo kế hoạch cần bán");
+  expect(links[0]).toHaveAttribute("title", "13:14 · TCB: theo kế hoạch cần bán — Mở biểu đồ TCB");
   expect(within(ticker).queryByRole("button")).toBeNull();
   expect(container.querySelector(".dup")).toBeNull();
 });
@@ -165,7 +168,7 @@ const busy = () => {
   const data = clone();
   data.activity = [
     { at: "2026-11-06T10:41:07", text: "Bắt đầu lệnh collect", href: null },
-    ...office.activity, { at: "08:30", text: "Báo cáo sáng VN30", href: "#/control" },
+    ...office.activity, { at: "08:30", text: "Báo cáo sáng VN30", href: "#/control", title: "" },
   ];
   return data;
 };
@@ -266,6 +269,7 @@ test("a room with a long name, label and value keeps every string whole", () => 
     metrics: [
       { label: "Tăng/giảm toàn thị trường hôm nay (HOSE + HNX + UPCoM)", value: "GIAMTYTRONGCOPHIEUXUONG40PHANTRAMNGAYMAI" },
     ],
+    details: [],
   };
   const { container } = render(<OfficeView data={{ ...office, rooms: [long] }} />);
   const card = room(container, "strategy");
@@ -403,4 +407,57 @@ describe("loading", () => {
     unmount();
     expect(vi.getTimerCount()).toBe(0);
   });
+});
+
+test("AC-17 an attention entry without a title has no title attribute", () => {
+  const data = clone();
+  data.attention = [{ level: "warn", text: "Thiếu", href: "#/" } as OfficeData["attention"][number]];
+  render(<OfficeView data={data} />);
+  expect(within(screen.getByRole("region", { name: "Cần chú ý (1)" })).getByRole("link")).not.toHaveAttribute("title");
+});
+
+test("AC-18/19 ticker titles join the destination, also on the copy; null href stays a span", () => {
+  const { container } = render(<OfficeView data={busy()} />);
+  const ticker = container.querySelector(".ticker")!;
+  const titles = [...ticker.querySelectorAll("li")].map((li) => (li.querySelector("a, span:not(.t)") as HTMLElement).getAttribute("title"));
+  expect(titles).toEqual([
+    "10:41 · Bắt đầu lệnh collect",
+    "13:14 · TCB: theo kế hoạch cần bán — Mở biểu đồ TCB",
+    "09:05 · Báo cáo research FPT — Mở Điều khiển: khối nút lệnh",
+    "08:30 · Báo cáo sáng VN30",
+    "10:41 · Bắt đầu lệnh collect",
+    "13:14 · TCB: theo kế hoạch cần bán — Mở biểu đồ TCB",
+    "09:05 · Báo cáo research FPT — Mở Điều khiển: khối nút lệnh",
+    "08:30 · Báo cáo sáng VN30",
+  ]);
+  expect(ticker.querySelector("li")!.querySelector("a")).toBeNull();
+  for (const a of ticker.querySelectorAll(".dup a")) {
+    expect(a).toHaveAttribute("tabindex", "-1");
+    expect(a.closest("li")).toHaveAttribute("aria-hidden", "true");
+  }
+});
+
+describe("AC-20 attention links open room panels", () => {
+  afterEach(() => { window.location.hash = ""; });
+  test.each([["risk", "Phòng Rủi ro"], ["market", "Phòng Thị trường"]])("room=%s", async (id, name) => {
+    window.location.hash = "#/office";
+    const data = clone();
+    data.attention = [{ level: "bad", text: "Vào phòng", href: `#/office?room=${id}`, title: `Mở bảng ${name}` }];
+    vi.stubGlobal("fetch", vi.fn(() => ok(data)));
+    render(<Office />);
+    fireEvent.click(await screen.findByRole("link", { name: /Vào phòng/ }));
+    expect(await screen.findByRole("dialog")).toHaveTextContent(name);
+    expect(window.location.hash).toBe(`#/office?room=${id}`);
+  });
+});
+
+test("AC-17/18 empty or null titles never print undefined or null", () => {
+  const data = clone();
+  data.attention = [{ level: "warn", text: "Vắng", href: "#/", title: "" }];
+  data.activity = [{ at: "10:00", text: "Mục A", href: "#/control", title: null }, { at: "10:01", text: "Mục B", href: null, title: "Mở X" }];
+  const { container } = render(<OfficeView data={data} />);
+  expect(within(screen.getByRole("region", { name: "Cần chú ý (1)" })).getByRole("link")).not.toHaveAttribute("title");
+  expect(container.querySelector(".ticker a")).toHaveAttribute("title", "10:00 · Mục A");
+  const span = container.querySelector(".ticker li:nth-child(2) span:not(.t)")!;
+  expect(span).toHaveAttribute("title", "10:01 · Mục B — Mở X");
 });

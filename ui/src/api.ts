@@ -70,7 +70,47 @@ export async function getJSON<T>(path: string): Promise<T> {
 export type RoomId =
   "market" | "strategy" | "analysts" | "trading" | "risk" | "account" | "news" | "debate";
 export type RoomMetric = { label: string; value: number | string | boolean | null };
-export type Room = { id: RoomId; name: string; href: string; metrics: RoomMetric[]; note: string | null };
+type Zone = [number, number] | null;
+export interface IndexDetail { kind: "index"; code: "VNINDEX" | "VN30"; last: number | null; change: number | null; as_of: string | null; href: string }
+export interface WidthDetail { kind: "width"; up: number | null; down: number | null; listings: number | null; href: string }
+export interface BreadthDetail { kind: "breadth"; above_ma50: number | null; above_ma200: number | null; up_20d: number | null; href: string }
+export interface ForeignDetail { kind: "foreign"; net: number | null; source: "live" | "close" | null; href: string }
+export interface StanceDetail { kind: "stance"; stance: string | null; exposure_pct: number | null; target_pct: number | null; ranked_on: string | null; href: string }
+export interface PickDetail {
+  kind: "pick"; symbol: string; held: boolean; action: string | null; buy_on: number | null; entry_zone: Zone;
+  stop: number | null; href: string;
+}
+export interface RerankDetail { kind: "rerank"; text: string; href: string }
+export interface ReportDetail {
+  kind: "report"; name: string; type: string | null; ticker: string | null; basket: string | null; at: string | null; href: string;
+}
+export interface PositionDetail {
+  kind: "position"; symbol: string; held: boolean; shares: number | null; price: number | null; action: string | null;
+  buy_on: number | null; entry_zone: Zone; buy_today: boolean; href: string;
+}
+export interface KillDetail { kind: "kill"; on: boolean; href: string }
+export interface AlertDetail {
+  kind: "alert"; level: "action" | "watch"; symbol: string | null; alert_kind: string | null; message: string | null;
+  at: string | null; href: string;
+}
+export interface TotalsDetail {
+  kind: "totals"; capital: number | null; cash: number | null; stocks: number | null; unrealized: number | null;
+  day: number | null; source: string | null; as_of: string | null; href: string;
+}
+export interface HoldingDetail {
+  kind: "holding"; symbol: string; shares: number | null; cost: number | null; price: number | null; value: number | null;
+  weight: number | null; unrealized_pct: number | null; href: string;
+}
+export interface AnalysisDetail {
+  kind: "analysis"; ticker: string; symbol: string; at: string | null; report: string;
+  news?: boolean; sentiment?: boolean; bull?: boolean; bear?: boolean; rating: string | null; href: string;
+}
+export type RoomDetail =
+  | IndexDetail | WidthDetail | BreadthDetail | ForeignDetail | StanceDetail | PickDetail | RerankDetail
+  | ReportDetail | PositionDetail | KillDetail | AlertDetail | TotalsDetail | HoldingDetail | AnalysisDetail;
+export type Room = {
+  id: RoomId; name: string; href: string; metrics: RoomMetric[]; note: string | null; details: RoomDetail[];
+};
 export type AgentId = "scan" | "morning" | "evening" | "collect" | "research" | "tcbs" | "docgraph";
 export type AgentState = "ready" | "running" | "blocked" | "off";
 export type OfficeAgent = { id: AgentId; name: string; state: AgentState; detail: string | null };
@@ -78,8 +118,8 @@ export type Tower = {
   agents_running: number; agents_total: number; attention: number; alerts: number; reports_today: number;
   run: RunStatus | null;
 };
-export type Attention = { level: "bad" | "warn"; text: string; href: string };
-export type Activity = { at: string; text: string; href: string | null };
+export type Attention = { level: "bad" | "warn"; text: string; href: string; title: string };
+export type Activity = { at: string; text: string; href: string | null; title?: string | null };
 export type Llm = { provider: string | null; deep: string | null; quick: string | null };
 export type BoardRow = {
   symbol: string; shares: number | null; price: number | null; ref: number | null; change: number | null;

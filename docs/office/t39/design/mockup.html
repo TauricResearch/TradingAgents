@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="vi" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>t39 · Mockup liên kết sâu (Dashboard, Điều khiển)</title>
+<style>
+/* ---- product variables (ui/src/styles.css) ---- */
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg:#121110; --panel:#1c1a17; --panel-2:#24211c; --text:#efe9df; --muted:#a39a8c; --line:#3a342b;
+  --accent:#f0a640; --accent-bg:#3a2a12; --info:#6cb4ff;
+  --up:#4cc27f; --down:#ef6b6b; --warn:#e2a64a; --bad-bg:#3a1f1f; --warn-bg:#3a2f1c;
+}
+[data-theme="light"] {
+  color-scheme: light;
+  --bg:#f7f7f5; --panel:#ffffff; --panel-2:#f1efe9; --text:#1d1d1b; --muted:#6b6b66; --line:#e2e1dc;
+  --accent:#9a5a00; --accent-bg:#fdf3e1; --info:#1f63b0;
+  --up:#187a42; --down:#c93b3b; --warn:#8a5a12; --bad-bg:#fbe9e9; --warn-bg:#fdf3e1;
+}
+:root { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size:14px; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--text); }
+
+/* ---- mockup chrome (not part of the product) ---- */
+.mock-bar { position:sticky; top:0; z-index:50; display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center; padding:8px 12px;
+  background:#000; color:#ddd; font-size:12px; border-bottom:1px solid #333; }
+.mock-bar b { color:#fff; }
+.mock-bar button, .mock-bar select { font-size:12px; padding:3px 8px; border:1px solid #555; border-radius:4px; background:#222; color:#eee; cursor:pointer; }
+.mock-bar button[aria-pressed="true"] { background:#f0a640; color:#000; border-color:#f0a640; }
+.mock-note { margin:4px 0 10px; padding:6px 10px; border:1px dashed var(--muted); border-radius:6px; color:var(--muted); font-size:12px; }
+.mock-url { font-family:ui-monospace, monospace; font-size:12px; color:var(--accent); }
+.frames { display:grid; grid-template-columns:repeat(auto-fit, minmax(620px, 1fr)); gap:16px; padding:16px; }
+.frame { border:1px solid #444; border-radius:8px; overflow:hidden; background:var(--bg); }
+.frame-cap { padding:6px 10px; background:#0008; font-size:12px; color:#ccc; display:flex; justify-content:space-between; gap:8px; }
+
+/* ---- shell (ui/src/styles.css) ---- */
+.shell { display:grid; grid-template-columns:160px minmax(0,1fr); min-height:520px; }
+.sidebar { background:var(--panel); border-right:1px solid var(--line); padding-bottom:16px; }
+.brand { padding:14px 16px; font-size:16px; font-weight:700; }
+.nav-group { padding:14px 16px 4px; margin:0; font-size:11px; text-transform:uppercase; color:var(--muted); }
+.nav-item { display:flex; align-items:center; height:36px; margin:0 8px; padding:0 16px 0 13px; border-left:3px solid transparent;
+  border-radius:6px; color:var(--text); text-decoration:none; }
+.nav-item.on { background:var(--accent-bg); color:var(--accent); font-weight:600; border-left-color:var(--accent); }
+.main-col { display:flex; flex-direction:column; min-width:0; }
+.topbar { display:flex; align-items:center; gap:12px; height:48px; padding:0 16px; background:var(--panel); border-bottom:1px solid var(--line); }
+.content { padding:16px 16px 32px; }
+
+.panel { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px 12px; }
+.label { font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin-bottom:4px; }
+.big { font-size:20px; font-weight:600; font-variant-numeric:tabular-nums; }
+.muted { color:var(--muted); font-size:12px; }
+.up { color:var(--up); } .down { color:var(--down); }
+.banner { padding:8px 12px; border-radius:6px; margin-bottom:8px; background:var(--warn-bg); }
+.banner.bad { background:var(--bad-bg); }
+table { width:100%; border-collapse:collapse; }
+th, td { padding:6px 8px; border-bottom:1px solid var(--line); white-space:nowrap; }
+.chip { border:1px solid var(--line); border-radius:12px; padding:3px 10px; font-size:12px; background:transparent; color:var(--muted); cursor:pointer; }
+.chip-active { background:var(--panel); color:var(--text); border-color:var(--text); font-weight:600; }
+button { font:inherit; }
+
+/* Dashboard */
+.dashboard-summary { display:grid; grid-template-columns:repeat(auto-fit, minmax(130px, 1fr)); gap:8px; margin-bottom:12px; }
+.dashboard-table { width:100%; border-collapse:collapse; font-size:13px; margin-bottom:12px; }
+.dashboard-table th { text-align:left; font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); padding:4px 8px; border-bottom:1px solid var(--line); }
+.dashboard-table td { padding:6px 8px; border-bottom:1px solid var(--line); }
+.dashboard-table tr.alert td:first-child { border-left:2px solid var(--down); }
+.dashboard-bottom { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+.dashboard-alerts, .dashboard-market { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px 12px; }
+.alert.watch { color:var(--warn); } .alert.action { color:var(--down); }
+
+/* Control */
+.control-login { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+.control-login-form { display:flex; align-items:center; gap:8px; }
+.control-buttons { display:flex; gap:8px; align-items:center; margin-bottom:12px; flex-wrap:wrap; }
+.control-buttons .separator { width:1px; height:24px; background:var(--line); margin:0 4px; }
+.control-buttons button, .control-login button { padding:4px 12px; border:1px solid var(--line); border-radius:6px; background:var(--panel); color:var(--text); }
+.control-buttons button:disabled { opacity:.5; }
+.control-buttons input, .control-login input { padding:4px 8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--text); }
+.control-main { display:grid; grid-template-columns:1fr 220px; gap:12px; min-height:300px; }
+.control-content { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px 12px; overflow:auto; max-height:600px; }
+.control-reports { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px 12px; overflow-y:auto; max-height:600px; }
+.reports-filters { display:flex; gap:6px; flex-wrap:wrap; }
+.reports-list { display:flex; flex-direction:column; gap:4px; margin-top:8px; }
+.report-item { padding:8px 10px; border:1px solid var(--line); border-radius:6px; background:var(--panel); }
+.report-item-head { display:flex; align-items:center; gap:6px; font-size:12px; }
+.report-item-date { color:var(--muted); }
+.report-item-name { font-size:13px; margin-top:2px; }
+.report-badge { padding:1px 6px; border-radius:3px; font-size:11px; text-transform:uppercase; background:var(--line); }
+.report-badge-morning { background:#26a69a33; color:var(--up); }
+.report-badge-evening { background:#ef535033; color:var(--down); }
+.report-badge-ranking { background:#42a5f533; color:#42a5f5; }
+.report-badge-research { background:#ab47bc33; color:#ab47bc; }
+.markdown-body h1 { font-size:20px; margin:0 0 12px; }
+.markdown-body h2 { font-size:17px; margin:16px 0 8px; border-bottom:1px solid var(--line); padding-bottom:4px; }
+
+/* ---- NEW in t39 (design.md §2.4) ---- */
+[data-section], .dashboard-table tr[data-symbol] { scroll-margin-top:64px; }
+.deep-target { outline:2px solid var(--accent); outline-offset:2px; animation:deep-pulse 2s ease-out; }
+@keyframes deep-pulse { from { box-shadow:0 0 0 6px var(--accent-bg); } to { box-shadow:0 0 0 0 transparent; } }
+.dashboard-table tr.deep-target { outline-offset:-2px; animation:none; }
+.dashboard-table tr.deep-target > td { animation:deep-row 2s ease-out; }
+@keyframes deep-row { from { background:var(--accent-bg); } to { background:transparent; } }
+[data-section]:focus:not(.deep-target), .dashboard-table tr:focus:not(.deep-target) { outline:none; }
+/* simulated reduced motion (the product uses @media (prefers-reduced-motion: reduce)) */
+.reduced .deep-target, .reduced .dashboard-table tr.deep-target > td { animation:none; transition:none; }
+.reduced .dashboard-table tr.deep-target > td { background:var(--accent-bg); }
+@media (prefers-reduced-motion: reduce) {
+  .deep-target, .dashboard-table tr.deep-target > td { animation:none; transition:none; }
+  .dashboard-table tr.deep-target > td { background:var(--accent-bg); }
+}
+
+.sr-said { margin-top:8px; font-size:12px; color:var(--muted); }
+.sr-said b { color:var(--text); }
+@media (max-width:600px) { .dashboard-bottom, .control-main { grid-template-columns:1fr; } .shell { grid-template-columns:1fr; } .sidebar { display:none; } }
+</style>
+</head>
+<body>
+
+<div class="mock-bar" role="toolbar" aria-label="Điều khiển mockup">
+  <b>t39 mockup</b>
+  <label>Dashboard:
+    <select id="dash-state" aria-label="Trạng thái Dashboard">
+      <option value="">#/ (không tham số)</option>
+      <option value="holdings">#/?section=holdings</option>
+      <option value="symbol" selected>#/?symbol=fpt</option>
+      <option value="alerts">#/?section=alerts</option>
+      <option value="market">#/?section=market</option>
+      <option value="both">#/?symbol=FPT&amp;section=market (symbol thắng)</option>
+      <option value="badsym">#/?symbol=ZZZ&amp;section=alerts (dùng section)</option>
+      <option value="bad">#/?section=HOLDINGS (sai → bỏ qua)</option>
+    </select>
+  </label>
+  <label>Điều khiển:
+    <select id="ctl-state" aria-label="Trạng thái Điều khiển">
+      <option value="">#/control (không tham số)</option>
+      <option value="run">#/control?section=run</option>
+      <option value="login" selected>#/control?section=login (chưa đăng nhập)</option>
+      <option value="login-ok">#/control?section=login (đã đăng nhập → bỏ qua)</option>
+      <option value="reports">#/control?section=reports</option>
+      <option value="combo">?report=…&amp;filter=ranking&amp;section=reports</option>
+      <option value="filter">#/control?filter=morning</option>
+      <option value="badreport">#/control?report=khong-co (sai → bỏ qua)</option>
+      <option value="loading">Đang tải… (chưa làm nổi)</option>
+    </select>
+  </label>
+  <button id="replay" type="button">Chạy lại hiệu ứng</button>
+  <button id="reduce" type="button" aria-pressed="false">Giảm chuyển động</button>
+  <button id="hold" type="button" aria-pressed="false">Giữ viền (không gỡ sau 2 s)</button>
+  <button id="theme" type="button">Đổi sáng/tối</button>
+</div>
+
+<div class="frames">
+
+<!-- ================= DASHBOARD ================= -->
+<div class="frame">
+  <div class="frame-cap"><span>Dashboard</span><span class="mock-url" id="dash-url">#/?symbol=fpt</span></div>
+  <div class="shell">
+    <nav class="sidebar" aria-label="Điều hướng">
+      <div class="brand">TradingAgents</div>
+      <p class="nav-group">Tổng quan</p>
+      <a class="nav-item on" aria-current="page" href="#">Dashboard</a>
+      <a class="nav-item" href="#">Tài khoản</a>
+      <p class="nav-group">Vận hành</p>
+      <a class="nav-item" href="#">Điều khiển</a>
+      <a class="nav-item" href="#">Văn phòng AI</a>
+    </nav>
+    <div class="main-col">
+      <div class="topbar"><span class="muted">Thanh trên dính 48 px · đích dừng cách 64 px</span></div>
+      <main class="content" id="dash">
+        <div class="dashboard-summary">
+          <div class="panel"><div class="label">Tổng tài sản · giá khớp</div><div class="big">512.400.000</div><div class="muted">CP 398.000.000 · tiền 114.400.000</div></div>
+          <div class="panel"><div class="label">Lãi/lỗ chưa chốt</div><div class="big up">+18.250.000</div><div class="muted">+4,80 %</div></div>
+          <div class="panel"><div class="label">Lãi/lỗ hôm nay</div><div class="big down">−2.140.000</div><div class="muted">so với 2026-12-01</div></div>
+        </div>
+
+        <table class="dashboard-table" data-section="holdings" aria-label="Danh mục">
+          <thead><tr><th>Mã</th><th>Giá</th><th>Hôm nay</th><th>Lãi/lỗ</th><th>%</th><th>Tỷ trọng</th></tr></thead>
+          <tbody>
+            <tr data-symbol="TCB"><td><strong>TCB</strong></td><td>24.150</td><td class="up">+0,62 %</td><td class="up">+3.100.000</td><td class="up">+2,10 %</td><td>22 %</td></tr>
+            <tr data-symbol="FPT" class="alert"><td><strong>FPT</strong></td><td>95.000</td><td class="down">−1,20 %</td><td class="up">+9.800.000</td><td class="up">+8,40 %</td><td>31 %</td></tr>
+            <tr data-symbol="HPG"><td><strong>HPG</strong></td><td>26.700</td><td class="up">+0,40 %</td><td class="down">−1.200.000</td><td class="down">−1,90 %</td><td>18 %</td></tr>
+            <tr data-symbol="MWG"><td><strong>MWG</strong><span class="muted"> (KH)</span></td><td>61.300</td><td class="up">+1,05 %</td><td>—</td><td>—</td><td>—</td></tr>
+          </tbody>
+        </table>
+
+        <div class="dashboard-bottom">
+          <section class="dashboard-alerts" data-section="alerts" aria-label="Cảnh báo">
+            <div class="label">Cảnh báo · quét lúc 10:42</div>
+            <div class="alert watch">10:41 FPT: giá chạm vùng cắt lỗ 94.000</div>
+            <div class="alert action">10:12 HPG: khối lượng tăng 2,3 lần trung bình 20 phiên</div>
+          </section>
+          <section class="dashboard-market" data-section="market" aria-label="Thị trường">
+            <div class="label">Thị trường</div>
+            <div>VNINDEX <strong>1.284,52</strong> <span class="up">+0,41 %</span></div>
+            <div>VN30 <strong>1.336,10</strong> <span class="up">+0,28 %</span></div>
+            <div class="muted" style="margin-top:4px">Độ rộng: MA50 54 % · MA200 61 % · tăng 20 phiên 47 %</div>
+          </section>
+        </div>
+        <div class="sr-said" id="dash-sr"></div>
+      </main>
+    </div>
+  </div>
+</div>
+
+<!-- ================= CONTROL ================= -->
+<div class="frame">
+  <div class="frame-cap"><span>Điều khiển</span><span class="mock-url" id="ctl-url">#/control?section=login</span></div>
+  <div class="shell">
+    <nav class="sidebar" aria-label="Điều hướng">
+      <div class="brand">TradingAgents</div>
+      <p class="nav-group">Tổng quan</p>
+      <a class="nav-item" href="#">Dashboard</a>
+      <a class="nav-item" href="#">Tài khoản</a>
+      <p class="nav-group">Vận hành</p>
+      <a class="nav-item on" aria-current="page" href="#">Điều khiển</a>
+      <a class="nav-item" href="#">Văn phòng AI</a>
+    </nav>
+    <div class="main-col">
+      <div class="topbar"><span class="muted">Thanh trên dính 48 px · đích dừng cách 64 px</span></div>
+      <main class="content" id="ctl">
+        <p id="ctl-loading" hidden>Đang tải…</p>
+        <div id="ctl-body">
+          <div class="control-login banner bad" role="alert" data-section="login" aria-labelledby="control-login-msg" id="login-banner">
+            <span id="control-login-msg">⚠ Chưa đăng nhập TCBS</span>
+            <div class="control-login-form">
+              <span class="muted">Smart OTP:</span>
+              <input type="text" placeholder="······" maxlength="6" style="width:100px;font-family:monospace;letter-spacing:4px;text-align:center" aria-label="Smart OTP">
+              <button type="button">Đăng nhập</button>
+            </div>
+          </div>
+
+          <div class="control-buttons" data-section="run" role="group" aria-label="Chạy lệnh">
+            <button type="button" class="needs-login" disabled>Morning</button>
+            <button type="button" class="needs-login" disabled>Evening</button>
+            <button type="button">Collect</button>
+            <span class="separator"></span>
+            <input type="text" placeholder="Mã, VD: TCB.VN" aria-label="Mã research">
+            <button type="button" disabled>Research</button>
+          </div>
+
+          <div class="control-main">
+            <div class="control-content" id="ctl-content">
+              <div class="muted" style="text-align:center;padding:40px">Sẵn sàng. Bấm Morning hoặc Evening để bắt đầu.</div>
+            </div>
+            <section class="control-reports" data-section="reports" aria-label="Danh sách báo cáo">
+              <div class="reports-filters" id="chips">
+                <button type="button" class="chip chip-active" data-f="all">Tất cả</button>
+                <button type="button" class="chip" data-f="morning">Morning</button>
+                <button type="button" class="chip" data-f="evening">Evening</button>
+                <button type="button" class="chip" data-f="ranking">Ranking</button>
+                <button type="button" class="chip" data-f="research">Research</button>
+              </div>
+              <div class="reports-list" id="rlist">
+                <div class="report-item" data-t="morning"><div class="report-item-head"><span class="report-badge report-badge-morning">morning</span><span class="report-item-date">2026-12-02</span></div><div class="report-item-name">VN30</div></div>
+                <div class="report-item" data-t="ranking"><div class="report-item-head"><span class="report-badge report-badge-ranking">ranking</span><span class="report-item-date">2026-12-01</span></div><div class="report-item-name">VN30 2026-12-01</div></div>
+                <div class="report-item" data-t="evening"><div class="report-item-head"><span class="report-badge report-badge-evening">evening</span><span class="report-item-date">2026-12-01</span></div><div class="report-item-name">VN30</div></div>
+                <div class="report-item" data-t="research"><div class="report-item-head"><span class="report-badge report-badge-research">research</span><span class="report-item-date">2026-11-30</span></div><div class="report-item-name">FPT.VN</div></div>
+                <div class="muted" id="rempty" hidden>Không có báo cáo.</div>
+              </div>
+            </section>
+          </div>
+        </div>
+        <div class="sr-said" id="ctl-sr"></div>
+      </main>
+    </div>
+  </div>
+</div>
+
+</div>
+
+<div style="padding:0 16px 24px">
+  <div class="mock-note">
+    Viền cam 2 px (<code>--accent</code>) + vòng sáng <code>--accent-bg</code> mờ dần 2 s; dòng bảng: ô tô <code>--accent-bg</code> mờ dần + viền bên trong bảng.
+    Sau 2000 ms class <code>deep-target</code> bị gỡ, focus vẫn ở đó (không vòng focus riêng). "Giảm chuyển động": không nhịp sáng, chỉ viền tĩnh, cuộn tức thì.
+    Tham số sai: màn y hệt khi không tham số, không có chữ báo lỗi. Thanh bên luôn đánh dấu theo phần trước dấu <code>?</code>.
+  </div>
+</div>
+
+<script>
+(function () {
+  var timers = {};
+  var NAMES = { holdings: "Danh mục, bảng, 4 hàng", alerts: "Cảnh báo, vùng", market: "Thị trường, vùng",
+    run: "Chạy lệnh, nhóm", reports: "Danh sách báo cáo, vùng", login: "⚠ Chưa đăng nhập TCBS, cảnh báo" };
+  function clear(root) {
+    root.querySelectorAll(".deep-target").forEach(function (e) { e.classList.remove("deep-target"); });
+  }
+  function reveal(key, el, srBox, said) {
+    clearTimeout(timers[key]);
+    clear(document.getElementById(key));
+    if (!el) { srBox.innerHTML = "Không làm nổi gì · focus không đổi · <code>scrollIntoView</code> không được gọi."; return; }
+    el.tabIndex = -1;
+    void el.offsetWidth;
+    var td = el.tagName === "TR" ? el.children : [];
+    for (var i = 0; i < td.length; i++) { td[i].style.animation = "none"; void td[i].offsetWidth; td[i].style.animation = ""; }
+    el.classList.add("deep-target");
+    el.focus({ preventScroll: true });
+    srBox.innerHTML = "Trình đọc màn hình nghe: <b>" + said + "</b>";
+    if (document.getElementById("hold").getAttribute("aria-pressed") !== "true")
+      timers[key] = setTimeout(function () { el.classList.remove("deep-target"); }, 2000);
+  }
+
+  function dash() {
+    var v = document.getElementById("dash-state").value;
+    var root = document.getElementById("dash");
+    var urls = { "": "#/", holdings: "#/?section=holdings", symbol: "#/?symbol=fpt", alerts: "#/?section=alerts", market: "#/?section=market",
+      both: "#/?symbol=FPT&section=market", badsym: "#/?symbol=ZZZ&section=alerts", bad: "#/?section=HOLDINGS" };
+    document.getElementById("dash-url").textContent = urls[v];
+    var el = null, said = "";
+    if (v === "symbol" || v === "both") { el = root.querySelector('tr[data-symbol="FPT"]'); said = "FPT, 95.000, −1,20 %, +9.800.000, +8,40 %, 31 %"; }
+    else if (v === "badsym") { el = root.querySelector('[data-section="alerts"]'); said = NAMES.alerts; }
+    else if (v === "holdings" || v === "alerts" || v === "market") { el = root.querySelector('[data-section="' + v + '"]'); said = NAMES[v]; }
+    reveal("dash", el, document.getElementById("dash-sr"), said);
+  }
+
+  function setFilter(f) {
+    document.querySelectorAll("#chips .chip").forEach(function (c) { c.classList.toggle("chip-active", c.dataset.f === f); });
+    var n = 0;
+    document.querySelectorAll("#rlist .report-item").forEach(function (r) { var show = f === "all" || r.dataset.t === f; r.hidden = !show; if (show) n++; });
+    document.getElementById("rempty").hidden = n > 0;
+  }
+  document.getElementById("chips").addEventListener("click", function (e) { var b = e.target.closest(".chip"); if (b) setFilter(b.dataset.f); });
+
+  function ctl() {
+    var v = document.getElementById("ctl-state").value;
+    var root = document.getElementById("ctl");
+    var urls = { "": "#/control", run: "#/control?section=run", login: "#/control?section=login", "login-ok": "#/control?section=login",
+      reports: "#/control?section=reports", combo: "#/control?report=VN30%202026-12-01&filter=ranking&section=reports",
+      filter: "#/control?filter=morning", badreport: "#/control?report=khong-co", loading: "#/control?section=run" };
+    document.getElementById("ctl-url").textContent = urls[v];
+    var loading = v === "loading";
+    document.getElementById("ctl-loading").hidden = !loading;
+    document.getElementById("ctl-body").hidden = loading;
+    var signedIn = v === "login-ok";
+    document.getElementById("login-banner").hidden = signedIn;
+    document.querySelectorAll(".needs-login").forEach(function (b) { b.disabled = !signedIn; });
+    setFilter(v === "combo" ? "ranking" : v === "filter" ? "morning" : "all");
+    var content = document.getElementById("ctl-content");
+    content.innerHTML = v === "combo"
+      ? '<div class="markdown-body"><h1>Xếp hạng VN30 · 2026-12-01</h1><h2>Nhóm dẫn đầu</h2><p>FPT, TCB, MWG giữ ba vị trí đầu…</p></div>'
+      : '<div class="muted" style="text-align:center;padding:40px">Sẵn sàng. Bấm Morning hoặc Evening để bắt đầu.</div>';
+    var el = null, said = "";
+    if (!loading) {
+      if (v === "run" || v === "reports" || v === "login") { el = root.querySelector('[data-section="' + v + '"]'); said = NAMES[v]; }
+      if (v === "combo") { el = root.querySelector('[data-section="reports"]'); said = NAMES.reports; }
+    }
+    reveal("ctl", el, document.getElementById("ctl-sr"), said);
+    if (v === "filter") document.getElementById("ctl-sr").innerHTML = "Chỉ đặt bộ lọc Morning · không cuộn, không đổi focus.";
+    if (loading) document.getElementById("ctl-sr").innerHTML = "Đang tải: chưa làm nổi. Khi <code>status</code> về, khối <b>run</b> mới được làm nổi.";
+  }
+
+  document.getElementById("dash-state").addEventListener("change", dash);
+  document.getElementById("ctl-state").addEventListener("change", ctl);
+  document.getElementById("replay").addEventListener("click", function () { dash(); ctl(); });
+  document.getElementById("reduce").addEventListener("click", function () {
+    var on = this.getAttribute("aria-pressed") !== "true";
+    this.setAttribute("aria-pressed", String(on));
+    document.body.classList.toggle("reduced", on);
+    dash(); ctl();
+  });
+  document.getElementById("hold").addEventListener("click", function () {
+    var on = this.getAttribute("aria-pressed") !== "true";
+    this.setAttribute("aria-pressed", String(on));
+    dash(); ctl();
+  });
+  document.getElementById("theme").addEventListener("click", function () {
+    var h = document.documentElement;
+    h.setAttribute("data-theme", h.getAttribute("data-theme") === "dark" ? "light" : "dark");
+  });
+  dash(); ctl();
+})();
+</script>
+</body>
+</html>

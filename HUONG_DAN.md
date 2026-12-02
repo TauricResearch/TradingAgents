@@ -466,7 +466,20 @@ Mở trang không kèm đường dẫn (hoặc đường dẫn lạ) thì vào *
 
 ### Văn phòng AI (`#/office`)
 
-Một màn để biết hệ thống đang làm gì và có gì cần xử lý. Số liệu lấy từ `GET /api/office`; endpoint này **chỉ đọc**: không ghi file nào, không gọi mạng, không gọi model. Màn tự tải lại mỗi 10 giây khi tab đang hiển thị; tải lại lỗi thì giữ số cũ và báo "Số liệu có thể đã cũ". Số chưa biết hiện `—` (khác với `0`). Bấm vào một phòng để sang màn liên quan. Không có nút nào trên màn này chạy lệnh hay đặt lệnh.
+Một màn để biết hệ thống đang làm gì và có gì cần xử lý. Số liệu lấy từ `GET /api/office`; endpoint này **chỉ đọc**: không ghi file nào, không gọi mạng, không gọi model. Màn tự tải lại mỗi 10 giây khi tab đang hiển thị; tải lại lỗi thì giữ số cũ và báo "Số liệu có thể đã cũ". Số chưa biết hiện `—` (khác với `0`). Bấm vào một thẻ phòng (nhãn "Xem chi tiết", cả chế độ 3D và Phẳng) mở bảng chi tiết phòng: ngăn kéo bên phải từ 900px, toàn màn dưới 900px. Bảng có tên phòng, các con số của phòng và danh sách mục; mỗi mục là một liên kết (biểu đồ của một mã hoặc một báo cáo, qua liên kết sâu). Trạng thái mở nằm trong URL `#/office?room=<id>` với 8 id `market`, `strategy`, `analysts`, `trading`, `risk`, `account`, `news`, `debate`, nên chia sẻ được; id sai thì vẫn hiện văn phòng, không có bảng. Back, Escape, nút ✕ hoặc bấm vào nền đều đóng bảng. Khi bảng đang mở, số liệu vẫn tự tải lại mỗi 10 giây. Nút "Mở <màn hình>" trong bảng dẫn tới đúng khối của màn liên quan:
+
+| Phòng (`room`) | Liên kết | Nút |
+|---|---|---|
+| `market` | `#/?section=market` | Mở Dashboard |
+| `strategy` | `#/control?filter=ranking` | Mở Điều khiển |
+| `analysts` | `#/control?section=reports` | Mở Điều khiển |
+| `trading` | `#/?section=holdings` | Mở Dashboard |
+| `risk` | `#/?section=alerts` | Mở Dashboard |
+| `account` | `#/account` | Mở Tài khoản |
+| `news` | `#/control?filter=research` | Mở Điều khiển |
+| `debate` | `#/control?filter=research` | Mở Điều khiển |
+
+Không có nút nào trên màn này chạy lệnh hay đặt lệnh.
 
 **Trung tâm điều hành AI**: số agent đang chạy (x/7), số mục cần chú ý, số cảnh báo hôm nay, số báo cáo hôm nay, và khi có lệnh đang chạy thì tên lệnh kèm giờ bắt đầu.
 
@@ -496,9 +509,9 @@ Phòng Tin tức và Phòng Bull & Bear đếm từ các **báo cáo phân tích
 
 Giao diện chỉ nhớ lần chạy lệnh gần nhất, nên "Bị chặn" của một lệnh mất đi khi bạn chạy lệnh khác. KILL không đổi trạng thái agent nào; nó hiện ở Phòng Rủi ro và ô Cần chú ý.
 
-**Cần chú ý**: việc cần bạn xem, mỗi mục bấm được. Theo thứ tự: TCBS hết hạn, quét lỗi 3 lần liên tiếp, KILL đang bật, lệnh chạy gần nhất bị lỗi (bốn loại này là nghiêm trọng, màu đỏ); không đọc được tài khoản, số liệu cũ, và từng cảnh báo mức hành động (màu vàng; bấm cảnh báo của một mã thì mở biểu đồ, của chỉ số thì về Dashboard). Cảnh báo mức theo dõi không vào ô này. Không có gì thì ghi "Không có gì cần chú ý".
+**Cần chú ý**: việc cần bạn xem, mỗi mục bấm được. Theo thứ tự: TCBS hết hạn, quét lỗi 3 lần liên tiếp, KILL đang bật, lệnh chạy gần nhất bị lỗi (bốn loại này là nghiêm trọng, màu đỏ); không đọc được tài khoản, số liệu cũ, và từng cảnh báo mức hành động (màu vàng). Mỗi mục mở đúng chỗ liên quan: TCBS hết hạn mở khối đăng nhập TCBS ở Điều khiển (`#/control?section=login`); quét lỗi và lệnh lỗi mở khối nút lệnh (`#/control?section=run`); KILL đang bật mở bảng Phòng Rủi ro (`#/office?room=risk`); số liệu cũ mở bảng Phòng Thị trường (`#/office?room=market`); cảnh báo của một mã mở biểu đồ mã đó, cảnh báo của chỉ số (hoặc mã không hợp lệ) mở bảng Phòng Thị trường; không đọc được tài khoản mở Điều khiển. Rê chuột lên một mục để xem mô tả nơi nó sẽ mở. Cảnh báo mức theo dõi không vào ô này. Không có gì thì ghi "Không có gì cần chú ý".
 
-**Đang diễn ra** (dải ở cuối màn): tối đa 20 hoạt động trong ngày, mới nhất trước, dạng `HH:MM · nội dung`, gồm cảnh báo, lần chạy lệnh gần nhất từ khi mở giao diện (bắt đầu, xong hoặc lỗi) và báo cáo hôm nay. Lần chạy lệnh chỉ ghi giờ, nên giao diện để mở qua đêm vẫn hiện lần chạy hôm trước. Từ 4 mục trở lên thì dải tự chạy ngang; dải dừng khi rê chuột, khi focus vào một mục, hoặc khi bấm nút tạm dừng. Máy bật "giảm chuyển động" thì dải đứng yên, cuộn tay. Chưa có gì thì ghi "Chưa có hoạt động hôm nay".
+**Đang diễn ra** (dải ở cuối màn): tối đa 20 hoạt động trong ngày, mới nhất trước, dạng `HH:MM · nội dung`, gồm cảnh báo, lần chạy lệnh gần nhất từ khi mở giao diện (bắt đầu, xong hoặc lỗi) và báo cáo hôm nay. Bấm một báo cáo thì mở đúng báo cáo đó ở Điều khiển (`#/control?report=<tên>`); bấm mục lệnh thì mở khối nút lệnh; bấm cảnh báo thì theo quy tắc như Cần chú ý (mã mở biểu đồ, chỉ số mở bảng Phòng Thị trường). Lần chạy lệnh chỉ ghi giờ, nên giao diện để mở qua đêm vẫn hiện lần chạy hôm trước. Từ 4 mục trở lên thì dải tự chạy ngang; dải dừng khi rê chuột, khi focus vào một mục, hoặc khi bấm nút tạm dừng. Máy bật "giảm chuyển động" thì dải đứng yên, cuộn tay. Chưa có gì thì ghi "Chưa có hoạt động hôm nay".
 
 **Bảng giá danh mục** (bảng điện): mỗi dòng là một mã **đang nắm giữ**, xếp theo mã, với các cột Mã, Giá, +/-, % (so với giá tham chiếu), KL (số cổ phiếu), Giá vốn, Lãi/lỗ (%). Mã trong kế hoạch nhưng chưa mua không có ở đây. Bảng không lấy thêm nguồn giá nào: giá, tham chiếu, giá vốn và cảnh báo lấy từ các ô mã đang giữ của Dashboard; KL và Lãi/lỗ lấy từ dòng tài khoản cùng mã. Dòng phụ cho biết loại số của tài khoản ("Trực tiếp", "Phiên gần nhất" hoặc "Giá đóng cửa") và giờ.
 
@@ -514,6 +527,18 @@ Giao diện chỉ nhớ lần chạy lệnh gần nhất, nên "Bị chặn" c�
 - **Dashboard** (`#/`): bốn ô tài khoản (tổng tài sản, lãi/lỗ chưa chốt, hôm nay, nếu bán hết), bảng danh mục với cột "Mục tiêu hôm nay" (hành động, đợt mua, vùng giá từ kế hoạch), cảnh báo và thị trường. Bấm vào mã để mở biểu đồ.
 - **Điều khiển** (`#/control`): chạy lệnh Morning / Evening / Collect / Research, streaming log, danh sách báo cáo (lọc theo loại). Nếu TCBS hết đăng nhập, nhập Smart OTP ngay trên trang (tài khoản và mật khẩu đã lưu từ CLI). Morning và evening gọi model (tốn tiền) nên cần xác nhận.
 - **Backtest** (`#/replay`): phát lại dữ liệu 1 phút từ market.db qua hệ thống paper account. Đặt vốn, bấm Bắt đầu, xem đường equity so với mua-và-giữ VN30. Tốc độ ×1 đến ×100. Kết quả chỉ mang tính tham khảo.
+
+**Liên kết sâu**: thêm tham số sau dấu `?` để mở đúng chỗ thay vì đầu trang.
+
+| Liên kết | Kết quả |
+|---|---|
+| `#/control?report=…` | Mở sẵn báo cáo có tên đó |
+| `#/control?filter=all\|morning\|evening\|ranking\|research` | Chọn sẵn bộ lọc báo cáo |
+| `#/control?section=run\|login\|reports` | Cuộn tới và làm nổi khối nút lệnh, khối đăng nhập TCBS (chỉ khi đang hiện) hoặc danh sách báo cáo |
+| `#/?section=holdings\|alerts\|market` | Cuộn tới và làm nổi bảng danh mục, cảnh báo hoặc thị trường |
+| `#/?symbol=…` | Cuộn tới và làm nổi dòng của mã trong bảng danh mục (không phân biệt hoa thường) |
+
+Các tham số kết hợp được bằng `&`, ví dụ `#/control?filter=ranking&section=reports`. Khi có cả `symbol` và `section` hợp lệ, chỉ dòng của mã được làm nổi. Phần được làm nổi nhận focus bàn phím; viền nổi mất sau 2 giây, và không có hiệu ứng chuyển động nếu hệ điều hành bật giảm chuyển động. Tham số sai hoặc không tồn tại sẽ bị bỏ qua, màn mở như bình thường.
 
 ### Dữ liệu và vận hành
 

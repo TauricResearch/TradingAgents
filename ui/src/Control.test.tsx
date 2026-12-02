@@ -1,6 +1,6 @@
-import { render, screen, fireEvent } from "@testing-library/react";
-import { beforeEach, test, expect, vi } from "vitest";
-import { ControlView } from "./Control";
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, test, expect, vi } from "vitest";
+import Control, { ControlView } from "./Control";
 import type { Status, RunStatus, RunLog, Report, TreeNode } from "./api";
 
 beforeEach(() => { vi.spyOn(window, "confirm").mockReturnValue(true); });
@@ -95,4 +95,149 @@ test("clicking tree file calls onSelectFile", () => {
   render(<ControlView status={STATUS} run={IDLE_RUN} reports={[]} hasApiKey={true} reportTree={tree} onSelectFile={onSelectFile} />);
   fireEvent.click(screen.getByText("TCB.md"));
   expect(onSelectFile).toHaveBeenCalledWith("1_holdings/TCB.md");
+});
+
+describe("opening a report from #/control?report=<name>", () => {
+  const report = (name: string, over: Partial<Report> = {}): Report =>
+    ({ filename: name, name, type: "morning", date: "06/11", ticker: name, basket: null, is_dir: false, ...over });
+  const SPACED = "VN30 basket/2026-11-06 10-00.md";
+  const LIST = [report("a.md"), report(SPACED, { type: "research" }), report("dir_run", { is_dir: true })];
+  const IDLE_TEXT = "Sẵn sàng. Bấm Morning hoặc Evening để bắt đầu.";
+
+  let reportList: Report[];
+  let runStatus: RunStatus;
+  let holdList: boolean;
+  let releaseList: () => void;
+  let urls: string[];
+  const scroll = vi.fn();
+
+  const body = (url: string): unknown => {
+    if (url === "/api/status") return STATUS;
+    if (url === "/api/run") return runStatus;
+    if (url === "/api/reports") return reportList;
+    if (url.startsWith("/api/run")) return { lines: [], total: 0 };
+    if (url.endsWith("/tree")) return [{ type: "file", name: "_index.md", path: "_index.md" }];
+    if (url.startsWith("/api/reports/")) return { content: `Body of ${decodeURIComponent(url.split("/")[3])}` };
+    return { has_api_key: true };
+  };
+
+  beforeEach(() => {
+    reportList = LIST;
+    runStatus = IDLE_RUN;
+    holdList = false;
+    urls = [];
+    scroll.mockClear();
+    Element.prototype.scrollIntoView = scroll;
+    vi.stubGlobal("fetch", vi.fn((url: string) => {
+      urls.push(url);
+      const res = { ok: true, status: 200, json: () => Promise.resolve(body(url)) } as Response;
+      if (url === "/api/reports" && holdList) return new Promise<Response>((ok) => { releaseList = () => ok(res); });
+      return Promise.resolve(res);
+    }));
+  });
+  afterEach(() => {
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    window.location.hash = "";
+  });
+
+  const open = async (hash: string) => {
+    window.location.hash = hash;
+    render(<Control />);
+    await act(async () => {});
+  };
+  const go = (hash: string) => act(async () => {
+    window.location.hash = hash;
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+  });
+  const markedRows = () => [...document.querySelectorAll(".report-item-active, .report-item[aria-current]")];
+  const row = (name: string) => screen.getByText(name).closest(".report-item") as HTMLElement;
+  const expectSelected = (name: string) => {
+    expect(markedRows()).toEqual([row(name)]);
+    expect(row(name)).toHaveClass("report-item-active");
+    expect(row(name)).toHaveAttribute("aria-current", "true");
+  };
+
+  test("selects a listed report, loads it, marks and reveals its row without moving focus", async () => {
+    await open("#/control?report=a.md");
+    expect(await screen.findByText("Body of a.md")).toBeInTheDocument();
+    expectSelected("a.md");
+    expect(scroll).toHaveBeenCalledTimes(1);
+    expect(scroll).toHaveBeenCalledWith({ block: "nearest" });
+    expect(scroll.mock.contexts[0]).toBe(row("a.md"));
+    expect(document.activeElement).toBe(document.body);
+    expect(document.querySelector("[aria-live]")).toBeNull();
+    expect(screen.getByRole("button", { name: "Tất cả" })).toHaveClass("chip-active");
+  });
+
+  test("waits for the report list before selecting", async () => {
+    holdList = true;
+    await open("#/control?report=a.md");
+    expect(screen.getByText(IDLE_TEXT)).toBeInTheDocument();
+    expect(urls.filter((u) => u.startsWith("/api/reports/"))).toEqual([]);
+    await act(async () => { releaseList(); });
+    expect(await screen.findByText("Body of a.md")).toBeInTheDocument();
+    expectSelected("a.md");
+  });
+
+  test("decodes a name with spaces and '/'", async () => {
+    await open(`#/control?report=${encodeURIComponent(SPACED)}`);
+    expect(window.location.hash).toContain("%20");
+    expect(window.location.hash).toContain("%2F");
+    expect(await screen.findByText(`Body of ${SPACED}`)).toBeInTheDocument();
+    expectSelected(SPACED);
+  });
+
+  test("a directory report opens its tree and full view", async () => {
+    await open("#/control?report=dir_run");
+    expect(await screen.findByText("Body of dir_run")).toBeInTheDocument();
+    expect(screen.getByText("_index.md")).toBeInTheDocument();
+    expect(urls).toContain("/api/reports/dir_run/full");
+    expectSelected("dir_run");
+  });
+
+  test.each(["#/control?report=missing.md", "#/control?report=", "#/control?report=%E0", "#/control"])(
+    "%s selects nothing and shows no error", async (hash) => {
+      await open(hash);
+      expect(screen.getByText("a.md")).toBeInTheDocument();
+      expect(markedRows()).toEqual([]);
+      expect(screen.getByText(IDLE_TEXT)).toBeInTheDocument();
+      expect(document.querySelector(".banner")).toBeNull();
+      expect(urls.filter((u) => u.startsWith("/api/reports/"))).toEqual([]);
+      expect(scroll).not.toHaveBeenCalled();
+    });
+
+  test("works where scrollIntoView does not exist", async () => {
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
+    await open("#/control?report=a.md");
+    expect(await screen.findByText("Body of a.md")).toBeInTheDocument();
+  });
+
+  test("a hash change selects the new report; plain #/control and clicks keep things as they are", async () => {
+    await open("#/control?report=a.md");
+    await go("#/control?report=dir_run");
+    expect(await screen.findByText("Body of dir_run")).toBeInTheDocument();
+    expectSelected("dir_run");
+    await go("#/control");
+    expectSelected("dir_run");
+    expect(screen.getByText("Body of dir_run")).toBeInTheDocument();
+    await go("#/control?report=a.md");
+    expectSelected("a.md");
+    fireEvent.click(row(SPACED));
+    expect(await screen.findByText(`Body of ${SPACED}`)).toBeInTheDocument();
+    expectSelected(SPACED);
+    expect(window.location.hash).toBe("#/control?report=a.md");
+  });
+
+  test("a finished run still selects run.report, and the list reload does not re-apply the link", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    runStatus = { ...IDLE_RUN, status: "running", command: "morning" };
+    await open("#/control?report=a.md");
+    reportList = [...LIST, report("new.md")];
+    runStatus = { ...IDLE_RUN, status: "done", command: "morning", report: "new.md" };
+    await act(async () => { vi.advanceTimersByTime(2_000); });
+    await waitFor(() => expectSelected("new.md"));
+    expect(urls.filter((u) => u === "/api/reports")).toHaveLength(2);
+  });
 });

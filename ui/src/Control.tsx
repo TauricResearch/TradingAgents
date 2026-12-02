@@ -5,6 +5,7 @@ import {
   postRun, postResearch, postLogin, getLoginReady,
   type Status as StatusData, type RunStatus, type RunLog, type Report, type TreeNode,
 } from "./api";
+import { CONTROL_SECTIONS, highlight, useHashParams } from "./hashParams";
 
 const REFRESH_MS = 30_000;
 const RUN_POLL_MS = 2_000;
@@ -17,6 +18,15 @@ const LABELS: Record<string, string> = { all: "Tất cả", morning: "Morning", 
 const badge = (type: string) => <span className={`report-badge report-badge-${type}`}>{type}</span>;
 
 const IDLE_RUN: RunStatus = { status: "idle", command: null, started_at: null, finished_at: null, error: null, report: null };
+
+// Scrolls the list to its selected row. Instant, and the page itself stays where it was.
+function revealSelectedReport() {
+  const row = document.querySelector(".control-reports .report-item-active");
+  if (!row?.scrollIntoView) return;
+  const { scrollX, scrollY } = window;
+  row.scrollIntoView({ block: "nearest" });
+  if (window.scrollX !== scrollX || window.scrollY !== scrollY) window.scrollTo(scrollX, scrollY);
+}
 
 function FileTree({ nodes, onSelect }: { nodes: TreeNode[]; onSelect?: (path: string) => void }) {
   return (
@@ -39,7 +49,7 @@ function FileTree({ nodes, onSelect }: { nodes: TreeNode[]; onSelect?: (path: st
   );
 }
 
-export function ControlView({ status, run = IDLE_RUN, log, reports, hasApiKey, reportContent, reportTree, onRun, onResearch, onLogin, onSelectReport, onSelectFile, onViewFull, onFilter, filter = "all" }: {
+export function ControlView({ status, run = IDLE_RUN, log, reports, hasApiKey, reportContent, reportTree, onRun, onResearch, onLogin, onSelectReport, onSelectFile, onViewFull, onFilter, filter = "all", targetSection, linkKey, selected = null }: {
   status: StatusData;
   run?: RunStatus;
   log?: RunLog;
@@ -55,6 +65,10 @@ export function ControlView({ status, run = IDLE_RUN, log, reports, hasApiKey, r
   onViewFull?: () => void;
   onFilter?: (f: Filter) => void;
   filter?: Filter;
+  selected?: string | null;
+  /** The block a deep link points at; applied once per ``linkKey``. */
+  targetSection?: string;
+  linkKey?: string;
 }) {
   const busy = run.status === "running" || run.status === "started";
   const logRef = useRef<HTMLDivElement>(null);
@@ -96,11 +110,20 @@ export function ControlView({ status, run = IDLE_RUN, log, reports, hasApiKey, r
     return () => el.removeEventListener("click", handler);
   });
 
+  // The view only renders once there is data. Refreshes leave the deps alone, so a link highlights once.
+  const rootRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const section = CONTROL_SECTIONS.find((s) => s === targetSection);
+    if (!section) return;
+    const el = rootRef.current?.querySelector<HTMLElement>(`[data-section="${section}"]`);
+    if (el) return highlight(el); // the cleanup drops the highlight on a new link and on unmount
+  }, [targetSection, linkKey]);
+
   return (
-    <div>
+    <div ref={rootRef}>
       {(status.tcbs.expired || !status.tcbs.signed_in || (status.tcbs.signed_in && !status.tcbs.expires_at)) && (
-        <div className="control-login banner bad" role="alert">
-          <span>⚠ {status.tcbs.expired ? "Đăng nhập TCBS đã hết hạn" : status.tcbs.signed_in ? "Phiên TCBS có vấn đề — đăng nhập lại" : "Chưa đăng nhập TCBS"}</span>
+        <div className="control-login banner bad" role="alert" data-section="login" aria-labelledby="control-login-msg">
+          <span id="control-login-msg">⚠ {status.tcbs.expired ? "Đăng nhập TCBS đã hết hạn" : status.tcbs.signed_in ? "Phiên TCBS có vấn đề — đăng nhập lại" : "Chưa đăng nhập TCBS"}</span>
           {hasApiKey ? (
             <div className="control-login-form">
               <span className="muted">Smart OTP:</span>
@@ -120,7 +143,7 @@ export function ControlView({ status, run = IDLE_RUN, log, reports, hasApiKey, r
         </div>
       )}
 
-      <div className="control-buttons">
+      <div className="control-buttons" data-section="run" role="group" aria-label="Chạy lệnh">
         <button disabled={busy || !status.tcbs.signed_in || status.tcbs.expired} onClick={() => fire("morning")}>Morning</button>
         <button disabled={busy || !status.tcbs.signed_in || status.tcbs.expired} onClick={() => fire("evening")}>Evening</button>
         <button disabled={busy} onClick={() => fire("collect")}>Collect</button>
@@ -158,7 +181,7 @@ export function ControlView({ status, run = IDLE_RUN, log, reports, hasApiKey, r
           )}
         </div>
 
-        <div className="control-reports">
+        <section className="control-reports" data-section="reports" aria-label="Danh sách báo cáo">
           <div className="reports-filters">
             {FILTERS.map((f) => (
               <button key={f} className={`chip ${filter === f ? "chip-active" : ""}`} onClick={() => onFilter?.(f)}>
@@ -169,13 +192,14 @@ export function ControlView({ status, run = IDLE_RUN, log, reports, hasApiKey, r
           <div className="reports-list">
             {filtered.length === 0 && <div className="muted">Không có báo cáo.</div>}
             {filtered.map((r) => (
-              <div key={r.name} className="report-item" onClick={() => onSelectReport?.(r.name)}>
+              <div key={r.name} className={`report-item${r.name === selected ? " report-item-active" : ""}`}
+                aria-current={r.name === selected ? "true" : undefined} onClick={() => onSelectReport?.(r.name)}>
                 <div className="report-item-head">{badge(r.type)}<span className="report-item-date">{r.date}</span></div>
                 <div className="report-item-name">{r.ticker ?? r.basket ?? r.name}</div>
               </div>
             ))}
           </div>
-        </div>
+        </section>
       </div>
     </div>
   );
@@ -192,6 +216,20 @@ export default function Control() {
   const [filter, setFilter] = useState<Filter>("all");
   const [hasApiKey, setHasApiKey] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [reportsSettled, setReportsSettled] = useState(false);
+  const [reveal, setReveal] = useState<{ name: string } | null>(null);
+  const ready = status !== null;
+  const { params, query } = useHashParams();
+  const linkedReport = params.get("report");
+  const linkedFilter = FILTERS.find((f) => f === params.get("filter"));
+  const appliedReportQuery = useRef<string | null>(null);
+  const openedByLink = useRef(false);
+  const watchedRun = useRef(false);
+
+  // The row exists only once the screen is up, which may be after the list arrives.
+  useEffect(() => {
+    if (reveal && ready) revealSelectedReport();
+  }, [reveal, ready]);
 
   useEffect(() => {
     let alive = true;
@@ -208,8 +246,25 @@ export default function Control() {
 
   useEffect(() => {
     getRun().then(setRun).catch(() => {});
-    getReports().then(setReports).catch(() => {});
+    getReports()
+      .then((r) => { setReports(r); setReportsSettled(true); })
+      .catch(() => setReportsSettled(true));
   }, []);
+
+  // Keyed on the raw query: a link applies once, and a later one without a filter keeps the current one.
+  useEffect(() => {
+    if (linkedFilter) setFilter(linkedFilter);
+  }, [query, linkedFilter]);
+
+  useEffect(() => {
+    if (!reportsSettled || appliedReportQuery.current === query) return;
+    appliedReportQuery.current = query;
+    if (linkedReport && reports.some((r) => r.name === linkedReport)) {
+      openedByLink.current = true;
+      setSelected(linkedReport);
+      setReveal({ name: linkedReport });
+    }
+  }, [query, linkedReport, reportsSettled, reports]);
 
   useEffect(() => {
     if (run.status !== "running" && run.status !== "started") return;
@@ -228,8 +283,10 @@ export default function Control() {
   }, [run.status, log.total]);
 
   useEffect(() => {
+    if (run.status === "running" || run.status === "started") watchedRun.current = true;
     if (run.status === "done" && run.report) {
-      setSelected(run.report);
+      // a run that had already finished when the screen opened must not replace the linked report
+      if (watchedRun.current || !openedByLink.current) setSelected(run.report);
       getReports().then(setReports).catch(() => {});
     }
   }, [run.status, run.report]);
@@ -238,15 +295,19 @@ export default function Control() {
     if (!selected) { setContent(null); setTree(undefined); return; }
     setContent(null);
     setTree(undefined);
+    // A link can replace a selection that is still loading; the late answer must not win.
+    let current = true;
+    const show = (r: { content: string }) => { if (current) setContent(r.content); };
     const report = reports.find((r) => r.name === selected);
     if (report?.is_dir) {
-      getReportTree(selected).then(setTree).catch(() => {});
-      getReportFull(selected).then((r) => setContent(r.content)).catch(() => {
-        getReportContent(selected).then((r) => setContent(r.content)).catch(() => {});
+      getReportTree(selected).then((t) => { if (current) setTree(t); }).catch(() => {});
+      getReportFull(selected).then(show).catch(() => {
+        getReportContent(selected).then(show).catch(() => {});
       });
     } else {
-      getReportContent(selected).then((r) => setContent(r.content)).catch(() => {});
+      getReportContent(selected).then(show).catch(() => {});
     }
+    return () => { current = false; };
   }, [selected, reports]);
 
   const onRun = (cmd: string) => {
@@ -290,7 +351,8 @@ export default function Control() {
         status={status} run={run} log={log} reports={reports} hasApiKey={hasApiKey}
         reportContent={content ?? undefined} reportTree={tree}
         onRun={onRun} onResearch={onResearch} onLogin={onLogin}
-        onSelectReport={setSelected} onSelectFile={onSelectFile} onViewFull={onViewFull} onFilter={setFilter} filter={filter}
+        onSelectReport={setSelected} onSelectFile={onSelectFile} onViewFull={onViewFull} onFilter={setFilter} filter={filter} selected={selected}
+        targetSection={params.get("section") ?? undefined} linkKey={query}
       />
     </>
   );

@@ -42,6 +42,8 @@ test.each([
   ["#/xyz", "Office screen", "Văn phòng AI"],
   ["#/", "Dashboard screen", "Dashboard"],
   ["#/control", "Control screen", "Điều khiển"],
+  ["#/control?report=VN30%20basket%2Fa.md", "Control screen", "Điều khiển"],
+  ["#/control?report=%E0", "Control screen", "Điều khiển"],
   ["#/replay", "Backtest screen", "Backtest"],
   ["#/account", "Account screen", "Tài khoản"],
 ])("hash %j shows %s and marks only %s as current", (hash, text, label) => {
@@ -52,6 +54,22 @@ test.each([
   expect(current.map((a) => a.textContent)).toEqual([label]);
   expect(current[0]).toHaveAttribute("aria-current", "page");
   expect(current[0]).toHaveClass("on");
+  expect(nav().querySelectorAll(".on")).toHaveLength(1);
+});
+
+test.each([
+  ["#/control?report=x", "Control screen", "Điều khiển"],
+  ["#/control?section=run", "Control screen", "Điều khiển"],
+  ["#/?section=alerts", "Dashboard screen", "Dashboard"],
+  ["#/?symbol=FPT", "Dashboard screen", "Dashboard"],
+])("deep link %j shows %s and marks only %s as current (t39 AC-34)", (hash, text, label) => {
+  window.location.hash = hash;
+  render(<App />);
+  expect(screen.getByText(text)).toBeInTheDocument();
+  const current = within(nav()).getAllByRole("link").filter((a) => a.hasAttribute("aria-current"));
+  expect(current.map((a) => a.textContent)).toEqual([label]);
+  expect(current[0]).toHaveAttribute("aria-current", "page");
+  expect(current[0]).toHaveClass("nav-item", "on");
   expect(nav().querySelectorAll(".on")).toHaveLength(1);
 });
 
