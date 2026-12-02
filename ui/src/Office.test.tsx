@@ -450,3 +450,14 @@ describe("AC-20 attention links open room panels", () => {
     expect(window.location.hash).toBe(`#/office?room=${id}`);
   });
 });
+
+test("AC-17/18 empty or null titles never print undefined or null", () => {
+  const data = clone();
+  data.attention = [{ level: "warn", text: "Vắng", href: "#/", title: "" }];
+  data.activity = [{ at: "10:00", text: "Mục A", href: "#/control", title: null }, { at: "10:01", text: "Mục B", href: null, title: "Mở X" }];
+  const { container } = render(<OfficeView data={data} />);
+  expect(within(screen.getByRole("region", { name: "Cần chú ý (1)" })).getByRole("link")).not.toHaveAttribute("title");
+  expect(container.querySelector(".ticker a")).toHaveAttribute("title", "10:00 · Mục A");
+  const span = container.querySelector(".ticker li:nth-child(2) span:not(.t)")!;
+  expect(span).toHaveAttribute("title", "10:01 · Mục B — Mở X");
+});
