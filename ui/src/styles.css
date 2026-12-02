@@ -193,7 +193,7 @@ a.alert-row:hover { background: var(--line); border-radius: 4px; }
 .report-item-active { border-color: var(--up); background: var(--bg); }
 .report-item-head { display: flex; align-items: center; gap: 6px; font-size: 12px; }
 .report-item-date { color: var(--muted); }
-.report-item-name { font-size: 13px; margin-top: 2px; }
+.report-item-name { font-size: 13px; margin-top: 2px; overflow-wrap: anywhere; }
 .report-badge { padding: 1px 6px; border-radius: 3px; font-size: 11px; text-transform: uppercase; background: var(--line); }
 .report-badge-morning { background: #26a69a33; color: var(--up); }
 .report-badge-evening { background: #ef535033; color: var(--down); }
