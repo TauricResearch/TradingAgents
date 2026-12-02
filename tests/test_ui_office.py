@@ -2,13 +2,15 @@
 activity and the price board, all from the records, the saved reports and the runner."""
 
 import json
+import re
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import quote
 
 import pytest
 
 from tests.test_ui_views import AFTER, DAY, IN_SESSION, _live, _records
-from tradingagents import daily
+from tradingagents import daily, rank
 from tradingagents.dataflows.vendors import tcbs
 from tradingagents.ui import views
 from tradingagents.ui.scanloop import LoopState
@@ -563,3 +565,415 @@ def test_in_the_session_the_route_agrees_with_the_overview_route(config, tmp_pat
     assert rooms["market"]["VNINDEX"] == o["indices"]["VNINDEX"]["change"]
     assert rooms["account"]["Tổng tài sản"] == o["account"]["capital"]
     assert body["tower"]["alerts"] == len(o["alerts"])
+
+
+# --- the rooms' details ---------------------------------------------------------------------------
+
+ROW_KEYS = {
+    "index": ["code", "last", "change", "as_of"],
+    "width": ["up", "down", "listings"],
+    "breadth": ["above_ma50", "above_ma200", "up_20d"],
+    "foreign": ["net", "source"],
+    "stance": ["stance", "exposure_pct", "target_pct", "ranked_on"],
+    "pick": ["symbol", "held", "action", "buy_on", "entry_zone", "stop"],
+    "rerank": ["text"],
+    "report": ["name", "type", "ticker", "basket", "at"],
+    "position": ["symbol", "held", "shares", "price", "action", "buy_on", "entry_zone", "buy_today"],
+    "kill": ["on"],
+    "alert": ["level", "symbol", "alert_kind", "message", "at"],
+    "totals": ["capital", "cash", "stocks", "unrealized", "day", "source", "as_of"],
+    "holding": ["symbol", "shares", "cost", "price", "value", "weight", "unrealized_pct"],
+}
+
+
+def _details(body):
+    """Each room's rows, after checking the shape every room and row must have."""
+    out = {}
+    for room in body["rooms"]:
+        assert list(room) == ["id", "name", "href", "metrics", "note", "details"]
+        assert isinstance(room["details"], list)
+        for row in room["details"]:
+            if row["kind"] == "analysis":
+                flags = ["news", "sentiment"] if room["id"] == "news" else ["bull", "bear"]
+                keys = ["ticker", "symbol", "at", "report", *flags, "rating"]
+            else:
+                keys = ROW_KEYS[row["kind"]]
+            assert list(row) == ["kind", *keys, "href"]
+            assert isinstance(row["href"], str) and row["href"]
+        out[room["id"]] = room["details"]
+    return out
+
+
+def _of(rows, kind):
+    return [r for r in rows if r["kind"] == kind]
+
+
+def _nulls(kind):
+    return dict.fromkeys(ROW_KEYS[kind])
+
+
+@pytest.mark.unit
+def test_an_empty_system_has_only_the_fixed_detail_rows(config):
+    rooms = _details(views.office(config, "VN30", None, AFTER))
+    index = {"last": None, "change": None, "as_of": None}
+    assert rooms["market"] == [
+        {"kind": "index", "code": "VNINDEX", **index, "href": "#/"},
+        {"kind": "index", "code": "VN30", **index, "href": "#/"},
+        {"kind": "width", **_nulls("width"), "href": "#/"},
+        {"kind": "breadth", **_nulls("breadth"), "href": "#/"},
+        {"kind": "foreign", **_nulls("foreign"), "href": "#/"}]
+    assert rooms["strategy"] == [{"kind": "stance", **_nulls("stance"), "href": "#/control"}]
+    assert rooms["risk"] == [{"kind": "kill", "on": False, "href": "#/"}]
+    assert rooms["account"] == [{"kind": "totals", **_nulls("totals"), "href": "#/account"}]
+    assert rooms["analysts"] == rooms["trading"] == rooms["news"] == rooms["debate"] == []
+
+
+@pytest.mark.unit
+def test_the_market_strategy_trading_risk_and_account_rows_follow_the_overview(config):
+    _records(config)
+    loop = _live(config)
+    o = views.overview(config, "VN30", loop, IN_SESSION)
+    body = views.office(config, "VN30", loop, IN_SESSION)
+    rooms, metrics = _details(body), _rooms(body)
+    vni, vn30, width, breadth, foreign = rooms["market"]
+    assert (vni["code"], vni["last"], vni["change"], vni["as_of"]) == ("VNINDEX", 1730.0, 0.0027, f"{DAY} 09:58")
+    assert (vn30["code"], vn30["last"], vn30["change"], vn30["as_of"]) == ("VN30", None, None, None)
+    assert (width["up"], width["down"], width["listings"]) == (12, 15, 30)
+    assert (breadth["above_ma50"], breadth["above_ma200"], breadth["up_20d"]) == (0.33, 0.23, 0.53)
+    assert (foreign["net"], foreign["source"]) == (0.01, "live")
+
+    stance, *picks = rooms["strategy"]
+    assert stance == {"kind": "stance", "stance": "defensive", "exposure_pct": 30.0, "target_pct": 90.0,
+                      "ranked_on": "2026-11-03", "href": "#/control"}
+    tiles = {t["symbol"]: t for t in o["tiles"]}
+    assert [(p["symbol"], p["stop"], p["href"]) for p in picks] == [
+        ("HDB", 20_700.0, "#/chart/HDB"), ("GAS", 73_000.0, "#/chart/GAS")]
+    for p in picks:
+        assert all(p[k] == tiles[p["symbol"]][k] for k in ("held", "action", "buy_on", "entry_zone"))
+
+    positions = rooms["trading"]
+    assert [p["symbol"] for p in positions] == [t["symbol"] for t in o["tiles"]]
+    assert [(p["shares"], p["held"]) for p in positions] == [(433.0, True), (None, False), (None, False)]
+    assert positions[0]["price"] == 21_750
+    assert sum(p["held"] for p in positions) == metrics["trading"]["Mã đang giữ"]
+    assert sum(not p["held"] for p in positions) == metrics["trading"]["Mã trong kế hoạch"]
+
+    assert rooms["risk"][1:] == [{"kind": "alert", "level": "watch", "symbol": "TCB", "alert_kind": "to_sell",
+                                  "message": "cần bán", "at": "09:56", "href": "#/chart/TCB"}]
+
+    totals, holding = rooms["account"]
+    assert all(totals[k] == o["account"][k] for k in ROW_KEYS["totals"])
+    assert (holding["symbol"], holding["shares"], holding["price"], holding["href"]) == (
+        "TCB", 433.0, 21_750, "#/chart/TCB")
+    assert holding["value"] == 433 * 21_750 and holding["cost"] == 22_909.0
+
+
+@pytest.mark.unit
+def test_the_holdings_come_by_symbol_and_the_foreign_flow_falls_back_to_the_close(config):
+    _records(config)
+    rooms = _details(views.office(config, "VN30", None, AFTER))
+    assert [r["symbol"] for r in _of(rooms["account"], "holding")] == ["HDB", "TCB"]
+    assert (rooms["market"][4]["net"], rooms["market"][4]["source"]) == (-0.057, "close")
+    picks = {p["symbol"]: p for p in _of(rooms["strategy"], "pick")}
+    assert picks["HDB"]["held"] is True and picks["GAS"]["held"] is False
+
+
+@pytest.mark.unit
+def test_the_picks_rerank_signals_buys_and_stops(config, monkeypatch):
+    _records(config)
+    real = views.overview
+
+    def fake(*args, **kwargs):
+        o = real(*args, **kwargs)
+        o["rerank"] = ["b", "a"]
+        for t in o["tiles"]:
+            t["action"] = {"HDB": "add", "GAS": "buy", "TCB": "hold"}[t["symbol"]]
+            if t["symbol"] == "HDB":
+                t["stop"] = 19_999.0                # the account's stop outranks the pick's text
+        return o
+
+    monkeypatch.setattr(views, "overview", fake)
+    body = views.office(config, "VN30", None, AFTER)
+    rooms = _details(body)
+    assert [r["kind"] for r in rooms["strategy"]] == ["stance", "pick", "pick", "rerank", "rerank"]
+    assert [r["stop"] for r in _of(rooms["strategy"], "pick")] == [19_999.0, 73_000.0]
+    assert [(r["text"], r["href"]) for r in _of(rooms["strategy"], "rerank")] == [
+        ("b", "#/control"), ("a", "#/control")]
+    assert {r["symbol"]: r["buy_today"] for r in rooms["trading"]} == {"TCB": False, "HDB": True, "GAS": True}
+    assert sum(r["buy_today"] for r in rooms["trading"]) == _rooms(body)["trading"]["Lệnh mua hôm nay"] == 2
+
+
+@pytest.mark.unit
+def test_the_alert_rows_keep_the_overviews_order_and_link_to_their_listing(config):
+    _scans(config, [{"at": "09:50", "level": "action", "symbol": "TCB", "kind": "stop", "message": "a"},
+                    {"at": "09:51", "level": "info", "symbol": "HDB", "kind": "k", "message": "b"},
+                    {"at": "09:52", "level": "watch", "symbol": "VNINDEX", "kind": "k", "message": "c"},
+                    {"at": "09:53", "level": "action", "symbol": "VN30", "kind": "k", "message": "d"},
+                    {"level": "watch"}, {"level": "action"}])
+    body = views.office({**config, "risk_kill_switch": True}, "VN30", None, AFTER)
+    kill, *alerts = _details(body)["risk"]
+    assert kill == {"kind": "kill", "on": True, "href": "#/"}
+    assert [(a["message"], a["href"]) for a in alerts] == [
+        (None, "#/"), (None, "#/"), ("d", "#/"), ("c", "#/"), ("a", "#/chart/TCB")]
+    assert alerts[0] == {"kind": "alert", "level": "action", "symbol": None, "alert_kind": None,
+                         "message": None, "at": None, "href": "#/"}
+    metrics = _rooms(body)["risk"]
+    assert [a["level"] for a in alerts].count("action") == metrics["Cảnh báo hành động"] == 3
+    assert [a["level"] for a in alerts].count("watch") == metrics["Cảnh báo theo dõi"] == 2
+
+
+@pytest.mark.unit
+def test_the_report_rows_are_todays_reports_newest_first(config):
+    for name in (f"FPT.VN_{DAY}_09-00-00.md", f"DAILY-VN30-morning_{DAY}_08-00-00.md",
+                 f"VN30_{DAY}_07-00-00.md", f"my notes_{DAY}_x.md", "TCB.VN_2026-11-06_09-00-00.md"):
+        _report(config, name)
+    folder = Path(config["final_reports_dir"]) / f"HPG.VN_{DAY}_11-30-00"
+    folder.mkdir()
+    (folder / "_index.md").write_text("x", encoding="utf-8")
+    body = views.office(config, "VN30", None, AFTER)
+    rows = _details(body)["analysts"]
+    todays = [r for r in views.reports.list_reports(config) if r["date"] == DAY]
+    assert [r["name"] for r in rows] == [r["name"] for r in todays]
+    assert len(rows) == _rooms(body)["analysts"]["Báo cáo hôm nay"] == 5
+    by_name = {r["name"]: r for r in rows}
+    assert by_name[f"HPG.VN_{DAY}_11-30-00"]["at"] == "11:30"
+    assert by_name[f"my notes_{DAY}_x.md"] == {
+        "kind": "report", "name": f"my notes_{DAY}_x.md", "type": "other", "ticker": None, "basket": None,
+        "at": None, "href": f"#/control?report=my%20notes_{DAY}_x.md"}
+    assert by_name[f"DAILY-VN30-morning_{DAY}_08-00-00.md"]["basket"] == "VN30"
+    assert by_name[f"FPT.VN_{DAY}_09-00-00.md"]["href"] == f"#/control?report=FPT.VN_{DAY}_09-00-00.md"
+    assert len({r["href"] for r in rows}) == len(rows)
+
+
+@pytest.mark.unit
+def test_a_report_href_encodes_spaces_and_slashes():
+    assert views._report_href("a b/c&d.md") == "#/control?report=a%20b%2Fc%26d.md"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(("symbol", "href"), [
+    ("fpt.vn", "#/chart/FPT"), ("FPT", "#/chart/FPT"), ("VNINDEX", "#/"), ("vn30", "#/"), ("HNX", "#/"),
+    (None, "#/"), ("", "#/"), ("A B", "#/"), ("A/B", "#/")])
+def test_a_symbol_href_is_a_chart_route_or_the_dashboard(symbol, href):
+    assert views._symbol_href(symbol, {"HNX": {}}) == href
+
+
+@pytest.mark.unit
+def test_the_analysis_rows_are_each_listings_newest_by_ticker(config):
+    _report(config, f"TCB.VN_{DAY}_11-00-00.md", None, sections=("Bear Researcher",))
+    _report(config, f"FPT.VN_{DAY}_09-00-00.md", "Sell")
+    _report(config, f"FPT.VN_{DAY}_13-05-00.md", "**Overweight**", sections=("News Analyst",))
+    _report(config, "HPG.VN_2026-11-06_09-00-00.md")
+    _report(config, f"DAILY-VN30-morning_{DAY}_08-00-00.md")
+    bad = Path(config["final_reports_dir"]) / f"ACB.VN_{DAY}_10-00-00.md"
+    bad.write_bytes(b"- Rating: Buy\n### News Analyst\n\xff")
+    body = views.office(config, "VN30", None, AFTER)
+    rooms, metrics = _details(body), _rooms(body)
+    news, debate = rooms["news"], rooms["debate"]
+    assert [r["ticker"] for r in news] == [r["ticker"] for r in debate] == ["ACB.VN", "FPT.VN", "TCB.VN"]
+    name = f"FPT.VN_{DAY}_13-05-00.md"
+    assert news[1] == {"kind": "analysis", "ticker": "FPT.VN", "symbol": "FPT", "at": "13:05", "report": name,
+                       "news": True, "sentiment": False, "rating": "overweight",
+                       "href": f"#/control?report={name}"}
+    assert (news[0]["news"], news[0]["sentiment"], news[0]["rating"]) == (False, False, None)
+    assert (debate[0]["bull"], debate[0]["bear"], debate[0]["rating"]) == (False, False, None)
+    assert (debate[2]["bull"], debate[2]["bear"], debate[2]["rating"]) == (False, True, None)
+    assert sum(r["news"] for r in news) == metrics["news"]["Mã có tin hôm nay"]
+    assert sum(r["bull"] or r["bear"] for r in debate) == metrics["debate"]["Phiên tranh luận"]
+    assert len({r["href"] for r in news}) == 3
+
+
+@pytest.mark.unit
+def test_partial_data_leaves_nulls(config, tmp_path):
+    daily.write_top(config, "VN30", DAY, "scans", {
+        "runs": 1, "last_at": "09:58", "width": {"up": 0.4, "down": 0.5}, "alerts": [{"level": "watch"}]})
+    daily.write_day(config, "VN30", "2026-11-06", "evening", {"breadth": {"above_ma50": 0.3}})
+    folder = rank.rankings_dir(config)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "VN30_2026-11-03_075537.json").write_text(json.dumps(
+        {"as_of": "2026-11-03", "picks": [{"symbol": "GAS"}]}))
+    del config["final_reports_dir"]
+    response = _client(config, tmp_path).get("/api/office")
+    assert response.status_code == 200
+    rooms = _details(response.json())
+    assert rooms["market"][2] == {"kind": "width", **_nulls("width"), "href": "#/"}
+    assert rooms["market"][3] == {"kind": "breadth", "above_ma50": 0.3, "above_ma200": None, "up_20d": None,
+                                  "href": "#/"}
+    assert rooms["market"][4] == {"kind": "foreign", **_nulls("foreign"), "href": "#/"}
+    assert rooms["strategy"][1] == {"kind": "pick", "symbol": "GAS", "held": False, "action": None,
+                                    "buy_on": None, "entry_zone": None, "stop": None, "href": "#/chart/GAS"}
+    assert rooms["risk"][1]["symbol"] is None
+    assert rooms["analysts"] == rooms["news"] == rooms["debate"] == []
+
+
+@pytest.mark.unit
+def test_the_route_carries_the_details_and_writes_nothing(config, tmp_path):
+    _records(config)
+    _report(config, f"FPT.VN_{DAY}_10-00-00.md")
+    before = _tree(tmp_path)
+    body = _client(config, tmp_path).get("/api/office").json()
+    assert body == json.loads(json.dumps(views.office(config, "VN30", None, AFTER)))
+    assert all(_details(body).values())
+    assert _tree(tmp_path) == before
+
+
+@pytest.mark.unit
+def test_a_foreign_host_gets_no_details(config, tmp_path):
+    _records(config)
+    response = _client(config, tmp_path).get("/api/office", headers={"host": "evil.example"})
+    assert response.status_code == 400 and "details" not in response.text
+
+
+def _ranked(config, picks, as_of="2026-11-03"):
+    folder = rank.rankings_dir(config)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"VN30_{as_of}_075537.json").write_text(json.dumps({"as_of": as_of, "picks": picks}))
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(("width", "counts"), [
+    ({"listings": 30, "up": 0.333, "down": 0.651}, (10, 20, 30)),   # shares are rounded to listings
+    ({"listings": 30, "up": 0.0, "down": 1.0}, (0, 30, 30)),
+    ({"listings": 30, "up": 0.4}, (12, None, 30)),
+    ({"listings": 30, "down": 0.5}, (None, 15, 30)),
+])
+def test_the_width_row_counts_listings_and_leaves_what_is_missing_null(config, width, counts):
+    daily.write_top(config, "VN30", DAY, "scans", {"runs": 1, "last_at": "09:58", "alerts": [], "width": width})
+    row = _details(views.office(config, "VN30", None, AFTER))["market"][2]
+    assert (row["up"], row["down"], row["listings"]) == counts
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(("live", "close", "expected"), [
+    (0.0, -0.05, (0.0, "live")),        # a live flow of zero is known, not missing
+    (None, 0.0, (0.0, "close")),
+    (None, None, (None, None)),
+])
+def test_the_foreign_row_prefers_a_live_flow_even_of_zero(config, live, close, expected):
+    daily.write_top(config, "VN30", DAY, "scans", {
+        "runs": 1, "last_at": "09:58", "alerts": [], "width": {"listings": 30, "foreign_net": live}})
+    daily.write_day(config, "VN30", "2026-11-06", "evening", {"breadth": {"foreign_net": close}})
+    row = _details(views.office(config, "VN30", None, AFTER))["market"][4]
+    assert (row["net"], row["source"]) == expected
+
+
+@pytest.mark.unit
+def test_the_index_trading_and_holding_rows_equal_their_sources(config):
+    _records(config)
+    account_rows = {}
+    o = views.overview(config, "VN30", None, AFTER, account_rows=account_rows)
+    rooms = _details(views.office(config, "VN30", None, AFTER))
+    for row in rooms["market"][:2]:
+        assert row["last"] is not None
+        assert all(row[k] == o["indices"][row["code"]][k] for k in ("last", "change", "as_of"))
+    for row, tile in zip(rooms["trading"], o["tiles"], strict=True):
+        assert all(row[k] == tile[k] for k in ("symbol", "held", "price", "action", "buy_on", "entry_zone"))
+        assert row["shares"] == (account_rows[row["symbol"]]["shares"] if row["held"] else None)
+    for row in _of(rooms["account"], "holding"):
+        source = account_rows[row["symbol"]]
+        assert all(row[k] == source[k] for k in ROW_KEYS["holding"])
+        assert row["weight"] is not None and row["unrealized_pct"] is not None
+
+
+@pytest.mark.unit
+def test_the_pick_rows_come_from_the_latest_ranking_in_its_order(config):
+    _ranked(config, [{"symbol": "OLD", "stop": "10.000"}], as_of="2026-11-02")
+    _ranked(config, [
+        {"symbol": "VNM", "action": "buy", "buy_on": 2, "entry_zone": "60.000-62.000",
+         "stop": "dưới 58.500, rồi 57.000"},
+        {"symbol": "ACB", "action": "hold", "stop": "mất 5% hoặc VN-Index 900"},
+        {"symbol": "FPT"}])
+    o = views.overview(config, "VN30", None, AFTER)
+    picks = _of(_details(views.office(config, "VN30", None, AFTER))["strategy"], "pick")
+    assert [p["symbol"] for p in picks] == ["VNM", "ACB", "FPT"]
+    assert [p["stop"] for p in picks] == [58_500.0, None, None]     # the first VND level, else null
+    tiles = {t["symbol"]: t for t in o["tiles"]}
+    for p in picks:
+        assert all(p[k] == tiles[p["symbol"]][k] for k in ("held", "action", "buy_on", "entry_zone"))
+    assert (picks[0]["action"], picks[0]["buy_on"], picks[0]["entry_zone"]) == ("buy", 2, [60_000.0, 62_000.0])
+    assert picks[2]["entry_zone"] is None
+
+
+@pytest.mark.unit
+def test_the_rerank_rows_match_the_metric_from_the_records(config):
+    daily.write_day(config, "VN30", "2026-11-06", "evening", {"rerank": ["x", "y"]})
+    daily.write_top(config, "VN30", DAY, "scans", {"runs": 1, "last_at": "09:58", "alerts": [], "replan": ["y", "z"]})
+    body = views.office(config, "VN30", None, AFTER)
+    rows = _of(_details(body)["strategy"], "rerank")
+    assert [r["text"] for r in rows] == ["x", "y", "z"]
+    assert len(rows) == _rooms(body)["strategy"]["Tín hiệu xếp lại"]
+
+
+@pytest.mark.unit
+def test_analysis_rows_ignore_folders_inexact_headings_and_ratings_past_the_header(config):
+    name = f"FPT.VN_{DAY}_09-00-00.md"
+    folder = Path(config["final_reports_dir"])
+    folder.mkdir(parents=True)
+    (folder / name).write_text(
+        "# Report\n\n### News Analyst (draft)\n## Sentiment Analyst\n### Bull Researcher notes\n"
+        "### Bear Researcher\n" + "x" * 2100 + "\n- Rating: Buy\n", encoding="utf-8")
+    for directory in (f"FPT.VN_{DAY}_15-00-00", f"HPG.VN_{DAY}_10-00-00"):    # not analyses to read
+        (folder / directory).mkdir()
+        (folder / directory / "_index.md").write_text("- Rating: Buy\n### News Analyst\n", encoding="utf-8")
+    rooms = _details(views.office(config, "VN30", None, AFTER))
+    [news], [debate] = rooms["news"], rooms["debate"]
+    assert news["report"] == debate["report"] == name
+    assert (news["news"], news["sentiment"], news["rating"]) == (False, False, None)
+    assert (debate["bull"], debate["bear"], debate["rating"]) == (False, True, None)
+
+
+@pytest.mark.unit
+def test_in_each_room_different_listings_and_reports_have_different_links(config):
+    _records(config)
+    _scans(config, [{"at": "09:50", "level": "action", "symbol": s, "kind": "k", "message": s}
+                    for s in ("TCB", "HDB", "GAS")])
+    for ticker in ("FPT.VN", "TCB.VN"):
+        _report(config, f"{ticker}_{DAY}_09-00-00.md")
+    rooms = _details(views.office(config, "VN30", None, AFTER))
+    for room, rows in rooms.items():
+        links = {}
+        for row in rows:
+            if row["kind"] in ("pick", "position", "holding", "alert"):
+                assert re.fullmatch(r"#/chart/[A-Z0-9]+", row["href"]), (room, row)
+                links[row["symbol"]] = row["href"]
+            elif row["kind"] in ("report", "analysis"):
+                name = row.get("name") or row["report"]
+                assert row["href"] == f"#/control?report={quote(name, safe='')}"
+                links[name] = row["href"]
+        assert len(set(links.values())) == len(links), room
+    assert len({r["href"] for r in rooms["risk"][1:]}) == 3
+
+
+@pytest.mark.unit
+def test_a_reports_dir_that_does_not_exist_answers_with_empty_lists(config, tmp_path):
+    _records(config)
+    response = _client(config, tmp_path).get("/api/office")
+    assert response.status_code == 200
+    rooms = _details(response.json())
+    assert rooms["analysts"] == rooms["news"] == rooms["debate"] == []
+    assert not Path(config["final_reports_dir"]).exists()
+
+
+@pytest.mark.unit
+def test_the_route_on_an_empty_system_creates_nothing(config, tmp_path):
+    before = _tree(tmp_path)
+    response = _client(config, tmp_path).get("/api/office")
+    assert response.status_code == 200
+    assert response.json() == json.loads(json.dumps(views.office(config, "VN30", None, AFTER)))
+    assert not Path(config["results_dir"]).exists()
+    assert _tree(tmp_path) == before
+
+
+@pytest.mark.unit
+def test_the_details_open_market_db_no_more_than_the_overview_and_status_do(config, monkeypatch):
+    _records(config)
+    Path(config["market_db_path"]).touch()
+    opened = []
+    real = views.sqlite3.connect
+    monkeypatch.setattr(views.sqlite3, "connect", lambda *a, **k: opened.append(a) or real(*a, **k))
+    views.overview(config, "VN30", None, AFTER)
+    views.status(config, None, AFTER)
+    expected = len(opened)
+    opened.clear()
+    views.office(config, "VN30", None, AFTER)
+    assert expected and len(opened) == expected

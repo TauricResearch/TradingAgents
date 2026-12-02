@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>t38 — mockup: mở thẳng báo cáo từ chi tiết phòng</title>
+<style>
+  :root { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 14px;
+    --bg: #121110; --panel: #1c1a17; --panel-2: #24211c; --text: #efe9df; --muted: #a39a8c; --line: #3a342b;
+    --accent: #f0a640; --accent-bg: #3a2a12; --info: #6cb4ff;
+    --up: #4cc27f; --down: #ef6b6b; --warn: #e2a64a; --bad-bg: #3a1f1f; --warn-bg: #3a2f1c; }
+  :root.light { --bg: #f7f7f5; --panel: #ffffff; --panel-2: #f1efe9; --text: #1d1d1b; --muted: #6b6b66; --line: #e2e1dc;
+    --accent: #9a5a00; --accent-bg: #fdf3e1; --info: #1f63b0;
+    --up: #187a42; --down: #c93b3b; --warn: #8a5a12; --bad-bg: #fbe9e9; --warn-bg: #fdf3e1; }
+  body { margin: 0; background: var(--bg); color: var(--text); padding: 16px; }
+  h1 { font-size: 18px; margin: 0 0 4px; } h2 { font-size: 15px; margin: 24px 0 8px; }
+  .note { color: var(--muted); font-size: 12px; margin: 0 0 8px; max-width: 900px; }
+  .muted { color: var(--muted); font-size: 12px; }
+  .toolbar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 12px 0; }
+  .chip { border: 1px solid var(--line); border-radius: 12px; padding: 3px 10px; font-size: 12px; background: transparent; color: var(--muted); cursor: pointer; }
+  .chip-active { background: var(--panel); color: var(--text); border-color: var(--text); font-weight: 600; }
+  .chip-full { width: 100%; margin-bottom: 6px; }
+  button { font: inherit; }
+  .frame { border: 1px dashed var(--line); border-radius: 8px; padding: 12px; }
+  .hashbar { font-family: ui-monospace, monospace; font-size: 12px; background: var(--panel-2); border: 1px solid var(--line);
+    border-radius: 6px; padding: 4px 8px; margin-bottom: 10px; overflow-wrap: anywhere; }
+  .control-buttons { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
+  .control-buttons button { border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 6px; padding: 4px 10px; }
+  .control-buttons input { border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 6px; padding: 4px 8px; }
+  .separator { width: 1px; height: 24px; background: var(--line); margin: 0 4px; }
+  .control-main { display: grid; grid-template-columns: 1fr 280px; gap: 12px; min-height: 300px; }
+  .control-main.tree { grid-template-columns: 200px 1fr 280px; }
+  .control-tree-sidebar, .control-content, .control-reports { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; overflow: auto; max-height: 420px; }
+  .control-tree-sidebar { padding: 8px; font-size: 13px; }
+  .report-tree { list-style: none; padding-left: 12px; margin: 0; }
+  .reports-filters { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 8px; }
+  .reports-list { display: flex; flex-direction: column; gap: 6px; }
+  .report-item { padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; background: var(--panel); }
+  .report-item:hover { background: var(--bg); }
+  .report-item-active { border-color: var(--up); background: var(--bg); }
+  .report-item-head { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+  .report-item-date { color: var(--muted); }
+  .report-item-name { font-size: 13px; margin-top: 2px; overflow-wrap: anywhere; } /* t38: overflow-wrap mới */
+  .report-badge { padding: 1px 6px; border-radius: 3px; font-size: 11px; text-transform: uppercase; background: var(--line); }
+  .report-badge-morning { background: #26a69a33; color: var(--up); }
+  .report-badge-evening { background: #ef535033; color: var(--down); }
+  .report-badge-ranking { background: #42a5f533; color: #42a5f5; }
+  .report-badge-research { background: #ab47bc33; color: #ab47bc; }
+  .markdown-body h2 { margin-top: 0; }
+  .callout { border-left: 3px solid var(--accent); background: var(--accent-bg); padding: 6px 10px; border-radius: 4px; font-size: 12px; margin-top: 10px; }
+  table.map { border-collapse: collapse; font-size: 12px; width: 100%; max-width: 980px; }
+  table.map th, table.map td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; }
+  table.map th { background: var(--panel-2); }
+  code { font-family: ui-monospace, monospace; font-size: 12px; }
+  .narrow { max-width: 380px; }
+  .narrow .control-main, .narrow .control-main.tree { grid-template-columns: 1fr; }
+</style>
+</head>
+<body>
+<h1>t38 — Mở thẳng báo cáo từ chi tiết phòng</h1>
+<p class="note">Màn Văn phòng AI không đổi (không vẽ <code>details</code>). Thứ duy nhất nhìn thấy được là màn
+  Điều khiển khi mở <code>#/control?report=&lt;tên&gt;</code>. Chọn trạng thái bên dưới. Nhãn có dấu ★ là chú thích
+  của mockup, không có trên màn thật.</p>
+
+<div class="toolbar" role="group" aria-label="Trạng thái mockup">
+  <button class="chip chip-active" data-state="C">C · Đã chọn sẵn (file)</button>
+  <button class="chip" data-state="Cdir">C · Đã chọn sẵn (thư mục)</button>
+  <button class="chip" data-state="B">B · Chờ danh sách</button>
+  <button class="chip" data-state="D">D · Không tìm thấy</button>
+  <button class="chip" data-state="F">F · Tên dài, có dấu cách</button>
+  <span class="separator"></span>
+  <button class="chip" id="narrow">Hẹp (&lt; 600px)</button>
+  <button class="chip" id="theme">Sáng / tối</button>
+</div>
+
+<div class="frame" id="frame">
+  <div class="hashbar" id="hash"></div>
+  <div class="control-buttons">
+    <button>Morning</button><button>Evening</button><button>Collect</button>
+    <span class="separator"></span>
+    <input placeholder="Mã, VD: TCB.VN"><button disabled>Research</button>
+  </div>
+  <div class="control-main" id="main">
+    <div class="control-tree-sidebar" id="tree" hidden>
+      <button class="chip chip-full">Xem tất cả</button>
+      <ul class="report-tree"><li>📁 1_analysts</li><li>&nbsp;&nbsp;market.md</li><li>&nbsp;&nbsp;news.md</li><li>📁 2_research</li><li>&nbsp;&nbsp;bull.md</li></ul>
+    </div>
+    <div class="control-content" id="content"></div>
+    <div class="control-reports">
+      <div class="reports-filters">
+        <button class="chip chip-active">Tất cả</button><button class="chip">Morning</button><button class="chip">Evening</button>
+        <button class="chip">Ranking</button><button class="chip">Research</button>
+      </div>
+      <div class="reports-list" id="list"></div>
+    </div>
+  </div>
+  <div class="callout" id="why"></div>
+</div>
+
+<h2>Đích của từng dòng chi tiết</h2>
+<p class="note">Không màn nào vẽ các dòng này trong t38; bảng cho biết link của mỗi dòng sẽ dẫn tới đâu.</p>
+<table class="map">
+  <tr><th>Phòng</th><th>Dòng (<code>kind</code>)</th><th>Ví dụ <code>href</code></th><th>Tới</th></tr>
+  <tr><td>Phòng Thị trường</td><td>index · width · breadth · foreign</td><td><code>#/</code></td><td>Bảng giá</td></tr>
+  <tr><td>Phòng Chiến lược</td><td>stance · rerank<br>pick</td><td><code>#/control</code><br><code>#/chart/FPT</code></td><td>Điều khiển<br>Chart FPT</td></tr>
+  <tr><td>Phòng Phân tích</td><td>report</td><td><code>#/control?report=morning_2026-11-06_08-30-00.md</code></td><td>Điều khiển, chọn sẵn báo cáo</td></tr>
+  <tr><td>Phòng Giao dịch</td><td>position</td><td><code>#/chart/HPG</code></td><td>Chart HPG</td></tr>
+  <tr><td>Phòng Rủi ro</td><td>kill<br>alert (mã / chỉ số)</td><td><code>#/</code><br><code>#/chart/MWG</code> · <code>#/</code></td><td>Bảng giá<br>Chart / Bảng giá</td></tr>
+  <tr><td>Phòng Tài khoản</td><td>totals<br>holding</td><td><code>#/account</code><br><code>#/chart/FPT</code></td><td>Tài khoản<br>Chart FPT</td></tr>
+  <tr><td>Phòng Tin tức · Phòng Bull &amp; Bear</td><td>analysis</td><td><code>#/control?report=FPT.VN_2026-11-06_10-00-00.md</code></td><td>Điều khiển, chọn sẵn báo cáo</td></tr>
+</table>
+
+<script>
+  const R = [
+    { type: "research", date: "2026-11-06", label: "FPT.VN", name: "FPT.VN_2026-11-06_10-00-00.md" },
+    { type: "morning", date: "2026-11-06", label: "VN30", name: "morning_2026-11-06_08-30-00.md" },
+    { type: "research", date: "2026-11-06", label: "HPG.VN", name: "HPG.VN_2026-11-06_09-15-00", dir: true },
+    { type: "ranking", date: "2026-11-03", label: "VN30", name: "ranking_2026-11-03.md" },
+    { type: "evening", date: "2026-11-05", label: "VN30", name: "evening_2026-11-05_17-00-00.md" },
+  ];
+  const LONG = { type: "research", date: "2026-11-06", label: "VN30 basket/2026-11-06 10-00 — báo cáo tổng hợp rất dài cho cả rổ.md",
+    name: "VN30 basket/2026-11-06 10-00 — báo cáo tổng hợp rất dài cho cả rổ.md" };
+  const READY = "Sẵn sàng. Bấm Morning hoặc Evening để bắt đầu.";
+  const MD = (t) => `<div class="markdown-body"><h2>${t}</h2><p><b>Rating:</b> Buy</p><h3>### News Analyst</h3><p>Lợi nhuận quý 3 tăng 18% so với cùng kỳ…</p><h3>### Bull Researcher</h3><p>Biên lợi nhuận mảng công nghệ cải thiện…</p></div>`;
+  const S = {
+    C: { hash: "#/control?report=FPT.VN_2026-11-06_10-00-00.md", list: R, sel: R[0].name,
+      content: MD("FPT.VN — 2026-11-06 10:00"),
+      why: "★ Dòng FPT.VN có .report-item-active và aria-current=\"true\"; nội dung tải bằng getReportContent như khi bấm. Tiêu điểm không bị chuyển." },
+    Cdir: { hash: "#/control?report=HPG.VN_2026-11-06_09-15-00", list: R, sel: R[2].name, tree: true,
+      content: MD("HPG.VN — 2026-11-06 09:15 (bản đầy đủ)"),
+      why: "★ Báo cáo thư mục: như khi bấm — cây file bên trái (getReportTree) và bản đầy đủ (getReportFull)." },
+    B: { hash: "#/control?report=FPT.VN_2026-11-06_10-00-00.md", list: [], sel: null,
+      content: `<div class="muted" style="text-align:center;padding:40px">${READY}</div>`,
+      why: "★ /api/reports chưa về: màn như hiện nay, không spinner mới. Báo cáo chỉ được chọn khi danh sách đã có." },
+    D: { hash: "#/control?report=KHONG_CO.md", list: R, sel: null,
+      content: `<div class="muted" style="text-align:center;padding:40px">${READY}</div>`,
+      why: "★ Tên không có trong danh sách (hoặc ?report= rỗng, hoặc %E0 không giải mã được): như #/control — không đánh dấu, không banner, không lỗi." },
+    F: { hash: "#/control?report=VN30%20basket%2F2026-11-06%2010-00%20%E2%80%94%20b%C3%A1o%20c%C3%A1o%20t%E1%BB%95ng%20h%E1%BB%A3p%20r%E1%BA%A5t%20d%C3%A0i%20cho%20c%E1%BA%A3%20r%E1%BB%95.md",
+      list: [LONG, ...R], sel: LONG.name, content: MD("VN30 basket — 2026-11-06 10:00"),
+      why: "★ %20 và %2F được URLSearchParams giải mã rồi so bằng đúng Report.name. Tên dài xuống dòng trong cột 280px." },
+  };
+  const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  function show(k) {
+    const s = S[k];
+    document.getElementById("hash").textContent = "★ địa chỉ: " + s.hash;
+    document.getElementById("main").classList.toggle("tree", !!s.tree);
+    document.getElementById("tree").hidden = !s.tree;
+    document.getElementById("content").innerHTML = s.content;
+    document.getElementById("list").innerHTML = s.list.length === 0 ? `<div class="muted">Không có báo cáo.</div>` :
+      s.list.map((r) => `<div class="report-item${r.name === s.sel ? " report-item-active" : ""}"${r.name === s.sel ? ' aria-current="true"' : ""}>
+        <div class="report-item-head"><span class="report-badge report-badge-${r.type}">${r.type}</span><span class="report-item-date">${r.date}</span></div>
+        <div class="report-item-name">${esc(r.label)}</div></div>`).join("");
+    document.getElementById("why").textContent = s.why;
+    document.querySelectorAll("[data-state]").forEach((b) => b.classList.toggle("chip-active", b.dataset.state === k));
+  }
+  document.querySelectorAll("[data-state]").forEach((b) => b.addEventListener("click", () => show(b.dataset.state)));
+  document.getElementById("narrow").addEventListener("click", (e) => {
+    e.currentTarget.classList.toggle("chip-active", document.getElementById("frame").classList.toggle("narrow"));
+  });
+  document.getElementById("theme").addEventListener("click", () => document.documentElement.classList.toggle("light"));
+  show("C");
+</script>
+</body>
+</html>
