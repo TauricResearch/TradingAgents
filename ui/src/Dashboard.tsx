@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useOverview, getJSON, type Overview as Data, type Tile, type AccountRow, type Account } from "./api";
+import { highlight, useHashParams, DASHBOARD_SECTIONS } from "./hashParams";
 import { idx, pct, pctTone, priceLabel, share, signed, tone, vnd, worldChange } from "./format";
 
 function Banners({ data }: { data: Data }) {
@@ -30,7 +31,7 @@ function targetLabel(t: Tile): string {
 function HoldingsTable({ tiles, rows, day }: { tiles: Tile[]; rows: AccountRow[]; day: string }) {
   const rowMap = new Map(rows.map((r) => [r.symbol, r]));
   return (
-    <table className="dashboard-table">
+    <table className="dashboard-table" data-section="holdings" aria-label="Danh mục">
       <thead>
         <tr>
           <th>Mã</th><th>Giá</th><th>Hôm nay</th><th>Lãi/lỗ</th><th>%</th><th>Tỷ trọng</th><th className="target-col">Mục tiêu hôm nay</th>
@@ -41,7 +42,7 @@ function HoldingsTable({ tiles, rows, day }: { tiles: Tile[]; rows: AccountRow[]
           const r = rowMap.get(t.symbol);
           const change = t.price != null && t.ref ? t.price / t.ref - 1 : null;
           return (
-            <tr key={t.symbol} className={t.alert ? "alert" : ""} onClick={() => { window.location.hash = `#/chart/${t.symbol}`; }} style={{ cursor: "pointer" }}>
+            <tr key={t.symbol} data-symbol={t.symbol} className={t.alert ? "alert" : ""} onClick={() => { window.location.hash = `#/chart/${t.symbol}`; }} style={{ cursor: "pointer" }}>
               <td><strong>{t.symbol}</strong>{!t.held && <span className="muted"> (KH)</span>}</td>
               <td>{vnd(t.price)}</td>
               <td className={pctTone(change)}>{pct(change)}</td>
@@ -79,13 +80,13 @@ export function DashboardView({ overview, accountRows }: { overview: Data; accou
       <HoldingsTable tiles={overview.tiles} rows={accountRows} day={overview.day} />
 
       <div className="dashboard-bottom">
-        <section className="dashboard-alerts" aria-label="Cảnh báo">
+        <section className="dashboard-alerts" data-section="alerts" aria-label="Cảnh báo">
           <div className="label">Cảnh báo {overview.scan.last_ok ? `· quét lúc ${overview.scan.last_ok}` : ""}</div>
           {overview.alerts.length === 0 && <div className="muted">Chưa có cảnh báo hôm nay.</div>}
           {overview.alerts.map((al, i) => <div key={i} className={"alert " + al.level}>{al.at} {al.symbol}: {al.message}</div>)}
         </section>
 
-        <section className="dashboard-market" aria-label="Thị trường">
+        <section className="dashboard-market" data-section="market" aria-label="Thị trường">
           <div className="label">Thị trường</div>
           {Object.entries(overview.indices).map(([code, ix]) => (
             <div key={code}>{code} <strong>{idx(ix.last)}</strong> <span className={pctTone(ix.change)}>{pct(ix.change)}</span></div>
@@ -119,6 +120,26 @@ export default function Dashboard() {
     const id = setInterval(load, 120_000);
     return () => { alive = false; clearInterval(id); };
   }, []);
+
+  const { params, query } = useHashParams();
+  const ready = !!data;
+  useEffect(() => {
+    if (!ready) return;
+    const symbol = (params.get("symbol") ?? "").toUpperCase();
+    const section = params.get("section") ?? "";
+    let el: HTMLElement | null = null;
+    if (symbol) {
+      el = Array.from(document.querySelectorAll<HTMLElement>("tr[data-symbol]"))
+        .find((r) => r.dataset.symbol?.toUpperCase() === symbol) ?? null;
+    }
+    if (!el && (DASHBOARD_SECTIONS as readonly string[]).includes(section)) {
+      el = document.querySelector<HTMLElement>(`[data-section="${section}"]`);
+    }
+    if (!el) return;
+    return highlight(el);
+    // keyed on the raw query: overview refreshes must not re-highlight
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, ready]);
 
   if (!data) return <p>{error ? `Không đọc được dữ liệu: ${error}` : "Đang tải…"}</p>;
   return <>{error && <div className="banner" role="status">{error}</div>}<DashboardView overview={data} accountRows={rows} /></>;
