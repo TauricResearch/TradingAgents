@@ -118,8 +118,8 @@ export type Tower = {
   agents_running: number; agents_total: number; attention: number; alerts: number; reports_today: number;
   run: RunStatus | null;
 };
-export type Attention = { level: "bad" | "warn"; text: string; href: string };
-export type Activity = { at: string; text: string; href: string | null };
+export type Attention = { level: "bad" | "warn"; text: string; href: string; title: string };
+export type Activity = { at: string; text: string; href: string | null; title?: string | null };
 export type Llm = { provider: string | null; deep: string | null; quick: string | null };
 export type BoardRow = {
   symbol: string; shares: number | null; price: number | null; ref: number | null; change: number | null;

@@ -47,7 +47,7 @@ function AttentionBox({ items }: { items: Attention[] }) {
           <ul className="att-list">
             {items.map((a, i) => (
               <li key={i}>
-                <a className={`att att-${a.level}`} href={a.href}>
+                <a className={`att att-${a.level}`} href={a.href} title={a.title || undefined}>
                   <span className="sym" aria-hidden="true">{a.level === "bad" ? "!" : "•"}</span>
                   <span>
                     <span className="sr-only">{a.level === "bad" ? "Nghiêm trọng: " : "Lưu ý: "}</span>
@@ -178,7 +178,7 @@ export const clock = (at: string) => /\d{2}:\d{2}/.exec(at)?.[0];
 function Entry({ item, copy }: { item: Activity; copy?: boolean }) {
   const time = clock(item.at);
   const body = <><span className="t">{time ?? "—"}</span> · {item.text}</>;
-  const full = `${time ?? "—"} · ${item.text}`;
+  const full = `${time ?? "—"} · ${item.text}${item.title ? ` — ${item.title}` : ""}`;
   return (
     <li className={copy ? "dup" : undefined} aria-hidden={copy || undefined}>
       {item.href
