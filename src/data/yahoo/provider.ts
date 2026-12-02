@@ -4,11 +4,11 @@
  * Yahoo as a provider: quotes and daily price history only. Yahoo has no knowledge time for
  * statements, news or profiles (they are restated in place), so it offers none of those.
  *
- * Listings: a bare ticker is a US listing (share classes spelled the Yahoo way, BRK.B as BRK-B);
- * MIC:SYMBOL maps through a small table, and the listing Yahoo resolves must be on that venue, or
- * Yahoo is said not to cover it. Prices are adjusted for splits and dividends by Yahoo's adjusted
- * close; a bar without one is left out, never shown unadjusted. An unfinished session is never
- * returned, and a session is final once a later one has a bar.
+ * Listings: six-digit .SS and .SZ tickers name mainland China listings; other bare tickers are US
+ * listings (share classes spelled the Yahoo way, BRK.B as BRK-B). MIC:SYMBOL maps through a small
+ * table, and the listing Yahoo resolves must be on that venue. Prices are adjusted for splits and
+ * dividends by Yahoo's adjusted close; a bar without one is left out, never shown unadjusted.
+ * An unfinished session is never returned, and a session is final once a later one has a bar.
  */
 
 import YahooFinance from "yahoo-finance2";
@@ -32,6 +32,8 @@ const VENUES: Record<string, { spell: (symbol: string) => string; venues: readon
   XASE: { spell: us, venues: ["ASE"] },
   // Hong Kong codes are four digits, with their leading zeros.
   XHKG: { spell: (s) => `${/^\d+$/.test(s) ? s.padStart(4, "0") : s}.HK`, venues: ["HKG"] },
+  XSHG: { spell: (s) => `${s}.SS`, venues: ["SHH"] },
+  XSHE: { spell: (s) => `${s}.SZ`, venues: ["SHZ"] },
   XLON: { spell: (s) => `${s.replaceAll(".", "-")}.L`, venues: ["LSE"] },
   XTKS: { spell: (s) => `${s}.T`, venues: ["JPX"] },
   XTSE: { spell: (s) => `${s.replaceAll(".", "-")}.TO`, venues: ["TOR"] },
@@ -210,7 +212,11 @@ function listingOf(key: string): { yahoo: string; venues: readonly string[] } {
   if (kind !== "security") {
     throw new DataError("unsupported", `Yahoo serves listed securities only, not ${key}`, { source: NAME });
   }
-  const [mic, code] = symbol.includes(":") ? (symbol.split(":", 2) as [string, string]) : [undefined, symbol];
+  const mainland = /^(\d{6})\.(SS|SZ)$/.exec(symbol);
+  const listing = mainland ? `${mainland[2] === "SS" ? "XSHG" : "XSHE"}:${mainland[1]}` : symbol;
+  const [mic, code] = listing.includes(":")
+    ? (listing.split(":", 2) as [string, string])
+    : [undefined, listing];
   if (!mic) return { yahoo: us(code), venues: US };
   const venue = VENUES[mic.toUpperCase()];
   if (!venue) {
