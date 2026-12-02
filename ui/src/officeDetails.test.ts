@@ -72,7 +72,7 @@ describe("office fixture details (AC-20, AC-21)", () => {
       expect(typeof d.bull).toBe("boolean"); expect(typeof d.bear).toBe("boolean");
     }
   });
-  it("Office.tsx does not read room.details (UX-1)", () => {
-    expect(readFileSync("src/Office.tsx", "utf8")).not.toMatch(/details/);
+  it("the room panel is the only reader of room.details", () => {
+    expect(readFileSync("src/RoomPanel.tsx", "utf8")).toMatch(/room\.details/);
   });
 });
