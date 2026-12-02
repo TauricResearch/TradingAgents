@@ -31,6 +31,7 @@ const instantAt = (edge: "start" | "end") =>
 const ARTICLE = z.object({
   id: z.string(),
   published_at: z.string().nullable(),
+  time_kind: z.string().nullable(),
   publisher: z.string().nullable(),
   title: z.string().nullable(),
   sentiment: z.string().nullable(),
@@ -45,6 +46,14 @@ const OUT = z.object({
   articles: z.array(ARTICLE),
   next_cursor: z.string().nullable(),
 });
+
+/** The source can date a story by when it was listed or obtained if no publication time was stated. */
+function articleTime(article: { published_at: string | null; time_kind: string | null }): string {
+  if (!article.published_at) return "undated";
+  return article.time_kind && article.time_kind !== "published"
+    ? `${article.published_at} (${article.time_kind}, no publication time stated)`
+    : article.published_at;
+}
 
 export function newsTool(news: News) {
   return defineTool({
@@ -82,7 +91,7 @@ export function newsTool(news: News) {
     }),
     output: OUT,
     // Under its count: the newest articles, each its day, publisher and headline.
-    preview: [hint(OUT, { list: "articles", fields: ["published_at", "publisher", "title"] })],
+    preview: [hint(OUT, { list: "articles", fields: ["published_at", "time_kind", "publisher", "title"] })],
     async run(
       { symbol, query, since, until, limit, after, topic, event_type, sentiment, impact },
       { signal },
@@ -105,6 +114,7 @@ export function newsTool(news: News) {
       const articles = sourced.data.articles.map((article) => ({
         id: article.id,
         published_at: article.published_at ?? null,
+        time_kind: article.time_kind ?? null,
         publisher: article.publisher ?? null,
         title: article.title ?? null,
         sentiment: article.annotations?.sentiment ?? null,
@@ -138,7 +148,7 @@ export function newsTool(news: News) {
           .filter(Boolean)
           .join(", ");
         return [
-          `${article.published_at ?? "undated"} ${oneLine(article.publisher ?? "unknown publisher")}: ${oneLine(article.title ?? "untitled")}${tone ? ` (${oneLine(tone)})` : ""} [article ${article.id}]`,
+          `${articleTime(article)} ${oneLine(article.publisher ?? "unknown publisher")}: ${oneLine(article.title ?? "untitled")}${tone ? ` (${oneLine(tone)})` : ""} [article ${article.id}]`,
           ...(article.summary ? [indented(article.summary)] : []),
           ...(article.url ? [`  ${oneLine(article.url)}`] : []),
         ].join("\n");
@@ -198,7 +208,9 @@ export function articleTool(news: News) {
     output: DETAIL,
     label: ({ id }, article) => article?.title ?? id,
     // Under its id: the article's day, publisher and headline, as news lists them.
-    preview: [hint(DETAIL, { record: ["published_at", "publisher", "title"], replacesSummary: true })],
+    preview: [
+      hint(DETAIL, { record: ["published_at", "time_kind", "publisher", "title"], replacesSummary: true }),
+    ],
     async run({ id }, { signal }) {
       const sourced = await news.article(id, { signal });
       const a = sourced.data;
@@ -236,7 +248,7 @@ export function articleTool(news: News) {
     },
     render(a, { id, room }) {
       const head = [
-        `${a.published_at ?? "undated"}${a.time_kind && a.time_kind !== "published" ? ` (${a.time_kind}, no publication time stated)` : ""} ${oneLine(a.publisher ?? "unknown publisher")}: ${oneLine(a.title ?? "untitled")}`,
+        `${articleTime(a)} ${oneLine(a.publisher ?? "unknown publisher")}: ${oneLine(a.title ?? "untitled")}`,
         ...(a.url ? [oneLine(a.url)] : []),
         `tone ${a.sentiment ?? "not stated"}, expected impact ${a.impact ?? "not stated"}${a.topics.length ? `; topics ${a.topics.join(", ")}` : ""}${a.instruments.length ? `; about ${a.instruments.join(", ")}` : ""}`,
         ...(a.summary ? ["points:", indented(a.summary)] : []),

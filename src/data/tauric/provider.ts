@@ -231,6 +231,7 @@ export function tauricProvider(client: TauricClient) {
               publisher: article.publisher,
               url: article.url,
               published_at: article.article_time,
+              time_kind: article.article_time_kind,
               annotations: {
                 summary: article.annotations.summary?.join(" ") ?? null,
                 sentiment: article.annotations.sentiment,

@@ -279,6 +279,8 @@ type Article = {
   url?: string | null;
   /** When it was published, or failing that listed or obtained: the time the source dates it by. */
   published_at?: string | null;
+  /** Which time the source supplied: published, listed, or available. */
+  time_kind?: string | null;
   annotations?: { summary?: string | null; sentiment?: string | null; impact?: string | null } | null;
 };
 type ArticlePage = { articles: Article[]; next_cursor?: string | null };
