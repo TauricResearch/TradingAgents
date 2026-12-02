@@ -266,6 +266,7 @@ test("a room with a long name, label and value keeps every string whole", () => 
     metrics: [
       { label: "Tăng/giảm toàn thị trường hôm nay (HOSE + HNX + UPCoM)", value: "GIAMTYTRONGCOPHIEUXUONG40PHANTRAMNGAYMAI" },
     ],
+    details: [],
   };
   const { container } = render(<OfficeView data={{ ...office, rooms: [long] }} />);
   const card = room(container, "strategy");
