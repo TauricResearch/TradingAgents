@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="vi" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>t40 — Bảng chi tiết phòng (mockup)</title>
+<style>
+:root { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 14px; }
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #121110; --panel: #1c1a17; --panel-2: #24211c; --text: #efe9df; --muted: #a39a8c; --line: #3a342b;
+  --accent: #f0a640; --accent-bg: #3a2a12; --info: #6cb4ff;
+  --up: #4cc27f; --down: #ef6b6b; --warn: #e2a64a; --bad-bg: #3a1f1f; --warn-bg: #3a2f1c;
+}
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f7f7f5; --panel: #ffffff; --panel-2: #f1efe9; --text: #1d1d1b; --muted: #6b6b66; --line: #e2e1dc;
+  --accent: #9a5a00; --accent-bg: #fdf3e1; --info: #1f63b0;
+  --up: #187a42; --down: #c93b3b; --warn: #8a5a12; --bad-bg: #fbe9e9; --warn-bg: #fdf3e1;
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding: 16px; background: var(--bg); color: var(--text); }
+h1.doc { font-size: 16px; margin: 0 0 4px; }
+.doc-sub { color: var(--muted); font-size: 12px; margin: 0 0 12px; }
+.switch { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.chip { border: 1px solid var(--line); border-radius: 12px; padding: 3px 10px; font-size: 12px; background: transparent; color: var(--muted); cursor: pointer; }
+.chip.on { background: var(--panel); color: var(--text); border-color: var(--text); font-weight: 600; }
+.caption { color: var(--muted); font-size: 12px; margin: 6px 0 18px; max-width: 900px; }
+
+/* simulated viewport */
+.vp { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.vp.wide { width: 1100px; max-width: 100%; height: 620px; }
+.vp.narrow { width: 380px; height: 680px; }
+.fake-shell { display: grid; grid-template-columns: 180px 1fr; height: 100%; }
+.vp.narrow .fake-shell { grid-template-columns: 1fr; }
+.vp.narrow .fake-side { display: none; }
+.fake-side { background: var(--panel); border-right: 1px solid var(--line); padding: 12px; font-size: 13px; }
+.fake-side div { padding: 7px 10px; border-radius: 6px; }
+.fake-side .on { background: var(--accent-bg); color: var(--accent); font-weight: 600; border-left: 3px solid var(--accent); }
+.fake-main { overflow: hidden; }
+.fake-top { height: 48px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.fake-content { padding: 16px; }
+.office-title { margin: 0 0 12px; font-size: 18px; font-weight: 600; }
+.rooms { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px 12px; }
+.vp.narrow .rooms { grid-template-columns: 1fr; }
+
+/* room card (existing + t40) */
+.room { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 132px; padding: 0 14px 10px;
+  background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; color: var(--text); text-decoration: none; margin-top: 11px; }
+.room:hover, .room.sim-hover, .room:focus-visible, .room.sim-focus { border-color: var(--accent); background: var(--panel); }
+.room:focus-visible, .room.sim-focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+.room.room-open { border-color: var(--accent); }
+.room-tag { display: inline-block; max-width: 100%; padding: 2px 10px; background: var(--accent-bg); border: 1px solid var(--accent);
+  border-radius: 6px; color: var(--accent); font-size: 12px; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; margin: 0; }
+.room .room-tag { align-self: flex-start; margin: -11px 0 8px; }
+.metrics { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(60%); gap: 4px 10px; margin: 0; }
+.metrics dt { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.metrics dd { margin: 0; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.metrics dd.strong { font-weight: 700; }
+.up { color: var(--up); } .down { color: var(--down); } .flat { color: var(--muted); }
+.muted { color: var(--muted); font-size: 12px; }
+.room-note { margin: 8px 0 0; color: var(--warn); font-size: 12px; overflow-wrap: anywhere; }
+.room-foot { display: flex; justify-content: flex-end; margin-top: auto; padding-top: 6px; }
+.room-more { color: var(--muted); font-size: 12px; font-weight: 600; line-height: 1; }
+.room:hover .room-more, .room.sim-hover .room-more, .room:focus-visible .room-more, .room.sim-focus .room-more { color: var(--accent); text-decoration: underline; }
+.label { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin-bottom: 4px; }
+.banner { padding: 8px 12px; border-radius: 6px; margin-bottom: 8px; background: var(--warn-bg); overflow-wrap: anywhere; }
+.icon-btn { flex: none; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text); font-size: 13px; cursor: pointer; }
+
+/* ---- Room panel (t40) ---- */
+.room-panel-layer { position: absolute; inset: 0; z-index: 40; }   /* fixed in the app; absolute inside this mockup frame */
+.room-panel-scrim { position: absolute; inset: 0; background: #0008; animation: fade .18s ease-out; }
+.room-panel { position: absolute; top: 0; right: 0; bottom: 0; width: min(440px, 100%); display: flex; flex-direction: column;
+  background: var(--panel); color: var(--text); border-left: 1px solid var(--line); box-shadow: -8px 0 24px #0006;
+  animation: room-panel-in .18s ease-out; }
+.vp.narrow .room-panel { inset: 0; width: 100%; border-left: 0; box-shadow: none; }
+.room-panel-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+.room-panel-head h2 { min-width: 0; }
+.room-panel-head h2:focus { outline: none; }
+.room-panel-close { margin-left: auto; min-width: 32px; min-height: 32px; }
+.room-panel-body { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 16px 16px; overflow-wrap: anywhere; }
+.room-panel-body h3.label { margin: 16px 0 6px; font-weight: 600; }
+.room-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.room-item { display: grid; grid-template-columns: minmax(0, 1fr) auto 12px; column-gap: 8px; align-items: baseline; padding: 6px 10px;
+  border: 1px solid var(--line); border-left-width: 3px; border-radius: 6px; background: var(--panel-2); color: var(--text);
+  text-decoration: none; overflow-wrap: anywhere; }
+.room-item:hover { border-color: var(--accent); background: var(--panel); }
+.room-item.lvl-action { border-left-color: var(--down); }
+.room-item.lvl-watch { border-left-color: var(--warn); }
+.room-item-kind { grid-column: 1 / -1; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.room-item-main { min-width: 0; font-weight: 600; }
+.room-item-value { font-variant-numeric: tabular-nums; text-align: right; }
+.room-item-go { color: var(--muted); }
+.room-panel a:focus-visible, .room-panel button:focus-visible, .sim-focus-in { outline: 2px solid var(--accent); outline-offset: 2px; }
+.room-item:focus-visible, .room-item.sim-focus-in { outline-offset: -2px; }
+.room-panel-foot { padding: 12px 16px; border-top: 1px solid var(--line); display: flex; justify-content: flex-end; }
+.room-panel-open { display: inline-block; padding: 6px 14px; border: 1px solid var(--accent); border-radius: 6px; background: var(--accent-bg);
+  color: var(--accent); font-size: 13px; font-weight: 600; text-decoration: none; }
+.room-panel-open:hover { background: var(--panel-2); }
+.vp.narrow .room-panel-open { display: block; width: 100%; text-align: center; }
+.vp.narrow .room-panel-head, .vp.narrow .room-panel-body, .vp.narrow .room-panel-foot { padding-left: 12px; padding-right: 12px; }
+@keyframes room-panel-in { from { transform: translateX(24px); opacity: 0; } }
+@keyframes fade { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .room-panel, .room-panel-scrim { animation: none; transition: none; } }
+
+.cards-demo { display: grid; grid-template-columns: repeat(3, 260px); gap: 22px 16px; }
+.cards-demo figure { margin: 0; }
+.cards-demo figcaption { color: var(--muted); font-size: 12px; margin-top: 6px; }
+</style>
+</head>
+<body>
+<h1 class="doc">t40 — Bảng chi tiết phòng (mockup)</h1>
+<p class="doc-sub">Màu, cỡ chữ và chữ lấy từ <code>ui/src/styles.css</code> và dữ liệu mẫu <code>ui/src/fixtures.ts</code>. Chọn trạng thái:</p>
+
+<div class="switch" role="group" aria-label="Trạng thái">
+  <button class="chip on" data-state="wide">Màn rộng · Phòng Rủi ro</button>
+  <button class="chip" data-state="empty">Không có mục · Phòng Phân tích</button>
+  <button class="chip" data-state="many">Nhiều mục · 40 cảnh báo</button>
+  <button class="chip" data-state="stale">Dữ liệu cũ · Phòng Thị trường</button>
+  <button class="chip" data-state="narrow">Màn hẹp &lt; 900px · Phòng Tài khoản</button>
+  <button class="chip" data-state="cards">Thẻ phòng · thường / hover / focus</button>
+  <button class="chip" data-theme-toggle>Giao diện: Tối ↔ Sáng</button>
+</div>
+
+<div id="stage"></div>
+<p class="caption" id="caption"></p>
+
+<script>
+const ROOMS = {
+  risk: { name: "Phòng Rủi ro", metrics: [["Cảnh báo hôm nay", "2"], ["Cảnh báo hành động", "1", "down"], ["Khóa lệnh (KILL)", "Tắt", "flat"]],
+    open: ["#/?section=alerts", "Mở Dashboard"],
+    items: [
+      { k: "Khóa lệnh (KILL)", m: "Tắt", mc: "flat", h: "#/" },
+      { k: "Cảnh báo · Hành động", m: "TCB · theo kế hoạch cần bán", v: "13:14", lvl: "action", h: "#/chart/TCB" },
+      { k: "Cảnh báo · Theo dõi", m: "—", lvl: "watch", h: "#/" }] },
+  analysts: { name: "Phòng Phân tích", metrics: [["Báo cáo hôm nay", "0"], ["Phân tích mã hôm nay", "0"]],
+    open: ["#/control?section=reports", "Mở Điều khiển"], items: [] },
+  market: { name: "Phòng Thị trường", metrics: [["VNINDEX", "−0,88%", "down"], ["VN30", "−1,01%", "down"], ["Tăng/giảm", "0.33/0.63"]],
+    open: ["#/?section=market", "Mở Dashboard"],
+    items: [
+      { k: "Chỉ số", m: "VNINDEX", v: "1.725,36 · −0,88%", vc: "down", h: "#/" },
+      { k: "Chỉ số", m: "VN30", v: "1.846,39 · −1,01%", vc: "down", h: "#/" },
+      { k: "Độ rộng", m: "Tăng/giảm", v: "330 tăng · 630 giảm", h: "#/" },
+      { k: "Sức khỏe rổ", m: "MA50 · MA200 · tăng 20 phiên", v: "33% · 23% · 53%", h: "#/" },
+      { k: "Khối ngoại", m: "Mua/bán ròng", v: "−2,6% khối lượng", vc: "down", h: "#/" }] },
+  account: { name: "Phòng Tài khoản", metrics: [["Tổng tài sản", "11.065.919"], ["Lãi/lỗ chưa chốt", "−532.809", "down"], ["Hôm nay", "−134.850", "down"]],
+    open: ["#/account", "Mở Tài khoản"],
+    items: [
+      { k: "Tổng tài sản", m: "Vốn", v: "11.065.919", h: "#/account" },
+      { k: "Đang giữ", m: "HDB", v: "+3,18%", vc: "up", h: "#/chart/HDB" },
+      { k: "Đang giữ", m: "TCB", v: "−5,50%", vc: "down", h: "#/chart/TCB" }] },
+};
+const many = structuredClone(ROOMS.risk);
+many.metrics = [["Cảnh báo hôm nay", "40"], ["Cảnh báo hành động", "12", "down"], ["Khóa lệnh (KILL)", "Tắt", "flat"]];
+many.items = [ROOMS.risk.items[0]];
+const SYMS = ["TCB", "HDB", "MWG", "FPT", "VCB", "SSI", "HPG", "VNM"];
+for (let i = 0; i < 39; i++) {
+  const act = i % 3 === 0;
+  many.items.push({ k: act ? "Cảnh báo · Hành động" : "Cảnh báo · Theo dõi", lvl: act ? "action" : "watch",
+    m: SYMS[i % 8] + (i === 4 ? " · giá chạm vùng cắt lỗ dài dòng_rat_dai_khong_co_khoang_trang_de_xem_chu_xuong_dong_trong_khung_bang" : " · " + (act ? "theo kế hoạch cần bán" : "giá gần vùng mua")),
+    v: `${String(9 + (i % 5)).padStart(2, "0")}:${String((i * 7) % 60).padStart(2, "0")}`, h: "#/chart/" + SYMS[i % 8] });
+}
+
+const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+const card = (id, r, cls = "") => `
+  <a class="room ${cls}" data-room="${id}" href="#/office?room=${id}" onclick="return false">
+    <h3 class="room-tag">${r.name}</h3>
+    <dl class="metrics">${r.metrics.map(([l, v, c]) => `<dt>${l}</dt><dd class="${c || ""}">${v}</dd>`).join("")}</dl>
+    <div class="room-foot"><span class="room-more">Xem chi tiết</span></div>
+  </a>`;
+
+function panel(id, r, { stale = false, focusFirst = false } = {}) {
+  const list = r.items.length
+    ? `<h3 class="label" id="room-panel-items">Mục (${r.items.length})</h3>
+       <ul class="room-items" aria-labelledby="room-panel-items">${r.items.map((d, i) => `
+         <li><a class="room-item${d.lvl ? " lvl-" + d.lvl : ""}${focusFirst && i === 1 ? " sim-focus-in" : ""}" href="${d.h}" onclick="return false">
+           <span class="room-item-kind">${d.k}</span>
+           <span class="room-item-main ${d.mc || ""}">${esc(d.m)}</span>
+           ${d.v ? `<span class="room-item-value ${d.vc || ""}">${d.v}</span>` : "<span></span>"}
+           <span class="room-item-go" aria-hidden="true">›</span>
+         </a></li>`).join("")}</ul>`
+    : `<p class="muted room-items-empty">Chưa có mục nào</p>`;
+  return `
+  <div class="room-panel-layer">
+    <div class="room-panel-scrim" title="Bấm nền để đóng"></div>
+    <div class="room-panel" role="dialog" aria-modal="true" aria-labelledby="room-panel-h" data-room="${id}">
+      <header class="room-panel-head">
+        <h2 id="room-panel-h" class="room-tag" tabindex="-1">${r.name}</h2>
+        <span class="muted">Cập nhật lúc 13:14 ngày 06/11</span>
+        <button type="button" class="icon-btn room-panel-close" aria-label="Đóng">✕</button>
+      </header>
+      <div class="room-panel-body">
+        ${stale ? `<div class="banner" role="status">Số liệu có thể đã cũ — lần tải được cuối lúc 13:14.</div>` : ""}
+        <dl class="metrics">${r.metrics.map(([l, v, c]) => `<dt>${l}</dt><dd class="${c || ""}">${v}</dd>`).join("")}</dl>
+        ${list}
+      </div>
+      <footer class="room-panel-foot"><a class="room-panel-open" href="${r.open[0]}" onclick="return false">${r.open[1]}</a></footer>
+    </div>
+  </div>`;
+}
+
+function office(openId, r, narrow, opts) {
+  const cards = ["market", "risk", "account", "analysts"].map((id) => card(id, ROOMS[id], id === openId ? "room-open" : "")).join("");
+  return `
+  <div class="vp ${narrow ? "narrow" : "wide"}">
+    <div class="fake-shell">
+      <div class="fake-side"><div class="on">Văn phòng AI</div><div>Dashboard</div><div>Điều khiển</div><div>Backtest</div><div>Tài khoản</div></div>
+      <div class="fake-main"><div class="fake-top"></div>
+        <div class="fake-content"><h1 class="office-title">Văn phòng AI</h1><section class="rooms" aria-label="Các phòng">${cards}</section></div>
+      </div>
+    </div>
+    ${panel(openId, r, opts)}
+  </div>`;
+}
+
+const STATES = {
+  wide: () => [office("risk", ROOMS.risk, false, { focusFirst: true }),
+    "S1 · #/office?room=risk, khung nhìn ≥ 900px. Ngăn kéo bám phải, rộng min(440px, 100%); nền #0008 phủ cả thanh bên và thanh trên (inert). Thẻ đang mở có viền cam (room-open). Mục thứ 2 đang có focus (vòng cam bên trong). Tab: ✕ → 3 mục → “Mở Dashboard” → ✕."],
+  empty: () => [office("analysts", ROOMS.analysts, false),
+    "S3 · details rỗng: không có “Mục (0)” và không có danh sách; một dòng “Chưa có mục nào”. Tab quay giữa ✕ và “Mở Điều khiển”."],
+  many: () => [office("risk", many, false),
+    "40 mục: chỉ thân bảng cuộn; tên phòng, ✕ và “Mở Dashboard” luôn thấy. Chuỗi dài không có khoảng trắng (mục 6) xuống dòng trong khung, không có thanh cuộn ngang."],
+  stale: () => [office("market", ROOMS.market, false, { stale: true }),
+    "S4 · lần tải lại lỗi khi bảng mở: giữ số cũ, dải “Số liệu có thể đã cũ — …” (role=status) ở đầu thân bảng. Đủ 5 kind của Phòng Thị trường."],
+  narrow: () => [office("account", ROOMS.account, true),
+    "S2 · khung nhìn < 900px (@media max-width: 899.98px): bảng phủ toàn màn hình (inset: 0), “Mở Tài khoản” rộng hết chân bảng, ✕ tối thiểu 32×32px."],
+  cards: () => [`<div class="cards-demo">
+      <figure>${card("risk", ROOMS.risk)}<figcaption>Thường: “Xem chi tiết” màu --muted</figcaption></figure>
+      <figure>${card("risk", ROOMS.risk, "sim-hover")}<figcaption>Hover: viền --accent, nền --panel, chữ cam gạch chân</figcaption></figure>
+      <figure>${card("risk", ROOMS.risk, "sim-focus")}<figcaption>Focus bàn phím: thêm outline 2px --accent, offset 2px</figcaption></figure>
+    </div>`,
+    "Thẻ phòng: mũi tên → được thay bằng chữ “Xem chi tiết” (là một phần tên truy cập). href = #/office?room=<id> ở cả 3D và Phẳng."],
+};
+
+function show(state) {
+  const [html, cap] = STATES[state]();
+  document.getElementById("stage").innerHTML = html;
+  document.getElementById("caption").textContent = cap;
+  document.querySelectorAll("[data-state]").forEach((b) => b.classList.toggle("on", b.dataset.state === state));
+}
+document.querySelectorAll("[data-state]").forEach((b) => b.addEventListener("click", () => show(b.dataset.state)));
+document.querySelector("[data-theme-toggle]").addEventListener("click", () => {
+  const h = document.documentElement;
+  h.dataset.theme = h.dataset.theme === "dark" ? "light" : "dark";
+});
+show("wide");
+</script>
+</body>
+</html>
