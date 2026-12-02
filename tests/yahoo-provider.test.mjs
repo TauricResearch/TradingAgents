@@ -70,7 +70,10 @@ for (const [input, symbol, exchange, currency, exchangeTimezoneName] of listings
     assert.equal(quote.session_date, currency === "CNY" || currency === "HKD" ? "2026-12-01" : "2026-11-30");
 
     const history = await priceHistory.daily(input, month);
-    assert.deepEqual(history.bars.map((bar) => bar.date), ["2026-11-30", "2026-12-01"]);
+    assert.deepEqual(
+      history.bars.map((bar) => bar.date),
+      ["2026-11-30", "2026-12-01"],
+    );
     assert.equal(history.instrument.currency, currency);
     assert.equal(history.price_basis, "split_dividend_adjusted");
     assert.deepEqual(history.bars[0], {
@@ -86,7 +89,10 @@ for (const [input, symbol, exchange, currency, exchangeTimezoneName] of listings
     assert.equal(history.coverage.missing_sessions, 1);
 
     const annual = await priceHistory.daily(input, year);
-    assert.deepEqual(annual.bars.map((bar) => bar.date), ["2026-01-05", "2026-11-30", "2026-12-01"]);
+    assert.deepEqual(
+      annual.bars.map((bar) => bar.date),
+      ["2026-01-05", "2026-11-30", "2026-12-01"],
+    );
     assert.deepEqual(periodStarts, [month.from, year.from]);
   });
 }
