@@ -217,14 +217,14 @@ export default function Control() {
   const [hasApiKey, setHasApiKey] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reportsSettled, setReportsSettled] = useState(false);
+  const [reveal, setReveal] = useState<{ name: string } | null>(null);
+  const ready = status !== null;
   const { params, query } = useHashParams();
   const linkedReport = params.get("report");
   const linkedFilter = FILTERS.find((f) => f === params.get("filter"));
   const appliedReportQuery = useRef<string | null>(null);
   const openedByLink = useRef(false);
   const watchedRun = useRef(false);
-  const [reveal, setReveal] = useState<{ name: string } | null>(null);
-  const ready = status !== null;
 
   // The row exists only once the screen is up, which may be after the list arrives.
   useEffect(() => {

@@ -50,11 +50,11 @@ describe("control deep links", () => {
   });
   afterEach(() => { cleanup(); vi.useRealTimers(); window.location.hash = ""; });
 
-  test("AC-8 report opens and loads its content, no scroll/focus", async () => {
+  test("AC-8 report opens and loads its content, row revealed (t38), no focus", async () => {
     setup("#/control?report=b.md");
     await waitFor(() => expect(api.getReportContent).toHaveBeenCalledWith("b.md"));
     expect(await screen.findByText("Nội dung")).toBeInTheDocument();
-    expect(scroll).not.toHaveBeenCalled();
+    await waitFor(() => expect(scroll).toHaveBeenCalledTimes(1));
     expect(document.activeElement).toBe(document.body);
   });
 
@@ -225,7 +225,7 @@ describe("control deep links", () => {
     await waitFor(() => expect(api.getReportContent).toHaveBeenCalledWith("a.md"));
     act(() => { window.location.hash = "#/control?report=b.md"; window.dispatchEvent(new HashChangeEvent("hashchange")); });
     await waitFor(() => expect(api.getReportContent).toHaveBeenCalledWith("b.md"));
-    expect(scroll).not.toHaveBeenCalled();
+    await waitFor(() => expect(scroll).toHaveBeenCalledTimes(2));
   });
 
   test("AC-17 invalid section does not move focus off the user's element", async () => {

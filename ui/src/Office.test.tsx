@@ -39,7 +39,7 @@ test("the eight rooms are links in the backend's order, with their names and des
   for (const r of office.rooms) {
     const card = room(container, r.id);
     expect(card.tagName).toBe("A");
-    expect(card).toHaveAttribute("href", r.href);
+    expect(card).toHaveAttribute("href", `#/office?room=${r.id}`);
     expect(within(card).getByRole("heading", { level: 3 })).toHaveTextContent(r.name);
     expect([...card.querySelectorAll("dt")].map((d) => d.textContent)).toEqual(r.metrics.map((m) => m.label));
     const desks = card.querySelector(".room-foot > .desks")!;
@@ -47,7 +47,8 @@ test("the eight rooms are links in the backend's order, with their names and des
     expect(desks.querySelectorAll(".desk")).toHaveLength(3);
     for (const d of desks.querySelectorAll(".desk")) expect(d.querySelectorAll(".desk-screen")).toHaveLength(1);
     expect(desks.querySelector("a, button, [tabindex]")).toBeNull();
-    expect(card.querySelector(".room-foot > .arrow")).toHaveTextContent("→");
+    expect(card.querySelector(".room-foot > .room-more")).toHaveTextContent("Xem chi tiết");
+    expect(card.querySelector(".arrow")).toBeNull();
   }
   expect(screen.getByRole("heading", { level: 3, name: "Phòng Tin tức" })).toBeInTheDocument();
   expect(screen.getByRole("heading", { level: 3, name: "Phòng Bull & Bear" })).toBeInTheDocument();
