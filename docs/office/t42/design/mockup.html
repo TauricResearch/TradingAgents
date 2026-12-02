@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>t42 — Cần chú ý và Đang diễn ra trỏ đúng đích (mockup)</title>
+<style>
+  :root { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 14px;
+    --bg: #121110; --panel: #1c1a17; --panel-2: #24211c; --text: #efe9df; --muted: #a39a8c; --line: #3a342b;
+    --accent: #f0a640; --accent-bg: #3a2a12; --info: #6cb4ff;
+    --up: #4cc27f; --down: #ef6b6b; --warn: #e2a64a; --bad-bg: #3a1f1f; --warn-bg: #3a2f1c; }
+  :root[data-theme="light"] { --bg: #f7f7f5; --panel: #ffffff; --panel-2: #f1efe9; --text: #1d1d1b; --muted: #6b6b66;
+    --line: #e2e1dc; --accent: #9a5a00; --accent-bg: #fdf3e1; --info: #1f63b0;
+    --up: #187a42; --down: #c93b3b; --warn: #8a5a12; --bad-bg: #fbe9e9; --warn-bg: #fdf3e1; }
+  body { margin: 0; padding: 20px; background: var(--bg); color: var(--text); }
+  h1 { font-size: 18px; margin: 0 0 4px; } .muted { color: var(--muted); }
+  .bar { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0 18px; }
+  button { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+  button[aria-pressed="true"] { background: var(--accent-bg); border-color: var(--accent); }
+  .grid { display: grid; grid-template-columns: minmax(300px, 380px) 1fr; gap: 16px; align-items: start; }
+  @media (max-width: 899.98px) { .grid { grid-template-columns: 1fr; } }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+  .room-tag { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 8px; }
+  .att-list { display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow-y: auto; list-style: none; margin: 0; padding: 0; }
+  .att { display: flex; gap: 6px; padding: 6px 10px; border-left: 3px solid; border-radius: 6px; color: var(--text); text-decoration: none; overflow-wrap: anywhere; }
+  .att-bad { background: var(--bad-bg); border-left-color: var(--down); }
+  .att-warn { background: var(--warn-bg); border-left-color: var(--warn); }
+  .att-bad .sym { color: var(--down); font-weight: 700; } .att-warn .sym { color: var(--warn); font-weight: 700; }
+  .att-empty .ok { color: var(--up); }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .ticker { display: flex; align-items: center; height: 36px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin-top: 16px; }
+  .ticker-tag { display: flex; flex: none; align-items: center; gap: 6px; height: 100%; padding: 0 12px; margin: 0; font-size: 12px; text-transform: uppercase; color: var(--muted); border-right: 1px solid var(--line); }
+  .ticker-tag::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--down); }
+  .ticker-view { flex: 1; min-width: 0; overflow-x: auto; }
+  .ticker-track { display: flex; width: max-content; margin: 0; padding: 0; list-style: none; line-height: 34px; }
+  .ticker-track li { max-width: 48ch; padding: 0 14px; border-right: 1px solid var(--line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ticker-track a { color: var(--text); text-decoration: none; }
+  .ticker-track .t { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .ticker-empty { padding: 0 14px; }
+  /* Annotation only: not part of the product. Shows the hover tooltip and the target. */
+  .note { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+  th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  code { font-size: 12px; color: var(--info); }
+  .hint { position: relative; }
+  .hint[data-show]::after { content: attr(title); position: absolute; left: 24px; top: 100%; z-index: 2; margin-top: 2px;
+    background: #ffffe1; color: #1d1d1b; border: 1px solid #888; font-size: 12px; padding: 2px 6px; white-space: nowrap; }
+  .dialog { margin-top: 16px; border: 1px solid var(--accent); }
+</style>
+</head>
+<body>
+<h1>t42 — Cần chú ý và Đang diễn ra trỏ đúng đích</h1>
+<p class="muted">Màn Văn phòng AI. Chữ và màu không đổi; mỗi mục có <code>href</code> đúng đích và <code>title</code> mô tả nơi sẽ mở.
+  Ô vàng nhạt mô phỏng tooltip gốc của trình duyệt khi rê chuột (mockup luôn hiện để dễ xem).</p>
+
+<div class="bar" role="group" aria-label="Trạng thái mockup">
+  <button type="button" data-state="full" aria-pressed="true">Đủ loại mục</button>
+  <button type="button" data-state="empty" aria-pressed="false">Rỗng</button>
+  <button type="button" data-state="old" aria-pressed="false">Dữ liệu cũ (không có title)</button>
+  <button type="button" data-state="room" aria-pressed="false">Sau khi bấm KILL</button>
+  <button type="button" id="theme" aria-pressed="false">Giao diện sáng</button>
+</div>
+
+<div class="grid">
+  <div>
+    <section class="panel" aria-labelledby="att-h">
+      <h2 id="att-h" class="room-tag">Cần chú ý</h2>
+      <div id="att"></div>
+    </section>
+    <section class="panel dialog" id="room" hidden aria-label="Phòng Rủi ro">
+      <h2 class="room-tag" style="color:var(--text)">Phòng Rủi ro</h2>
+      <p class="muted" style="margin:0">Hash: <code>#/office?room=risk</code> — bảng chi tiết (RoomPanel, t40) mở trên màn Văn phòng AI, focus ở tiêu đề. Đóng (✕ / Esc) thì về <code>#/office</code>.</p>
+    </section>
+  </div>
+  <section class="panel" aria-label="Bảng đích">
+    <h2 class="room-tag">Đích của từng mục</h2>
+    <table id="map"><thead><tr><th>Mục</th><th>href</th><th>title</th></tr></thead><tbody></tbody></table>
+  </section>
+</div>
+
+<section class="ticker" aria-labelledby="tick-h">
+  <h2 id="tick-h" class="ticker-tag">Đang diễn ra</h2>
+  <div class="ticker-view" id="tick"></div>
+</section>
+<p class="note" id="tick-note"></p>
+
+<script>
+  const ATT = [
+    ["bad", "Phiên TCBS đã hết hạn — đăng nhập lại", "#/control?section=login", "Mở Điều khiển: khối đăng nhập TCBS"],
+    ["bad", "Quét lỗi 3 lần liên tiếp: timeout", "#/control?section=run", "Mở Điều khiển: khối nút lệnh"],
+    ["bad", "KILL đang bật — không mua mới", "#/office?room=risk", "Mở bảng Phòng Rủi ro"],
+    ["bad", "Lệnh morning lỗi: LLM không trả lời", "#/control?section=run", "Mở Điều khiển: khối nút lệnh"],
+    ["warn", "Không đọc được tài khoản (401)", "#/control", "Mở Điều khiển"],
+    ["warn", "Số liệu cũ: lần quét thành công cuối lúc 10:42", "#/office?room=market", "Mở bảng Phòng Thị trường"],
+    ["warn", "TCB: theo kế hoạch cần bán", "#/chart/TCB", "Mở biểu đồ TCB"],
+    ["warn", "fpt.vn: chạm cắt lỗ", "#/chart/FPT", "Mở biểu đồ FPT"],
+    ["warn", "VNINDEX: giảm quá 2%", "#/office?room=market", "Mở bảng Phòng Thị trường"],
+  ];
+  const ACT = [
+    ["13:20", "Lệnh evening đã xong", "#/control?section=run", "Mở Điều khiển: khối nút lệnh"],
+    ["13:14", "TCB: theo kế hoạch cần bán", "#/chart/TCB", "Mở biểu đồ TCB"],
+    ["13:05", "Bắt đầu lệnh evening", "#/control?section=run", "Mở Điều khiển: khối nút lệnh"],
+    ["09:30", "Báo cáo phân tích FPT", "#/control?report=FPT.VN_2026-12-02_09-30-00.md", "Mở báo cáo FPT.VN_2026-12-02_09-30-00.md"],
+    ["08:15", "Báo cáo Bao cao & ghi chu.md", "#/control?report=Bao%20cao%20%26%20ghi%20chu.md", "Mở báo cáo Bao cao & ghi chu.md"],
+    ["—", "VN30: biến động mạnh", "#/office?room=market", "Mở bảng Phòng Thị trường"],
+  ];
+  const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+
+  function render(state) {
+    const withTitle = state !== "old";
+    const att = state === "empty" ? [] : ATT;
+    const act = state === "empty" ? [] : ACT;
+    document.getElementById("att-h").textContent = "Cần chú ý" + (att.length ? ` (${att.length})` : "");
+    document.getElementById("att").innerHTML = att.length === 0
+      ? '<p class="muted att-empty"><span class="ok" aria-hidden="true">✓</span> Không có gì cần chú ý</p>'
+      : '<ul class="att-list">' + att.map(([lv, text, href, title], i) =>
+          `<li><a class="att att-${lv}${withTitle && i === 2 ? " hint" : ""}"${withTitle && i === 2 ? " data-show" : ""} href="${esc(href)}"${withTitle ? ` title="${esc(title)}"` : ""}>` +
+          `<span class="sym" aria-hidden="true">${lv === "bad" ? "!" : "•"}</span><span>` +
+          `<span class="sr-only">${lv === "bad" ? "Nghiêm trọng: " : "Lưu ý: "}</span>${esc(text)}</span></a></li>`).join("") + "</ul>";
+    document.getElementById("tick").innerHTML = act.length === 0
+      ? '<span class="muted ticker-empty">Chưa có hoạt động hôm nay</span>'
+      : '<ul class="ticker-track">' + act.map(([t, text, href, title]) => {
+          const full = `${t} · ${text}` + (withTitle ? ` — ${title}` : "");
+          return `<li><a href="${esc(href)}" title="${esc(full)}"><span class="t">${t}</span> · ${esc(text)}</a></li>`;
+        }).join("") + "</ul>";
+    document.getElementById("tick-note").textContent = act.length
+      ? `Rê chuột lên mục 13:14 hiện: "${act[1][0]} · ${act[1][1]}${withTitle ? " — " + act[1][3] : ""}"`
+      : "";
+    document.querySelector("#map tbody").innerHTML = ATT.concat(ACT.map(([, text, href, title]) => ["", "Đang diễn ra: " + text, href, title]))
+      .map(([, text, href, title]) => `<tr><td>${esc(text)}</td><td><code>${esc(href)}</code></td><td>${withTitle ? esc(title) : '<span class="muted">(không có)</span>'}</td></tr>`).join("");
+    document.getElementById("room").hidden = state !== "room";
+  }
+  document.querySelectorAll("[data-state]").forEach((b) => b.addEventListener("click", () => {
+    document.querySelectorAll("[data-state]").forEach((o) => o.setAttribute("aria-pressed", String(o === b)));
+    render(b.dataset.state);
+  }));
+  document.getElementById("theme").addEventListener("click", (e) => {
+    const light = document.documentElement.dataset.theme !== "light";
+    if (light) document.documentElement.dataset.theme = "light"; else delete document.documentElement.dataset.theme;
+    e.currentTarget.setAttribute("aria-pressed", String(light));
+  });
+  document.addEventListener("click", (e) => { const a = e.target.closest("a"); if (a) e.preventDefault(); });
+  render("full");
+</script>
+</body>
+</html>
