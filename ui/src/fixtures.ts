@@ -67,10 +67,10 @@ export const office: OfficeData = {
     { id: "tcbs", name: "Đăng nhập TCBS", state: "ready", detail: null },
     { id: "docgraph", name: "DocGraph", state: "off", detail: null },
   ],
-  attention: [{ level: "bad", text: "Lệnh research lỗi: LLM timeout", href: "#/control" }],
+  attention: [{ level: "bad", text: "Lệnh research lỗi: LLM timeout", href: "#/control?section=run", title: "Mở Điều khiển: khối nút lệnh" }],
   activity: [
-    { at: "13:14", text: "TCB: theo kế hoạch cần bán", href: "#/chart/TCB" },
-    { at: "09:05", text: "Báo cáo research FPT", href: "#/control" },
+    { at: "13:14", text: "TCB: theo kế hoạch cần bán", href: "#/chart/TCB", title: "Mở biểu đồ TCB" },
+    { at: "09:05", text: "Báo cáo research FPT", href: "#/control?section=run", title: "Mở Điều khiển: khối nút lệnh" },
   ],
   llm: { provider: "anthropic", deep: "claude-opus-5-5", quick: "claude-sonnet-5-5" },
   host: "127.0.0.1 · trên máy này",
