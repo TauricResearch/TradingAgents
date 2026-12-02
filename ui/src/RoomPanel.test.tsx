@@ -201,6 +201,7 @@ test("Back closes through hashchange and Forward reopens (AC-16)", async () => {
   await waitFor(() => expect(dialog()).toBeInTheDocument());
   act(() => history.back());
   await waitFor(() => expect(dialog()).toBeNull());
+  expect(document.activeElement).toBe(card("market"));
   act(() => history.forward());
   await waitFor(() => expect(dialog()).toHaveAccessibleName("Phòng Thị trường"));
 });
