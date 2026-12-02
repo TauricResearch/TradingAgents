@@ -220,4 +220,19 @@ describe("control deep links", () => {
     unmount();
     expect(el.classList.contains("deep-target")).toBe(false);
   });
+  test("AC-36 hashchange to another report selects it", async () => {
+    setup("#/control?report=a.md");
+    await waitFor(() => expect(api.getReportContent).toHaveBeenCalledWith("a.md"));
+    act(() => { window.location.hash = "#/control?report=b.md"; window.dispatchEvent(new HashChangeEvent("hashchange")); });
+    await waitFor(() => expect(api.getReportContent).toHaveBeenCalledWith("b.md"));
+    expect(scroll).not.toHaveBeenCalled();
+  });
+
+  test("AC-17 invalid section does not move focus off the user's element", async () => {
+    setup("#/control?section=foo");
+    const input = await screen.findByPlaceholderText("Mã, VD: TCB.VN");
+    input.focus();
+    await screen.findByText("VN30");
+    expect(document.activeElement).toBe(input);
+  });
 });
