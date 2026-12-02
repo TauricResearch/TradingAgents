@@ -228,3 +228,4 @@ reports/
 # The web UI's npm install and build
 ui/node_modules/
 ui/dist/
+/node_modules/
