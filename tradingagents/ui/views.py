@@ -589,29 +589,43 @@ def _agents(scan: dict, tcbs: dict, docgraph: dict, run: dict | None) -> list[di
     return agents
 
 
+_MARKET_LINK = ("#/office?room=market", "Mở bảng Phòng Thị trường")
+_RUN_LINK = ("#/control?section=run", "Mở Điều khiển: khối nút lệnh")
+
+
+def _alert_link(a: dict, indices: dict) -> tuple[str, str]:
+    """Where an alert opens: its listing's chart, or the market room for an index or a code the chart
+    route does not take."""
+    code = str(a.get("symbol") or "").upper().split(".")[0]
+    if not code or code in _INDEX_CODES or code in indices or not re.fullmatch(r"[A-Z0-9]+", code):
+        return _MARKET_LINK
+    return f"#/chart/{code}", f"Mở biểu đồ {code}"
+
+
 def _attention(o: dict, run: dict | None, killed: bool) -> list[dict]:
     """What needs a person: the failures first, then the warnings."""
     scan, out = o["scan"], []
 
-    def add(level: str, text: str, href: str) -> None:
-        out.append({"level": level, "text": text, "href": href})
+    def add(level: str, text: str, href: str, title: str) -> None:
+        out.append({"level": level, "text": text, "href": href, "title": title})
 
     if o["tcbs"]["expired"]:
-        add("bad", "Phiên TCBS đã hết hạn — đăng nhập lại", "#/control")
+        add("bad", "Phiên TCBS đã hết hạn — đăng nhập lại", "#/control?section=login",
+            "Mở Điều khiển: khối đăng nhập TCBS")
     if scan.get("red"):
-        add("bad", f"Quét lỗi {scan.get('failures')} lần liên tiếp: {scan.get('error')}", "#/control")
+        add("bad", f"Quét lỗi {scan.get('failures')} lần liên tiếp: {scan.get('error')}", *_RUN_LINK)
     if killed:
-        add("bad", "KILL đang bật — không mua mới", "#/")
+        add("bad", "KILL đang bật — không mua mới", "#/office?room=risk", "Mở bảng Phòng Rủi ro")
     if run and run.get("status") == "error":
-        add("bad", f"Lệnh {run.get('command')} lỗi: {run.get('error')}", "#/control")
+        add("bad", f"Lệnh {run.get('command')} lỗi: {run.get('error')}", *_RUN_LINK)
     if scan.get("book_error"):
-        add("warn", f"Không đọc được tài khoản ({scan['book_error']})", "#/control")
+        add("warn", f"Không đọc được tài khoản ({scan['book_error']})", "#/control", "Mở Điều khiển")
     if scan.get("stale"):
         last = f"lần quét thành công cuối lúc {scan['last_ok']}" if scan.get("last_ok") else "chưa quét được lần nào"
-        add("warn", f"Số liệu cũ: {last}", "#/")
+        add("warn", f"Số liệu cũ: {last}", *_MARKET_LINK)
     for a in o["alerts"]:
         if a.get("level") == "action":
-            add("warn", f"{a.get('symbol')}: {a.get('message')}", _href(a.get("symbol"), o["indices"]))
+            add("warn", f"{a.get('symbol')}: {a.get('message')}", *_alert_link(a, o["indices"]))
     return out
 
 
@@ -620,7 +634,7 @@ def _report_activity(r: dict) -> dict:
     text = {"research": f"Báo cáo phân tích {r['ticker']}", "ranking": f"Xếp hạng {r['basket']}",
             "morning": f"Báo cáo sáng {r['basket']}", "evening": f"Báo cáo chiều {r['basket']}"}
     return {"at": _report_time(r["name"]) or "", "text": text.get(r["type"], f"Báo cáo {r['name']}"),
-            "href": "#/control"}
+            "href": _report_href(r["name"]), "title": f"Mở báo cáo {r['name']}"}
 
 
 def _activity(o: dict, today: list[dict], run: dict | None) -> list[dict]:
@@ -628,14 +642,17 @@ def _activity(o: dict, today: list[dict], run: dict | None) -> list[dict]:
     items = []
     if run and run.get("command"):
         command = run["command"]
+        href, title = _RUN_LINK
         if run.get("finished_at"):      # listed before the start: the newer of the two within one minute
             text = (f"Lệnh {command} lỗi: {run.get('error')}" if run.get("status") == "error"
                     else f"Lệnh {command} đã xong")
-            items.append({"at": run["finished_at"], "text": text, "href": "#/control"})
+            items.append({"at": run["finished_at"], "text": text, "href": href, "title": title})
         if run.get("started_at"):
-            items.append({"at": run["started_at"], "text": f"Bắt đầu lệnh {command}", "href": "#/control"})
-    items += [{"at": a.get("at") or "", "text": f"{a.get('symbol')}: {a.get('message')}",
-               "href": _href(a.get("symbol"), o["indices"])} for a in o["alerts"]]
+            items.append({"at": run["started_at"], "text": f"Bắt đầu lệnh {command}", "href": href, "title": title})
+    for a in o["alerts"]:
+        href, title = _alert_link(a, o["indices"])
+        items.append({"at": a.get("at") or "", "text": f"{a.get('symbol')}: {a.get('message')}",
+                      "href": href, "title": title})
     items += [_report_activity(r) for r in today]
     return sorted(items, key=lambda i: i["at"], reverse=True)[:_ACTIVITY_LIMIT]
 
