@@ -47,9 +47,12 @@ const PROMPT = "› ";
 /** Labels wider than this (a session's question) do not push the notes' column further. */
 const NOTE_COLUMN_MAX = 40;
 
-/** The rows the step takes at most: title, body, hint (a list: a blank row and its detail before the hint). */
+/**
+ * The rows the step takes at most: title, body, hint (a field: a blank row before its input; a list: a blank
+ * row and its detail before the hint).
+ */
 export function formHeight(step: FormStep, columns: number): number {
-  if (step.kind === "field") return titleRows(step.title, columns) + 2;
+  if (step.kind === "field") return titleRows(step.title, columns) + 3;
   if (step.kind === "question") return 1 + (step.header ? 1 : 0) + step.question.options.length + 1 + 1 + 1;
   const shown = Math.max(1, Math.min(PICKER_ROWS, shownOptions(step.picker).length));
   const described = step.picker.options.some((option) => option.detail);
@@ -88,9 +91,10 @@ export function Form({ step, rows }: { step: FormStep; rows: number }) {
     const { text, cursor } = step.shown;
     return (
       <Box flexDirection="column">
-        {rows >= 3 ? (
-          // A field's title wraps rather than cut, so an address it ends with stays whole.
-          <Box paddingLeft={2}>
+        {rows >= 4 ? (
+          // A field's title wraps rather than cut, so an address it ends with stays whole; a blank row
+          // sets it apart from the input, as a list's title is from its options.
+          <Box paddingLeft={2} marginBottom={1}>
             <Text {...roles.title}>{step.title}</Text>
           </Box>
         ) : null}

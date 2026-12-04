@@ -165,10 +165,14 @@ function lookUp(
   const where = () => (walked ? `${walked} in ${id}` : id);
   for (const [, field, index, from, to] of path.matchAll(PART)) {
     if (from !== undefined && to !== undefined) {
-      if (!Array.isArray(value)) return fail(`${where()} is not a list to slice`);
+      // A list by its values, a text by its characters.
+      if (!Array.isArray(value) && typeof value !== "string")
+        return fail(`${where()} is not a list or a text to slice`);
       const part = value.slice(from === "" ? undefined : Number(from), to === "" ? undefined : Number(to));
-      if (!part.length)
-        return fail(`the slice [${from}:${to}] of ${where()} (${value.length} values) is empty`);
+      if (!part.length) {
+        const size = typeof value === "string" ? `${value.length} characters` : `${value.length} values`;
+        return fail(`the slice [${from}:${to}] of ${where()} (${size}) is empty`);
+      }
       value = part;
       walked += `[${from}:${to}]`;
       continue;

@@ -23,6 +23,8 @@ export function renderResult(result: {
   render?: (payload: never, at: { id?: string; room: number }) => string[];
   /** The characters the text may take; the model's own budget unless set. */
   room?: number;
+  /** The recorded result this one shows again (the evidence tool's), where the rest of a cut text is read. */
+  of?: string;
 }): string {
   const room = result.room ?? CALLS.textChars;
   const { id, provenance, payload } = result;
@@ -47,8 +49,18 @@ export function renderResult(result: {
   const columns = (result.table ?? []).filter((name) => Array.isArray(fields[name]));
   for (const [key, value] of Object.entries(fields)) {
     if (value === undefined || columns.includes(key)) continue;
+    const left = room - head.join("\n").length - 1;
+    const at = id ?? result.of;
     if (Array.isArray(value) && value.every((item) => typeof item === "string")) {
       if (value.length) head.push(`${key}:`, ...value.map((item) => `- ${item}`));
+    } else if (typeof value === "string" && at && key.length + 2 + value.length > left) {
+      // A text too long for the room is cut where it would overflow, and the note names the call that reads on.
+      const note = (cut: number, path: string) =>
+        `[cut: ${cut} of ${value.length} characters not shown; the rest: evidence with id ${at}, path ${path}]`;
+      // Room for the note at its longest: both of its numbers at their largest.
+      const longest = note(value.length, restOf(key, value.length)).length;
+      const shown = Math.max(0, left - key.length - 2 - longest - 1);
+      head.push(`${key}: ${value.slice(0, shown)}`, note(value.length - shown, restOf(key, shown)));
     } else head.push(`${key}: ${scalar(value)}`);
   }
   if (!columns.length) return head.join("\n");
@@ -71,6 +83,12 @@ function number(value: number): string {
   return Number.isFinite(value) && !Number.isInteger(value)
     ? String(Number(value.toPrecision(15)))
     : String(value);
+}
+
+/** The path to a text's characters after the first `shown` of those at `path`: a range from its start moves on. */
+function restOf(path: string, shown: number): string {
+  const from = /\[(\d+):\]$/.exec(path);
+  return from ? `${path.slice(0, from.index)}[${Number(from[1]) + shown}:]` : `${path}[${shown}:]`;
 }
 
 function scalar(value: unknown): string {

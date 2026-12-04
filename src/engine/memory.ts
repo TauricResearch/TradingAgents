@@ -131,6 +131,7 @@ export class Memory {
         "Save a durable fact the user stated about themselves (a holding, a preference, their horizon or constraints) so later sessions know it. Never save market facts: those come from tools at the date asked.",
       input: z.object({ text: z.string().trim().min(3).max(MEMORY.noteChars) }),
       kind: "control",
+      runsAtCap: true,
       parallelSafe: false,
       run: async ({ text }) => {
         await this.append("notes.jsonl", {
@@ -170,6 +171,7 @@ export class Memory {
           .describe("What the rating rests on, in a few sentences"),
       }),
       kind: "control",
+      runsAtCap: true,
       parallelSafe: false,
       run: async ({ instrument, rating, horizon, thesis }) => {
         staged = {

@@ -279,6 +279,8 @@ type Article = {
   url?: string | null;
   /** When it was published, or failing that listed or obtained: the time the source dates it by. */
   published_at?: string | null;
+  /** What `published_at` is: the publication time, or failing one, when it was listed or obtained. */
+  time_kind?: string | null;
   annotations?: { summary?: string | null; sentiment?: string | null; impact?: string | null } | null;
 };
 type ArticlePage = { articles: Article[]; next_cursor?: string | null };
@@ -346,8 +348,6 @@ export const NEWS_IMPACTS = ["high", "medium", "low"] as const;
 type ArticleDetail = Article & {
   /** When the source made the article available. */
   available_at: string | null;
-  /** What `published_at` is: the publication time, or failing one, when it was listed or obtained. */
-  time_kind: string | null;
   word_count?: number | null;
   topics: string[];
   instruments: string[];

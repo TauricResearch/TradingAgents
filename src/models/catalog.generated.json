@@ -94,27 +94,13 @@
       "max"
     ]
   },
-  "google/gemini-4-argon": {
-    "name": "Gemini 4 Argon",
-    "context": 1048576,
-    "output": 32768,
-    "cost": {
-      "input": 2,
-      "output": 10
-    },
-    "reasoning": [
-      "low",
-      "medium",
-      "high"
-    ]
-  },
   "google/gemini-4-carbon": {
     "name": "Gemini 4 Carbon",
     "context": 1048576,
     "output": 32768,
     "cost": {
-      "input": 2,
-      "output": 10
+      "input": 4,
+      "output": 20
     },
     "reasoning": [
       "low",
@@ -255,13 +241,13 @@
       "max"
     ]
   },
-  "openrouter/google/gemini-4-argon": {
-    "name": "Gemini 4 Argon",
+  "openrouter/google/gemini-4-carbon": {
+    "name": "Gemini 4 Carbon",
     "context": 1048576,
-    "output": 32768,
+    "output": 65536,
     "cost": {
-      "input": 2,
-      "output": 10
+      "input": 4,
+      "output": 20
     },
     "reasoning": [
       "low",

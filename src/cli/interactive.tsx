@@ -138,6 +138,9 @@ export async function openChat(wiring: ChatWiring): Promise<OpenChat> {
   // The welcome starts at the top: the visible screen is erased (ED 2) and the cursor homed (CUP). The
   // scrollback is left as it is.
   process.stdout.write("\u001b[2J\u001b[H");
+  // Input is raw before Ink starts: it asks the terminal about the kitty keyboard protocol as it does, and
+  // a reply that came while the terminal still echoed input would be printed (^[[?0u) instead of read.
+  if (process.stdin.isTTY) process.stdin.setRawMode(true);
   const app = render(
     <ThemeContext.Provider value={theme}>
       <ChatApp

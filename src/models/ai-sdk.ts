@@ -8,6 +8,7 @@
 
 import {
   APICallError,
+  InvalidResponseDataError,
   type JSONValue,
   jsonSchema,
   type LanguageModel,
@@ -409,9 +410,17 @@ function classify(error: unknown, signal?: AbortSignal, first?: ProviderClassifi
   if (signal?.aborted || (error instanceof Error && error.name === "AbortError")) {
     return { kind: "aborted", message: "cancelled", retryable: false };
   }
-  // The SDK's word for a stream that closed before the provider sent anything or its finish, and a
-  // connection that dropped while the reply came (however the SDK wrapped it): worth asking again.
-  if (NoOutputGeneratedError.isInstance(error) || dropped(error)) return unfinished();
+  // The SDK's word for a stream that closed before the provider sent anything or its finish, the
+  // OpenAI-compatible provider's for one that ended without its finish (an invalid response with no data;
+  // the others finish it as interrupted), and a connection that dropped while the reply came (however the
+  // SDK wrapped it): worth asking again.
+  if (
+    NoOutputGeneratedError.isInstance(error) ||
+    (InvalidResponseDataError.isInstance(error) && error.data === undefined) ||
+    dropped(error)
+  ) {
+    return unfinished();
+  }
   // A failure that says how it should be reported (a sign-in that must be redone, say), however wrapped.
   const reported = failureOf(error);
   if (reported) return { ...reported, message };

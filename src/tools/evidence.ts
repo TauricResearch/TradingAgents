@@ -7,12 +7,12 @@ import { ID, PATH, resolveReferences } from "./references.js";
 import { renderReport } from "./report.js";
 import { defineTool, type Tool, ToolRefusalError } from "./tool.js";
 
-export type Writer = Pick<Tool, "table" | "render">;
+export type Writer = Pick<Tool, "table" | "render" | "whole">;
 
 /** How each of `tools` writes its results, and how an agent's report is written. */
 export function writersOf(tools: readonly Tool[]): Map<string, Writer> {
   return new Map([
-    [AGENT_TOOL, { render: renderReport as NonNullable<Tool["render"]> }],
+    [AGENT_TOOL, { render: renderReport as NonNullable<Tool["render"]>, whole: true }],
     ...tools.map((tool): [string, Writer] => [
       tool.name,
       {
@@ -32,6 +32,7 @@ export function evidenceTool(tools: readonly Tool[] = []) {
       "Show a recorded result again by its id (e7), with where it came from: all of it, or one part with a path " +
       "such as closes or closes[-1]. Use it for a result cut to fit the context.",
     kind: "control",
+    runsAtCap: true,
     parallelSafe: true,
     input: z.object({
       id: z.string().regex(ID).describe("The result's id, such as e7"),

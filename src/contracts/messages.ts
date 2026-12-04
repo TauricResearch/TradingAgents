@@ -72,6 +72,8 @@ const catalog = {
   "update.unwritable": ({ dir, install }: { dir: string; install: string }) =>
     `You cannot write to ${dir}, so this copy cannot update itself. Reinstall with: ${install}`,
   "update.busy": () => "Another update is running.",
+  "update.lockStuck": ({ path }: { path: string }) =>
+    `An update was left locked by a process that ended; remove ${path} and try again.`,
   "update.badChecksum": () => "The download does not match its checksum; nothing was changed.",
   "update.noChecksum": ({ name }: { name: string }) =>
     `SHA256SUMS has no single checksum for ${name}; nothing was changed.`,
@@ -494,6 +496,7 @@ event odds from Polymarket; the rest is not available.
   "answer.sources": () => "Sources:",
   "run.busy": () => "a turn is already running in this session",
   "run.timeLimitReached": () => "the time limit was reached",
+  "run.noAnswerAtLimit": () => "No answer was written at the limit.",
   "run.timeTooShort": () =>
     "The time limit was too short to write an answer. Set a longer one, such as --limit question.time=5m.",
   "run.timeTooShortThinking": () =>
@@ -767,6 +770,7 @@ event odds from Polymarket; the rest is not available.
   // A call's result in a few words, beside its label (which names what was asked): only what came back.
   "tool.recalled": ({ entries }: { entries: number }) => `${entries} past entries`,
   "tool.notRun": () => "not run (too many calls in one step)",
+  "tool.notRunAtLimit": () => "not run (limit reached)",
   "tool.quoteClose": ({ date }: { date: string }) => `(close ${date})`,
   "tool.bars": ({
     count,

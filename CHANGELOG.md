@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.0.2 (2026-12-04)
+
+### Fixed
+
+- Limits: a question that reaches its time, step or token limit ends with an answer written from the research so far, saying what is missing.
+- Agents: a specialist's report reaches the lead agent whole; a long text cut to fit says where to read the rest.
+- Models: a reply cut off mid-stream by an OpenAI-compatible server is retried.
+- News: the news list marks a time that is an article's listing time, not its publication time.
+- Export: an answer's open code block is closed with the fence that opened it.
+- Updates: two starts at the same moment no longer both run the update.
+- macOS: a lock left by a process that has ended is recognized even when its process ID is in use again, as on Linux.
+- Skills: a folder without SKILL.md in a skills directory is passed over without a notice.
+- Setup: a blank row between each field's title and its input.
+- Start: no stray `^[[?0u` before the logo in terminals with the kitty keyboard protocol.
+- Plan: the step count includes the step the answer finished (5/5, not 4/5).
+
+### Updated
+
+- Google: Gemini 4 Carbon is the default; Gemini 4 Argon, deprecated by Google, is removed.
+- Dependencies: AI SDK providers, pdfkit 0.21.0 and other minor updates.
+
 ## 1.0.1 (2026-11-25)
 
 - A plan's report asks the question the planning started from; replies added while planning follow it in the PDF.

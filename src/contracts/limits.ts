@@ -43,6 +43,8 @@ export const MODEL = {
   finalOutputTokens: 16_384,
   /** Time the final answer step may take once a time limit is reached. */
   finalGraceMs: 120_000,
+  /** Steps a run may take once a cap is reached: the books kept, then the answer; the last may not call tools. */
+  finalSteps: 5,
   /** The context window assumed when the server does not report one. */
   fallbackContextWindow: 32_768,
   /** A request the model sends nothing on for this long has stalled (any stream activity counts). */

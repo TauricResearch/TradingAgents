@@ -12,7 +12,18 @@ export function lexAnswer(source: string): TokensList {
 
 /** A definition line, as some models write one under its term: ": $180.12, down 3.1%". */
 const DEFINITION = /^ {0,3}:[ \t]+(\S.*)$/;
-const FENCE = /^ {0,3}(`{3,}|~{3,})/;
+const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+
+/**
+ * The code fence open after `line`, given the one open before it (CommonMark): a fence opens with three or more
+ * backticks or tildes (backticks followed by no backtick), and closes with a run of the same character at
+ * least as long and nothing else on the line.
+ */
+export function fenceAfter(open: string | undefined, line: string): string | undefined {
+  const [, run, rest = ""] = FENCE.exec(line) ?? [];
+  if (open) return run && run[0] === open[0] && run.length >= open.length && !rest.trim() ? undefined : open;
+  return run && !(run[0] === "`" && rest.includes("`")) ? run : undefined;
+}
 
 /**
  * `source` with each definition line joined to its term ("Nov. 20 close: $180.12, down 3.1%"), a second
@@ -27,14 +38,9 @@ function joinDefinitions(source: string): string {
   // Whether the last line out is a term that has a definition already.
   let defined = false;
   for (const line of source.split("\n")) {
-    const opens = FENCE.exec(line)?.[1];
-    if (fence) {
-      if (opens?.startsWith(fence)) fence = undefined;
-      out.push(line);
-      continue;
-    }
-    if (opens) {
-      fence = opens;
+    const before = fence;
+    fence = fenceAfter(fence, line);
+    if (before || fence) {
       defined = false;
       out.push(line);
       continue;

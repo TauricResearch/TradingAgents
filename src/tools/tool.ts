@@ -57,6 +57,8 @@ export type Tool<Input extends z.ZodType = z.ZodType, Output extends z.ZodType =
     })
   | (ToolShape<Input, Output> & {
       kind: "control";
+      /** It still runs once a cap is reached: it keeps the run's books or shows what the run already has. */
+      runsAtCap?: true;
       run(input: z.output<Input>, context: ToolContext): Promise<ToolAnswer<z.output<Output>> | ToolReply>;
     });
 
@@ -68,6 +70,8 @@ type ToolShape<Input extends z.ZodType, Output extends z.ZodType> = {
   output?: Output;
   parallelSafe: boolean;
   table?: readonly string[];
+  /** Its result is read whole, never cut: an agent's report, which the agent's output limit bounds. */
+  whole?: true;
   /**
    * A call in a few words for people ("NVDA income statement, quarterly"), naming what it is about as a
    * reader knows it: references arrive as the results they name, and `result` is what came back once the
@@ -90,7 +94,7 @@ export type ToolAnswer<Payload> = {
   /** The recorded result this one shows again (the evidence tool), when it is not recorded itself. */
   shows?: string;
   /** How the payload is written when it is another tool's (a record shown whole again). */
-  as?: Pick<Tool, "table" | "render">;
+  as?: Pick<Tool, "table" | "render" | "whole">;
 };
 
 /**

@@ -405,7 +405,7 @@ export class Engine {
         // Nothing still running records into a turn whose outcome is being written.
         this.evidence.closeTurn(turn);
         // A decision the main agent recorded is kept only with an answer (and, with a time limit, within it).
-        if (memory && (result.status === "completed" || result.status === "capped")) {
+        if (memory && (result.status === "completed" || result.status === "capped") && result.answer.trim()) {
           const left =
             questionEnds === undefined ? undefined : Math.max(0, Math.floor(questionEnds - Date.now()));
           await memory

@@ -19,6 +19,7 @@ import type {
   Message,
   ModelChunk,
   ModelClient,
+  ModelRequest,
   Replay,
   Sampling,
   ToolCall,
@@ -28,7 +29,7 @@ import type {
 import { addUsage, type ErrorKind, message, NOTICE } from "../contracts/index.js";
 import { CALLS, CONTEXT, MODEL } from "../contracts/limits.js";
 import type { EvidenceScope } from "../tools/evidence-store.js";
-import type { ToolContext, ToolRegistry } from "../tools/index.js";
+import type { CallOutcome, ToolContext, ToolRegistry } from "../tools/index.js";
 import { elideOldest, fitToWindow, type Measured, requestChars } from "./budget.js";
 import { WRAP_UP } from "./prompts.js";
 import { abortableSleep, underPolicy } from "./recovery.js";
@@ -186,6 +187,9 @@ export async function runAgent(
   // A model that needs every turn's reasoning back keeps it when a result is set aside.
   const keeping = { keepReasoning: deps.client.keepsReasoning === "conversation" };
   let elisionNoted = false;
+  // At a cap, research ends and bookkeeping does not: the final steps run only the calls of tools that
+  // still run there, until one writes the answer; the last of them may not call tools.
+  let finalSteps = 0;
 
   try {
     for (let step = 0; ; step++) {
@@ -202,6 +206,7 @@ export async function runAgent(
       if (reached) reachCap(reached);
 
       const final = cap !== undefined;
+      const lastFinal = final && finalSteps === MODEL.finalSteps - 1;
       if (window !== undefined) {
         const tools = deps.registry.specs(spec.tools);
         const output = outputLimit(spec, final, window) ?? MODEL.defaultOutputTokens;
@@ -231,7 +236,8 @@ export async function runAgent(
       // A final answer a time limit forced is written without thinking, where the model allows it.
       const hurried = final && cap === "time" ? spec.hurriedSampling : undefined;
       const stepSpec = hurried ? { ...spec, sampling: hurried } : spec;
-      const result = await streamStep(stepSpec, request, final, limit, work, deps, sleep, {
+      const toolChoice = final ? (lastFinal ? "none" : "auto") : undefined;
+      const result = await streamStep(stepSpec, request, toolChoice, limit, work, deps, sleep, {
         compact: window !== undefined,
         compacted: contextRetried,
         // Twice the output stays within the final answer's limit (the model's own) and a quarter of the window.
@@ -305,8 +311,9 @@ export async function runAgent(
         return end("failed", "", { kind: "provider", message: message("run.stepError") });
       }
 
-      if (result.calls.length === 0 || final) {
-        // The final step could not call tools; calls it still made were not run, so they are not kept.
+      if (final) finalSteps++;
+      if (result.calls.length === 0 || lastFinal) {
+        // The last final step could not call tools; calls it still made were not run, so they are not kept.
         messages.push({
           role: "assistant",
           parts: result.parts.filter((part) => part.type !== "tool-call"),
@@ -319,19 +326,23 @@ export async function runAgent(
             text: message("run.answerCut"),
           });
         }
-        return end(
-          final ? "capped" : "completed",
-          answerOf(messages.slice(history.length), deps.registry),
-          undefined,
-          result.finish ?? "other",
-        );
+        const answer = answerOf(messages.slice(history.length), deps.registry);
+        if (final && !answer) {
+          deps.emit({
+            type: "notice",
+            level: "warn",
+            code: NOTICE.answerEmpty,
+            text: message("run.noAnswerAtLimit"),
+          });
+        }
+        return end(final ? "capped" : "completed", answer, undefined, result.finish ?? "other");
       }
 
       messages.push({
         role: "assistant",
         parts: result.parts,
       });
-      const { results, ends } = await runCalls(result.calls, new Set(spec.tools), work, deps, step);
+      const { results, ends } = await runCalls(result.calls, new Set(spec.tools), work, deps, step, final);
       messages.push({ role: "tool", results });
       if (deps.signal.aborted) return end("cancelled", "");
       // A call that hands the conversation to the person ends the run with its closing message.
@@ -402,7 +413,7 @@ function capReached(
 async function streamStep(
   spec: AgentSpec,
   messages: Message[],
-  final: boolean,
+  toolChoice: ModelRequest["toolChoice"],
   maxOutputTokens: number | undefined,
   signal: AbortSignal,
   deps: AgentDeps,
@@ -410,7 +421,7 @@ async function streamStep(
   allowed: { compact: boolean; compacted: boolean; ceiling: number | undefined },
 ): Promise<Step & { compact?: true }> {
   const { last, setAside, compact, cancelled } = await underPolicy(
-    (limit) => streamOnce(spec, messages, final, limit, signal, deps),
+    (limit) => streamOnce(spec, messages, toolChoice, limit, signal, deps),
     (step) => ({ ...step, calls: step.calls.length }),
     {
       compact: allowed.compact,
@@ -440,7 +451,7 @@ async function streamStep(
 async function streamOnce(
   spec: AgentSpec,
   messages: Message[],
-  final: boolean,
+  toolChoice: ModelRequest["toolChoice"],
   maxOutputTokens: number | undefined,
   signal: AbortSignal,
   deps: AgentDeps,
@@ -449,10 +460,10 @@ async function streamOnce(
   const request = {
     system: spec.system,
     messages,
-    // A final answer keeps the tools declared and may not call them: the request stays the one the
-    // run's earlier reasoning was written for.
+    // A final step keeps the tools declared: the request stays the one the run's earlier reasoning was
+    // written for.
     tools: deps.registry.specs(spec.tools),
-    ...(final ? { toolChoice: "none" as const } : {}),
+    ...(toolChoice ? { toolChoice } : {}),
     ...(spec.sampling ? { sampling: spec.sampling } : {}),
     ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}),
     ...(deps.cacheKey ? { cacheKey: deps.cacheKey } : {}),
@@ -510,7 +521,8 @@ async function streamOnce(
 
 /**
  * Run a step's calls and return their results in the order asked: all parallel-safe calls a few at
- * a time, otherwise one after another. Calls beyond the per-step limit are answered without running.
+ * a time, otherwise one after another. Calls beyond the per-step limit, and at a cap (`capped`) calls
+ * of tools that do not run there, are answered without running.
  */
 async function runCalls(
   calls: ToolCall[],
@@ -518,6 +530,7 @@ async function runCalls(
   signal: AbortSignal,
   deps: AgentDeps,
   step: number,
+  capped: boolean,
 ): Promise<{ results: ToolOutcome[]; ends: string[] }> {
   const evidence = deps.evidence?.(step, signal);
   const context: ToolContext = {
@@ -539,16 +552,22 @@ async function runCalls(
   // The closing messages of calls that end the run, by call.
   const ends: (string | undefined)[] = new Array(calls.length);
   const runOne = async (call: ToolCall, index: number): Promise<ToolOutcome> => {
+    const notRun = (output: string, summary: string): CallOutcome => ({
+      output,
+      summary,
+      chars: 0,
+      truncated: false,
+      failure: "failed",
+    });
     const outcome =
-      index < CALLS.perStep
-        ? await deps.registry.execute(call, allowed, context)
-        : {
-            output: `Not run: one step may call at most ${CALLS.perStep} tools. Ask again for what you still need.`,
-            summary: message("tool.notRun"),
-            chars: 0,
-            truncated: false,
-            failure: "failed" as const,
-          };
+      index >= CALLS.perStep
+        ? notRun(
+            `Not run: one step may call at most ${CALLS.perStep} tools. Ask again for what you still need.`,
+            message("tool.notRun"),
+          )
+        : capped && !deps.registry.runsAtCap(call.name)
+          ? notRun("Not run: the limit for this question was reached.", message("tool.notRunAtLimit"))
+          : await deps.registry.execute(call, allowed, context);
     deps.emit(
       outcome.failure
         ? {

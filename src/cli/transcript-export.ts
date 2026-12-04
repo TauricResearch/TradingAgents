@@ -7,6 +7,7 @@
  */
 
 import { APP_TITLE, message, type Preview, printable, sourceLine } from "../contracts/index.js";
+import { fenceAfter } from "./lex.js";
 import { listMarkdown } from "./list.js";
 import { previewLines } from "./preview-rows.js";
 import { shortDuration } from "./rows.js";
@@ -55,8 +56,8 @@ function section(block: Block): string | undefined {
     case "message": {
       // An answer that left a code block open (it was stopped) is closed, so it cannot swallow what follows.
       const text = printable(block.text).trim();
-      const open = ((text.match(/^ {0,3}(?:```|~~~)/gm) ?? []).length & 1) === 1;
-      return open ? `${text}\n\u0060\u0060\u0060` : text;
+      const open = text.split("\n").reduce(fenceAfter, undefined);
+      return open ? `${text}\n${open}` : text;
     }
     case "list":
       return [

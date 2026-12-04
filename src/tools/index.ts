@@ -16,7 +16,7 @@ export { portfolioRiskTool } from "./portfolio.js";
 export { predictionMarketsTool } from "./prediction-markets.js";
 export { priceHistoryTool } from "./price-history.js";
 export { quoteTool } from "./quote.js";
-export { ToolRegistry } from "./registry.js";
+export { type CallOutcome, ToolRegistry } from "./registry.js";
 export { betaTool, returnsRiskTool } from "./risk.js";
 export { screenTool } from "./screen.js";
 export { statementsTool } from "./statements.js";

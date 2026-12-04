@@ -1075,12 +1075,15 @@ export function reduceTranscript(
       const ended = sources.length
         ? push(answered, { id: `${id}:sources`, kind: "sources", sources })
         : answered;
-      // The plan as it stood at the end: the steps done of all.
-      // Skipped steps were decided against: they count neither way.
+      // The plan as it stood at the end: the steps done of all. An answer written finishes the step under
+      // way (the answer is written after the plan's last update). Skipped steps were decided against: they
+      // count neither way.
       const steps = state.live.plan.filter((step) => step.status !== "skipped");
+      const hasAnswer = event.answer.trim() !== "";
+      const done = steps.filter((step) => step.status === "done" || (hasAnswer && step.status === "active"));
       // A plan none of whose steps was marked done says nothing about how the turn went.
       const plan = steps.some((step) => step.status === "done")
-        ? { plan: { done: steps.filter((step) => step.status === "done").length, total: steps.length } }
+        ? { plan: { done: done.length, total: steps.length } }
         : {};
       const { since: _, ...status } = ended.status;
       const proposed = state.turn.plan && !state.turn.asked && !state.turn.worked;

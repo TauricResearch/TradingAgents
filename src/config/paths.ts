@@ -23,7 +23,7 @@ const UPDATE_STATE_FILE = "update-check.json";
 /** What the app keeps between starts (the version whose news was shown). */
 const STATE_FILE = "state.json";
 /** The lock `update` holds while it replaces the executable. */
-const UPDATE_LOCK_FILE = "update.lock";
+const UPDATE_LOCK_FILE = "self-update.lock";
 /** The directories of saved sessions, of memory, and of the user's own agents and skills. */
 export const SESSIONS_DIR = "sessions";
 export const MEMORY_DIR = "memory";

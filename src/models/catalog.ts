@@ -47,9 +47,8 @@ export const CATALOG: { readonly [P in CatalogProvider]: readonly { id: string; 
     { id: "claude-haiku-5-5", role: "fast" },
   ],
   google: [
-    { id: "gemini-4-argon", role: "default" },
+    { id: "gemini-4-carbon", role: "default" },
     { id: "gemini-4-neon", role: "alt" },
-    { id: "gemini-4-carbon", role: "alt" },
     { id: "gemini-4-hydrogen", role: "fast" },
   ],
   deepseek: [
@@ -59,7 +58,7 @@ export const CATALOG: { readonly [P in CatalogProvider]: readonly { id: string; 
   openrouter: [
     { id: "anthropic/claude-sonnet-5.5", role: "default" },
     { id: "openai/gpt-6.2-sol", role: "alt" },
-    { id: "google/gemini-4-argon", role: "alt" },
+    { id: "google/gemini-4-carbon", role: "alt" },
     { id: "anthropic/claude-haiku-5.5", role: "fast" },
   ],
 };

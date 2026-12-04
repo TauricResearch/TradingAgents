@@ -183,6 +183,7 @@ export class TurnRuntime {
       output: REPORT,
       label: ({ agent }) => agent,
       render: renderReport,
+      whole: true,
       run: async ({ agent, brief, evidence = [] }, context) => {
         const agentFile = agents.find((item) => item.name === agent) as AgentFile;
         // The slot is taken before anything is awaited, so parallel calls cannot overrun a set limit.
@@ -503,6 +504,7 @@ export class TurnRuntime {
           .max(12),
       }),
       kind: "control",
+      runsAtCap: true,
       parallelSafe: false,
       run: async ({ steps }) => {
         this.options.emit(this.options.main, undefined, { type: "plan.updated", steps });

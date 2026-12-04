@@ -5,7 +5,7 @@
  * are written to a private file first, which is then linked into place, and the link fails if a lock
  * is there. A lock whose holder was a process on this machine that no longer exists is stale, and so
  * is one whose process number now names another process: this one, when it does not hold the lock,
- * or (where the system tells when a process started) one started at another time. A stale lock is
+ * or one started at another time (Linux and macOS tell when a process started). A stale lock is
  * removed only by the holder of a second lock beside it (`<path>.break`), after reading again that
  * it is still the stale holder's; nothing else ever moves or removes a lock it does not hold. A lock
  * from another machine, or one that cannot be read, is never taken. Release removes the file only if
@@ -16,10 +16,14 @@
  * automatically (removing it safely would need a breaker of its own): the lock stays unavailable and
  * `stuck` names the file to delete by hand. It takes a crash during a takeover after a crash.
  */
+import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { constants, promises as fs } from "node:fs";
 import { hostname } from "node:os";
 import { dirname, join } from "node:path";
+import { promisify } from "node:util";
+
+const run = promisify(execFile);
 
 type Holder = { pid: number; host: string; token: string; started?: string };
 
@@ -157,9 +161,20 @@ async function isStale(holder: Holder): Promise<boolean> {
   return holder.started !== undefined && now !== undefined && now !== holder.started;
 }
 
-/** When a process started, in the system's ticks since boot, where the system says (Linux). */
+/**
+ * When a process started, one way per system: in ticks since boot from /proc (Linux), or to the second as
+ * ps writes it (macOS).
+ */
 async function startedOf(pid: number): Promise<{ started?: string }> {
   try {
+    if (process.platform === "darwin") {
+      // In the C locale and UTC, the same process's start reads the same whatever the person's settings.
+      const { stdout } = await run("/bin/ps", ["-o", "lstart=", "-p", String(pid)], {
+        env: { LC_ALL: "C", TZ: "UTC" },
+      });
+      const started = stdout.trim();
+      return started ? { started } : {};
+    }
     const stat = await fs.readFile(`/proc/${pid}/stat`, "utf8");
     // The fields after the command name (in parentheses, and it may hold spaces): the 20th is the start.
     const started = stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19];

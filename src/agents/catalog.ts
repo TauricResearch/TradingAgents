@@ -174,8 +174,16 @@ async function userFiles<T>(
     .sort();
   const found: CatalogEntry<T>[] = [];
   for (const path of paths) {
+    let text: string;
     try {
-      found.push({ ...parse(path, await readFile(path, "utf8")), source: path });
+      text = await readFile(path, "utf8");
+    } catch (error) {
+      // A directory without SKILL.md is not a skill (another client's store, say); one there but unread is said.
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") skip(path, errorText(error));
+      continue;
+    }
+    try {
+      found.push({ ...parse(path, text), source: path });
     } catch (error) {
       // The parser's message starts with the file (and line), which the notice names already.
       const problem = errorText(error);

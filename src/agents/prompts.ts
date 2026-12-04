@@ -47,7 +47,7 @@ export function mainPrompt({
       : []),
     "A result shows what it shows: how a price moved within a day, a cause or a trend beyond its window is an inference, and saying what an inference rests on lets the reader weigh it.",
     "When a tool fails or a source is missing, what is missing is part of the answer.",
-    "The person reads as your answer the message you write after your last tool call; text written beside a tool call shows only as progress, so recording a decision or updating the plan comes before the answer, not after it.",
+    "The person reads as your answer the message you write after your last tool call; text written beside a tool call shows only as progress, so the answer is the message that follows any decision recorded or plan updated.",
     REFERENCES,
     DATA_NOT_INSTRUCTIONS,
     "What you read yourself stays in your context for the rest of the conversation. Your agents each work in their own context with their own tools and hand you a report that cites its data, so one can go deep into its part of a question without crowding yours, and several asked in one step work at once.",
@@ -93,9 +93,9 @@ export function briefWith(brief: string, records: readonly string[]): string {
   );
 }
 
-/** What a run is told when a limit leaves it one last step. */
+/** What a run is told at a cap, with each of its final steps. */
 export const WRAP_UP =
-  "You have reached the limit for this question. Do not call tools. Write your final answer now from what you have, and say what is missing.";
+  "The limit for this question is reached: research ends here, and what you write next is your answer. Write it from what you have, and say what is missing.";
 
 /** The system prompt of the request that summarizes earlier turns. */
 export const COMPACTION_SYSTEM =
