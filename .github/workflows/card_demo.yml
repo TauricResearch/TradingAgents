@@ -1,0 +1,37 @@
+name: Card and whale demo
+
+on:
+  workflow_dispatch:
+    inputs:
+      send:
+        description: "ارسال کارت نمونه به ntfy"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Sample card (no model cost)
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          NTFY_SERVER: ${{ vars.NTFY_SERVER }}
+        run: |
+          if [ "${{ github.event.inputs.send }}" = "true" ]; then
+            python ntfy_card.py --demo --send
+          else
+            python ntfy_card.py --demo
+          fi
+      - name: Whale sources reachability from Actions
+        continue-on-error: true
+        run: |
+          python whale_agent.py BTC
+          python whale_agent.py GOLD
