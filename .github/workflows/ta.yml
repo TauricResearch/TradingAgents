@@ -22,8 +22,6 @@ on:
         description: "اجرای همهٔ موتورها با رأی‌گیری (هزینهٔ چندبرابر)"
         type: boolean
         default: false
-  schedule:
-    - cron: "0 */4 * * *"
 
 concurrency:
   group: tradingagents-${{ github.event.inputs.asset || 'GOLD' }}-${{ github.event.inputs.timeframe || '30m' }}
