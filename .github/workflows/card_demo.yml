@@ -20,6 +20,12 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
+      - name: Whale sources reachability from Actions
+        continue-on-error: true
+        run: |
+          python whale_agent.py BTC
+          python whale_agent.py ETH
+          python whale_agent.py GOLD
       - name: Sample card (no model cost)
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
@@ -30,8 +36,3 @@ jobs:
           else
             python ntfy_card.py --demo
           fi
-      - name: Whale sources reachability from Actions
-        continue-on-error: true
-        run: |
-          python whale_agent.py BTC
-          python whale_agent.py GOLD

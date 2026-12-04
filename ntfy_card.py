@@ -30,6 +30,11 @@ def _cut(text, limit=3800):
     return text if len(raw) <= limit else raw[:limit].decode('utf-8', 'ignore') + '\n…'
 
 
+def _who(v):
+    model = v.get('model')
+    return f"{v['engine']} ({model})" if model else v['engine']
+
+
 def build_card(sig, votes, whale_lines=()):
     d = sig['direction'].upper()
     dot, dname, trend = DIR.get(d, ('⚪', 'بدون معامله · HOLD', '➖'))
@@ -47,9 +52,9 @@ def build_card(sig, votes, whale_lines=()):
     for v in votes:
         ic = ICON.get(v['engine'], '▫️')
         if 'error' in v:
-            lines.append(f"{ic} {v['engine']}: ⛔ پاسخ نداد — {v['error']}")
+            lines.append(f"{ic} {_who(v)}: ⛔ پاسخ نداد — {v['error']}")
         else:
-            lines.append(f"{ic} {v['engine']} ({v.get('model', '')}): {v['direction'].upper()}"
+            lines.append(f"{ic} {_who(v)}: {v['direction'].upper()}"
                          f" · اطمینان {fa(v.get('confidence', '؟'))}٪")
             if v.get('reason'):
                 lines.append(f"   ↳ {v['reason']}")
@@ -63,7 +68,7 @@ def build_report(sig, votes, whale_lines=()):
     lines = [f"📋 گزارش کامل {sig['symbol']} · {sig['timeframe']}", SEP]
     for v in votes:
         ic = ICON.get(v['engine'], '▫️')
-        lines.append(f"{ic} {v['engine']} ({v.get('model', '')})")
+        lines.append(f'{ic} {_who(v)}')
         if 'error' in v:
             lines.append(f"⛔ {v['error']}")
         else:
@@ -93,11 +98,18 @@ def send_signal(sig, votes, whale_lines=()):
 
 
 if __name__ == '__main__':
-    # DEMO ONLY: the numbers are sample values to show the layout, not a real signal.
+    # DEMO ONLY: trade numbers and engine votes are sample values to show the layout, not a real signal.
+    # The whale block, when reachable, is REAL data for GOLD.
     demo_sig = dict(symbol='XAUUSD', label='طلا', timeframe='30m', direction='SELL',
                     entry=3667.21, sl=3709, tps=[3546.11])
-    demo_votes = [dict(engine='Claude', model='demo', direction='SELL', confidence=70, reason='نمونهٔ آزمایشی'),
-                  dict(engine='Gemini', error='کلید نامعتبر')]
-    print(build_card(demo_sig, demo_votes))
+    demo_votes = [dict(engine='Claude', model='claude-sonnet-5', direction='SELL', confidence=70,
+                       reason='نمونهٔ آزمایشی'),
+                  dict(engine='Gemini', error='نمونهٔ خطا')]
+    try:
+        from whale_agent import collect, render
+        demo_whale = render(collect('GOLD'), demo_sig['direction'])
+    except Exception as exc:
+        demo_whale = [f'🐋 نهنگ‌ها: در دسترس نبود ({type(exc).__name__})']
+    print(build_card(demo_sig, demo_votes, demo_whale))
     if '--send' in sys.argv:
-        send_signal(demo_sig, demo_votes)
+        send_signal(demo_sig, demo_votes, demo_whale)
