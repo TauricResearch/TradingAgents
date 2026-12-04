@@ -59,21 +59,22 @@ jobs:
           XAI_API_KEY: ${{ secrets.ONE_XAI_API_KEY }}
           GOOGLE_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          # Gateway routing for OpenAI/Grok/Claude (OpenAI-compatible, e.g. https://1xai.ir/v1).
-          # Claude only uses a gateway when ANTHROPIC_BASE_URL is set; otherwise it needs a real Anthropic key.
+          # 1xAi gateway: OpenAI and Grok use the OpenAI-compatible route (https://1xai.ir/v1).
           ONE_XAI_BASE_URL: ${{ vars.ONE_XAI_BASE_URL }}
-          # The official SDKs read these themselves; values come from repo variables.
           OPENAI_BASE_URL: ${{ vars.ONE_XAI_BASE_URL }}
-          ANTHROPIC_BASE_URL: ${{ vars.ANTHROPIC_BASE_URL }}
+          # Claude uses the NATIVE Anthropic route, which is a different URL: https://1xai.ir/anthropic.
+          # Set the repo variable ANTHROPIC_BASE_URL to override. If it is unset and the key is a
+          # 1xai-* key, the 1xAi route is used automatically; a real Anthropic key keeps api.anthropic.com.
+          ANTHROPIC_BASE_URL: ${{ vars.ANTHROPIC_BASE_URL || (startsWith(secrets.ANTHROPIC_API_KEY, '1xai-') && 'https://1xai.ir/anthropic') || '' }}
           # TradingAgents v0.7.1 reads macro data from FRED by default.
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           NTFY_SERVER: ${{ vars.NTFY_SERVER }}
           TA_ASSET: ${{ github.event.inputs.asset || 'GOLD' }}
           TA_TIMEFRAME: ${{ github.event.inputs.timeframe || '30m' }}
-          # Optional model overrides; when unset the script picks the package defaults.
-          TA_CLAUDE_MODEL: ${{ vars.TA_CLAUDE_MODEL }}
-          TA_CLAUDE_QUICK_MODEL: ${{ vars.TA_CLAUDE_QUICK_MODEL }}
+          # Model names must exist in the provider catalog (1xAi: claude-sonnet-5, claude-haiku-4-5).
+          TA_CLAUDE_MODEL: ${{ vars.TA_CLAUDE_MODEL || 'claude-sonnet-5' }}
+          TA_CLAUDE_QUICK_MODEL: ${{ vars.TA_CLAUDE_QUICK_MODEL || 'claude-haiku-4-5' }}
           TA_GROK_MODEL: ${{ vars.TA_GROK_MODEL }}
           TA_GEMINI_MODEL: ${{ vars.TA_GEMINI_MODEL }}
           TA_GEMINI_QUICK_MODEL: ${{ vars.TA_GEMINI_QUICK_MODEL }}
