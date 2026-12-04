@@ -70,8 +70,8 @@ jobs:
           TA_CLAUDE_MODEL: ${{ vars.TA_CLAUDE_MODEL || 'claude-sonnet-5' }}
           TA_CLAUDE_QUICK_MODEL: ${{ vars.TA_CLAUDE_QUICK_MODEL || 'claude-haiku-4-5' }}
           TA_GROK_MODEL: ${{ vars.TA_GROK_MODEL }}
-          TA_GEMINI_MODEL: ${{ vars.TA_GEMINI_MODEL }}
-          TA_GEMINI_QUICK_MODEL: ${{ vars.TA_GEMINI_QUICK_MODEL }}
+          TA_GEMINI_MODEL: ${{ vars.TA_GEMINI_MODEL || 'gemini-3-flash-preview-thinking' }}
+          TA_GEMINI_QUICK_MODEL: ${{ vars.TA_GEMINI_QUICK_MODEL || 'gemini-3-flash-preview' }}
           TA_OPENAI_MODEL: ${{ vars.TA_OPENAI_MODEL }}
           TA_OPENAI_QUICK_MODEL: ${{ vars.TA_OPENAI_QUICK_MODEL }}
         run: python run_signal.py --test-engines
@@ -116,8 +116,9 @@ jobs:
           TA_CLAUDE_MODEL: ${{ vars.TA_CLAUDE_MODEL || 'claude-sonnet-5' }}
           TA_CLAUDE_QUICK_MODEL: ${{ vars.TA_CLAUDE_QUICK_MODEL || 'claude-haiku-4-5' }}
           TA_GROK_MODEL: ${{ vars.TA_GROK_MODEL }}
-          TA_GEMINI_MODEL: ${{ vars.TA_GEMINI_MODEL }}
-          TA_GEMINI_QUICK_MODEL: ${{ vars.TA_GEMINI_QUICK_MODEL }}
+          # Gemini 2.5 is not served by the gateway (HTTP 404). The 3-flash-preview models answered 200 in the usage log.
+          TA_GEMINI_MODEL: ${{ vars.TA_GEMINI_MODEL || 'gemini-3-flash-preview-thinking' }}
+          TA_GEMINI_QUICK_MODEL: ${{ vars.TA_GEMINI_QUICK_MODEL || 'gemini-3-flash-preview' }}
           TA_OPENAI_MODEL: ${{ vars.TA_OPENAI_MODEL }}
           TA_OPENAI_QUICK_MODEL: ${{ vars.TA_OPENAI_QUICK_MODEL }}
           TA_DEBATE_ROUNDS: "1"
