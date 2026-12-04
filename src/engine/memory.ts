@@ -172,10 +172,22 @@ export class Memory {
       kind: "control",
       parallelSafe: false,
       run: async ({ instrument, rating, horizon, thesis }) => {
+        const symbol = instrument.toUpperCase();
+        if (
+          staged?.instrument === symbol &&
+          staged.rating === rating &&
+          staged.horizon === horizon &&
+          staged.thesis === thesis
+        ) {
+          return {
+            text: `Already recorded: ${rating} on ${symbol}. Finish your answer without calling record_decision again for this rating.`,
+            summary: message("tool.decisionUnchanged", { rating, instrument: symbol }),
+          };
+        }
         staged = {
           session: turn.session,
           turn: turn.turn,
-          instrument: instrument.toUpperCase(),
+          instrument: symbol,
           rating,
           horizon,
           thesis,

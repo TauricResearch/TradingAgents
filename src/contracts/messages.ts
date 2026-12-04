@@ -764,6 +764,8 @@ event odds from Polymarket; the rest is not available.
   "tool.noteSaved": () => "note saved",
   "tool.decision": ({ rating, instrument }: { rating: string; instrument: string }) =>
     `decision ${rating} ${instrument}`,
+  "tool.decisionUnchanged": ({ rating, instrument }: { rating: string; instrument: string }) =>
+    `decision already recorded: ${rating} ${instrument}`,
   // A call's result in a few words, beside its label (which names what was asked): only what came back.
   "tool.recalled": ({ entries }: { entries: number }) => `${entries} past entries`,
   "tool.notRun": () => "not run (too many calls in one step)",
