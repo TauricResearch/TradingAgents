@@ -30,18 +30,20 @@ def env(name, default=''):
 
 SERVER = env('NTFY_SERVER', 'https://ntfy.sh').rstrip('/')
 TOPIC = env('NTFY_TOPIC')
-# Gateway routing per provider (OpenAI-compatible, e.g. https://1xai.ir/v1).
-# Claude only goes through a gateway when ANTHROPIC_BASE_URL is set;
-# otherwise it talks straight to api.anthropic.com and needs a real Anthropic key.
+ONE_XAI_ANTHROPIC_URL = 'https://1xai.ir/anthropic'
+# Gateway routing per provider. OpenAI and Grok use the OpenAI-compatible 1xAi route (https://1xai.ir/v1);
+# Claude uses the native 1xAi Anthropic route (a different URL). Gemini always talks to Google directly.
 GATEWAY_URLS = {
     'openai': env('ONE_XAI_BASE_URL').rstrip('/'),
     'xai': env('ONE_XAI_BASE_URL').rstrip('/'),
-    'anthropic': env('ANTHROPIC_BASE_URL').rstrip('/'),
+    'anthropic': (env('ANTHROPIC_BASE_URL')
+                  or (ONE_XAI_ANTHROPIC_URL if env('ANTHROPIC_API_KEY').startswith('1xai-') else '')).rstrip('/'),
 }
-# The official SDKs pick these env vars up themselves when they build their clients.
+# The official SDKs read these env vars when they build their clients. GitHub passes '' for unset
+# variables, so assign directly: setdefault would keep the empty string.
 for _name, _url in GATEWAY_URLS.items():
     if _url:
-        os.environ.setdefault(_name.upper() + '_BASE_URL', _url)
+        os.environ[_name.upper() + '_BASE_URL'] = _url
 GATEWAY_PROVIDERS = tuple(_name for _name, _url in GATEWAY_URLS.items() if _url)
 
 # asset: (feed symbol candidates, Persian label, research ticker for the TradingAgents analysts)
@@ -61,13 +63,15 @@ MIN_BARS = 30
 
 # provider, key env, deep-model var, quick-model var, last-resort deep, last-resort quick
 PROVIDERS = (
-    ('anthropic', 'ANTHROPIC_API_KEY', 'TA_CLAUDE_MODEL', 'TA_CLAUDE_QUICK_MODEL', 'claude-sonnet-4-5', 'claude-haiku-4-5'),
+    ('anthropic', 'ANTHROPIC_API_KEY', 'TA_CLAUDE_MODEL', 'TA_CLAUDE_QUICK_MODEL', 'claude-sonnet-5', 'claude-haiku-4-5'),
     ('xai', 'XAI_API_KEY', 'TA_GROK_MODEL', 'TA_GROK_MODEL', 'grok-4', 'grok-4'),
     ('google', 'GOOGLE_API_KEY', 'TA_GEMINI_MODEL', 'TA_GEMINI_QUICK_MODEL', 'gemini-2.5-pro', 'gemini-2.5-flash'),
     ('openai', 'OPENAI_API_KEY', 'TA_OPENAI_MODEL', 'TA_OPENAI_QUICK_MODEL', 'gpt-5', 'gpt-5-mini'),
 )
 RATINGS = {'BUY': 'BUY', 'OVERWEIGHT': 'BUY', 'SELL': 'SELL', 'UNDERWEIGHT': 'SELL', 'HOLD': 'HOLD'}
-MAX_EXTRA_PARTS = 6     # hard cap on 'continuation' notifications per run
+ENGINE_NAMES = {'anthropic': 'Claude', 'xai': 'Grok', 'google': 'Gemini', 'openai': 'OpenAI'}
+OPENAI_DEFAULT_BASES = {'openai': 'https://api.openai.com/v1', 'xai': 'https://api.x.ai/v1'}
+MAX_EXTRA_PARTS = 6      # hard cap on 'continuation' notifications per run
 EXTRA_PART_LIMIT = 3400  # payload bytes per continuation message
 
 def clip(text, limit):
@@ -85,6 +89,7 @@ def take_safe(raw, limit):
         end -= 1
     return raw[:end]
 
+
 def split_rest(raw, offset):
     """Slice the rest of `raw` into whole-safe continuation parts."""
     parts = []
@@ -96,8 +101,25 @@ def split_rest(raw, offset):
             if nl > EXTRA_PART_LIMIT // 2:
                 piece = piece[:nl + 1]
         parts.append(piece.decode('utf-8', 'ignore'))
-        offset += len(piece.encode('utf-8'))
+        offset += len(piece)
     return parts
+
+
+def redact(text):
+    """Hide secrets before any text goes to ntfy: exact env values first, then key-like tokens."""
+    text = str(text)
+    for name in ('ANTHROPIC_API_KEY', 'XAI_API_KEY', 'GOOGLE_API_KEY', 'OPENAI_API_KEY',
+                 'FRED_API_KEY', 'NTFY_TOPIC'):
+        value = env(name)
+        if len(value) >= 6:
+            text = text.replace(value, '***')
+    return re.sub(r'\b(?:sk|xai|1xai)[-_][-_A-Za-z0-9]{8,}|AIza[-_A-Za-z0-9]{20,}', '***', text)
+
+
+def safe_reason(exc):
+    """One-line, secret-free reason for a failure."""
+    return clip(redact(' '.join(f'{type(exc).__name__}: {exc}'.split())), 300)
+
 
 def notify(title, body, priority='default', tags=''):
     if not TOPIC:
@@ -281,10 +303,91 @@ def side_from_decision(decision, text):
         return RATINGS[labelled[-1]], True
     return 'HOLD', False
 
+def http_post(url, headers, body, timeout=45):
+    """POST JSON. Returns (status, text); status 0 means the request never got an answer."""
+    req = Request(url, data=json.dumps(body).encode('utf-8'), method='POST',
+                  headers={'Content-Type': 'application/json', 'User-Agent': 'TradingAgents-Signal/1.0', **headers})
+    try:
+        with urlopen(req, timeout=timeout) as response:
+            return response.status, response.read().decode('utf-8', 'replace')
+    except HTTPError as exc:
+        return exc.code, exc.read().decode('utf-8', 'replace')
+    except (URLError, TimeoutError, OSError) as exc:
+        return 0, f'{type(exc).__name__}: {exc}'
+
+
+def probe_request(provider, key, model):
+    """(url, headers, body) of a tiny request, built the way each official SDK would send it."""
+    ping = [{'role': 'user', 'content': 'ping'}]
+    if provider == 'anthropic':
+        base = GATEWAY_URLS['anthropic'] or 'https://api.anthropic.com'
+        return (base + '/v1/messages', {'x-api-key': key, 'anthropic-version': '2023-06-01'},
+                {'model': model, 'max_tokens': 8, 'messages': ping})
+    if provider == 'google':
+        return ('https://generativelanguage.googleapis.com/v1beta/models/' + urlquote(model, safe='')
+                + ':generateContent', {'x-goog-api-key': key},
+                {'contents': [{'parts': [{'text': 'ping'}]}], 'generationConfig': {'maxOutputTokens': 8}})
+    base = GATEWAY_URLS.get(provider) or OPENAI_DEFAULT_BASES[provider]
+    body = {'model': model, 'messages': ping}
+    body['max_completion_tokens' if provider == 'openai' else 'max_tokens'] = 16
+    return base + '/chat/completions', {'Authorization': 'Bearer ' + key}, body
+
+
+def api_error_text(raw):
+    """Short, secret-free error message out of an API error body."""
+    try:
+        data = json.loads(raw)
+        err = data.get('error', data) if isinstance(data, dict) else data
+        if isinstance(err, dict):
+            err = err.get('message') or err.get('type') or err
+        raw = err
+    except ValueError:
+        pass
+    return redact(' '.join(str(raw).split()))[:240]
+
+
+def test_engines():
+    """One tiny request per configured engine and model; the verdict goes to ntfy."""
+    lines, bad = [], 0
+    if not any(env(row[1]) for row in PROVIDERS):
+        bad += 1
+        lines.append('🔑 هیچ کلید موتوری تنظیم نشده است')
+    for provider, key_var, deep_var, quick_var, fb_deep, fb_quick in PROVIDERS:
+        name, key = ENGINE_NAMES[provider], env(key_var)
+        if not key:
+            lines.append(f'🔑 {name} | کلید تنظیم نشده ({key_var})')
+            continue
+        models = []
+        for model in (env(deep_var) or fb_deep, env(quick_var) or fb_quick):
+            if model not in models:
+                models.append(model)
+        base = GATEWAY_URLS.get(provider) or 'مسیر رسمی'
+        for model in models:
+            url, headers, body = probe_request(provider, key, model)
+            began = time.monotonic()
+            status, raw = http_post(url, headers, body)
+            seconds = round(time.monotonic() - began, 1)
+            if 200 <= status < 300:
+                lines.append(f'✅ {name} | {model} | {seconds}s\n    🌐 {base}')
+            else:
+                bad += 1
+                lines.append(f'❌ {name} | {model} | HTTP {status or "—"}\n    🌐 {base}\n'
+                             f'    علت: {api_error_text(raw)}')
+    verdict = 'همهٔ موتورها سالم‌اند.' if not bad else f'{bad} مورد خطا دارد؛ علت هر کدام بالا نوشته شده است.'
+    report = f'{BAR}\n🔌 تست اتصال موتورها\n{BAR}\n' + '\n'.join(lines) + f'\n{BAR}\n{verdict}'
+    print(report)
+    sent = notify('🔌 تست اتصال موتورها', report, 'high' if bad else 'default',
+                  'warning' if bad else 'white_check_mark')
+    return bad == 0 and sent
+
+
 def main():
     if '--test-ntfy' in sys.argv:
         ok = notify('TradingAgents test', '✅ اتصال ntfy برقرار است.', tags='white_check_mark')
         raise SystemExit(0 if ok else 1)
+
+    if '--test-engines' in sys.argv:
+        raise SystemExit(0 if test_engines() else 1)
 
     started = time.monotonic()
     asset = env('TA_ASSET', 'GOLD').upper()
@@ -309,8 +412,9 @@ def main():
     from tradingagents.graph.trading_graph import TradingAgentsGraph
 
     providers = resolve_models(DEFAULT_CONFIG)
+    run_all = env('TA_RUN_ALL').lower() in ('1', 'true', 'yes')
     today = dt.datetime.now(UTC).date().isoformat()
-    failures, state, decision, chosen = [], None, None, None
+    failures, results = [], []
     for provider, deep_model, quick_model in providers:
         config = DEFAULT_CONFIG.copy()
         config.update(
@@ -320,42 +424,68 @@ def main():
             max_debate_rounds=int(env('TA_DEBATE_ROUNDS', '1')),
             max_risk_discuss_rounds=int(env('TA_RISK_ROUNDS', '1')),
         )
-        # Providers with a gateway URL (e.g. 1xAi) are pointed at it here too,
-        # and the SDK env vars were already exported at startup.
+        # Providers with a gateway URL (1xAi) are pointed at it; the SDK env vars were set at startup.
         if provider in GATEWAY_PROVIDERS:
             config['backend_url'] = GATEWAY_URLS[provider]
             print(f'provider {provider}: base_url={GATEWAY_URLS[provider]}')
         attempt_started = time.monotonic()
         try:
             graph = TradingAgentsGraph(selected_analysts=['market', 'news'], debug=False, config=config)
-            state, decision = graph.propagate(research_ticker, today)
-            chosen = {'provider': provider, 'model': deep_model,
-                      'seconds': round(time.monotonic() - attempt_started, 1)}
-            break
+            run_state, run_decision = graph.propagate(research_ticker, today)
         except Exception as exc:
-            # Full reason stays in the Actions log; the push notification gets the type only.
-            failures.append((provider, type(exc).__name__))
-            print(f'provider {provider} failed: {type(exc).__name__}: {exc}')
+            reason = safe_reason(exc)
+            failures.append((provider, type(exc).__name__, reason))
+            print(f'provider {provider} failed: {reason}')
             traceback.print_exc()
-            notify('⚠️ جابه‌جایی موتور هوش مصنوعی',
-                   f'موتور {provider} اجرا نشد ({type(exc).__name__})؛ تلاش با موتور بعدی انجام می‌شود.',
+            notify(f'⚠️ {ENGINE_NAMES[provider]} اجرا نشد | {asset}',
+                   f'مدل: {deep_model}\nعلت: {reason}\nتلاش با موتور بعدی (در صورت وجود).',
                    'high', 'warning')
-    if chosen is None:
-        summary = '; '.join(f'{name}: {kind}' for name, kind in failures)
-        raise RuntimeError(f'All configured AI providers failed ({summary}). Full reasons are in the Actions log.')
+            continue
+        run_text = str(run_state.get('final_trade_decision') or '') if isinstance(run_state, dict) else ''
+        run_side, run_resolved = side_from_decision(run_decision, run_text)
+        seconds = round(time.monotonic() - attempt_started, 1)
+        results.append({'provider': provider, 'model': deep_model, 'seconds': seconds,
+                        'decision': run_decision, 'text': run_text,
+                        'side': run_side, 'resolved': run_resolved})
+        notify(f'✅ {ENGINE_NAMES[provider]} تحلیل کرد | {asset}',
+               f'مدل: {deep_model}\nرتبه: {run_decision} ← {run_side}\nزمان: {seconds} ثانیه',
+               'default', 'white_check_mark')
+        if not run_all:
+            break
+    if not results:
+        summary = '; '.join(f'{name}: {reason}' for name, _kind, reason in failures) or 'no engine had a key'
+        raise RuntimeError(f'All configured AI providers failed ({summary})')
 
-    final_text = ''
-    if isinstance(state, dict):
-        final_text = str(state.get('final_trade_decision') or '')
-    analysis = f"موتور: {chosen['provider']} / {chosen['model']}\nرتبه: {decision}\n{final_text}".strip()
+    chosen = results[0]
+    decision, final_text = chosen['decision'], chosen['text']
+    side, resolved = chosen['side'], chosen['resolved']
+    vote_line, disagree = '', False
+    if len(results) > 1:
+        tally = {}
+        for r in results:
+            if r['resolved']:
+                tally[r['side']] = tally.get(r['side'], 0) + 1
+        vote_line = ' | '.join(f"{ENGINE_NAMES[r['provider']]}: {r['side'] if r['resolved'] else '؟'}"
+                               for r in results)
+        disagree = len({r['side'] for r in results if r['resolved']}) > 1
+        if tally:
+            top = max(tally.values())
+            leaders = [s for s, n in tally.items() if n == top]
+            side, resolved = (leaders[0] if len(leaders) == 1 else 'HOLD'), True
+    lines = [f"موتور: {ENGINE_NAMES[chosen['provider']]} / {chosen['model']}"]
+    if vote_line:
+        lines.append('رأی موتورها: ' + vote_line)
+    lines.append(f'رتبه: {decision}')
+    analysis = ('\n'.join(lines) + '\n' + final_text).strip()
     print(analysis)
 
     # Refresh the price only after analysis, right before building the signal.
     quote = market_data(symbol, timeframe)
-    side, resolved = side_from_decision(decision, final_text)
     live = quote['state'] == 'open' and not quote['stale'] and quote['age'] <= tf_seconds * 2
 
     flags = []
+    if disagree:
+        flags.append('موتورها هم‌نظر نیستند: ' + vote_line)
     if not resolved:
         flags.append('رتبهٔ نهایی از خروجی مدل قابل تشخیص نبود؛ جهت خنثی اعلام شد')
     if quote['state'] != 'open':
@@ -411,18 +541,17 @@ def main():
     # whatever does not fit in the analysis part continues in numbered follow-up pushes.
     room = 3600 - len(head.encode('utf-8')) - len(tail.encode('utf-8'))
     raw_analysis = analysis.encode('utf-8')
-    main_part_bytes = take_safe(raw_analysis, max(room, 400))
-    if len(main_part_bytes) < len(raw_analysis):
-        nl = main_part_bytes[:-1].rfind(b'\n')
+    main_bytes = take_safe(raw_analysis, max(room, 400))
+    if len(main_bytes) < len(raw_analysis):
+        nl = main_bytes[:-1].rfind(b'\n')
         if nl > max(room, 400) // 2:
-            main_part_bytes = main_part_bytes[:nl + 1]
-    main_part = main_part_bytes.decode('utf-8', 'ignore')
-    rest_parts = split_rest(raw_analysis, len(main_part_bytes))
-    deliveries = []
+            main_bytes = main_bytes[:nl + 1]
+    main_part = main_bytes.decode('utf-8', 'ignore')
+    rest_parts = split_rest(raw_analysis, len(main_bytes))
     signal = head + main_part + tail
-    deliveries.append(notify(f'{rank} | {asset} | {score}/100', signal,
-                             'high' if score < 60 else 'default',
-                             'warning' if score < 60 else 'chart_with_upwards_trend'))
+    deliveries = [notify(f'{rank} | {asset} | {score}/100', signal,
+                         'high' if score < 60 else 'default',
+                         'warning' if score < 60 else 'chart_with_upwards_trend')]
     print(signal)
     total_parts = 1 + len(rest_parts)
     for index, part in enumerate(rest_parts, start=2):
@@ -432,21 +561,24 @@ def main():
     delivered = sum(1 for ok in deliveries if ok)
 
     elapsed = round(time.monotonic() - started, 1)
-    attempted = [name for name, _ in failures] + [chosen['provider']]
+    tried = {r['provider'] for r in results} | {f[0] for f in failures}
+    engine_lines = [f"✅ {ENGINE_NAMES[r['provider']]} | {r['model']} | {r['side']} | {r['seconds']}s"
+                    for r in results]
+    engine_lines += [f'❌ {ENGINE_NAMES[name]} | {clip(reason, 160)}' for name, _kind, reason in failures]
+    engine_lines += [f'⏭ {ENGINE_NAMES[name]} | امتحان نشد (موتور قبلی موفق بود)'
+                     for name, _deep, _quick in providers if name not in tried]
+    engine_lines += [f'🔑 {ENGINE_NAMES[row[0]]} | کلید تنظیم نشده' for row in PROVIDERS if not env(row[1])]
     provider_report = (
         f'{BAR}\n📊 گزارش عملکرد موتورهای AI و Agentها\n{BAR}\n'
         f'📌 دارایی: {asset} | نماد: {symbol} | تایم‌فریم: {timeframe}\n'
         f"🏦 منبع قیمت: {quote['source']}\n"
-        f"🧠 موتور موفق: {chosen['provider']}\n"
-        f"🤖 مدل: {chosen['model']}\n"
-        f"⏱ زمان اجرای تحلیل موفق: {chosen['seconds']} ثانیه\n"
+        f"🧠 حالت: {'همهٔ موتورها (با رأی‌گیری)' if run_all else 'اولین موتور موفق'}\n"
+        + '\n'.join(engine_lines) + '\n'
+        f"🌐 مسیر Claude: {GATEWAY_URLS['anthropic'] or 'api.anthropic.com'}\n"
         f'⌛ کل زمان گردش‌کار تا انتشار: {elapsed} ثانیه\n'
         '🧩 Agentهای درخواستی از TradingAgents: Market و News\n'
-        f"🔁 ترتیب موتورهای امتحان‌شده: {' → '.join(attempted)}\n"
-        f'⚠️ تعداد موتورهای ناموفق پیش از موفقیت: {len(failures)}\n'
-        f'📨 تحویل اعلان ntfy: {delivered} از {total_parts} پیام'
-        + (' (✅ همه)' if delivered == total_parts and total_parts > 1 else '') + '\n'
-        f" حجم تحلیل: {len(raw_analysis)} بایت در {total_parts} بخش\n"
+        f'📨 تحویل اعلان ntfy: {delivered} از {total_parts} پیام\n'
+        f' حجم تحلیل: {len(raw_analysis)} بایت در {total_parts} بخش\n'
         f'{BAR}'
     )
     notify(f'📊 گزارش اجرای AI | {asset}', provider_report, 'default', 'bar_chart')
