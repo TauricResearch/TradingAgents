@@ -30,9 +30,19 @@ def env(name, default=''):
 
 SERVER = env('NTFY_SERVER', 'https://ntfy.sh').rstrip('/')
 TOPIC = env('NTFY_TOPIC')
-# 1xAi gateway (OpenAI-compatible, e.g. https://1xai.ir/v1). Used only by the openai and xai providers.
-ONE_XAI_BASE_URL = env('ONE_XAI_BASE_URL').rstrip('/')
-GATEWAY_PROVIDERS = ('openai', 'xai')
+# Gateway routing per provider (OpenAI-compatible, e.g. https://1xai.ir/v1).
+# Claude only goes through a gateway when ANTHROPIC_BASE_URL is set;
+# otherwise it talks straight to api.anthropic.com and needs a real Anthropic key.
+GATEWAY_URLS = {
+    'openai': env('ONE_XAI_BASE_URL').rstrip('/'),
+    'xai': env('ONE_XAI_BASE_URL').rstrip('/'),
+    'anthropic': env('ANTHROPIC_BASE_URL').rstrip('/'),
+}
+# The official SDKs pick these env vars up themselves when they build their clients.
+for _name, _url in GATEWAY_URLS.items():
+    if _url:
+        os.environ.setdefault(_name.upper() + '_BASE_URL', _url)
+GATEWAY_PROVIDERS = tuple(_name for _name, _url in GATEWAY_URLS.items() if _url)
 
 # asset: (feed symbol candidates, Persian label, research ticker for the TradingAgents analysts)
 ASSETS = {
@@ -57,6 +67,8 @@ PROVIDERS = (
     ('openai', 'OPENAI_API_KEY', 'TA_OPENAI_MODEL', 'TA_OPENAI_QUICK_MODEL', 'gpt-5', 'gpt-5-mini'),
 )
 RATINGS = {'BUY': 'BUY', 'OVERWEIGHT': 'BUY', 'SELL': 'SELL', 'UNDERWEIGHT': 'SELL', 'HOLD': 'HOLD'}
+MAX_EXTRA_PARTS = 6     # hard cap on 'continuation' notifications per run
+EXTRA_PART_LIMIT = 3400  # payload bytes per continuation message
 
 def clip(text, limit):
     """Trim to at most `limit` UTF-8 bytes without splitting a character."""
@@ -65,6 +77,27 @@ def clip(text, limit):
     if len(raw) <= limit:
         return text
     return raw[:max(0, limit - 4)].decode('utf-8', 'ignore').rstrip() + ' …'
+
+def take_safe(raw, limit):
+    """Prefix of `raw` up to `limit` bytes, stepping back over a partially cut UTF-8 char."""
+    end = min(limit, len(raw))
+    while end > 0 and end < len(raw) and (raw[end] & 0xC0) == 0x80:
+        end -= 1
+    return raw[:end]
+
+def split_rest(raw, offset):
+    """Slice the rest of `raw` into whole-safe continuation parts."""
+    parts = []
+    while offset < len(raw) and len(parts) < MAX_EXTRA_PARTS:
+        piece = take_safe(raw[offset:], EXTRA_PART_LIMIT)
+        # Prefer cutting on a newline when one sits reasonably far inside the window.
+        if offset + len(piece) < len(raw):
+            nl = piece.rfind(b'\n')
+            if nl > EXTRA_PART_LIMIT // 2:
+                piece = piece[:nl + 1]
+        parts.append(piece.decode('utf-8', 'ignore'))
+        offset += len(piece.encode('utf-8'))
+    return parts
 
 def notify(title, body, priority='default', tags=''):
     if not TOPIC:
@@ -287,10 +320,11 @@ def main():
             max_debate_rounds=int(env('TA_DEBATE_ROUNDS', '1')),
             max_risk_discuss_rounds=int(env('TA_RISK_ROUNDS', '1')),
         )
-        # OpenAI and Grok keys are 1xAi keys: send those calls to the 1xAi gateway.
-        if provider in GATEWAY_PROVIDERS and ONE_XAI_BASE_URL:
-            config['backend_url'] = ONE_XAI_BASE_URL
-            print(f'provider {provider}: base_url={ONE_XAI_BASE_URL}')
+        # Providers with a gateway URL (e.g. 1xAi) are pointed at it here too,
+        # and the SDK env vars were already exported at startup.
+        if provider in GATEWAY_PROVIDERS:
+            config['backend_url'] = GATEWAY_URLS[provider]
+            print(f'provider {provider}: base_url={GATEWAY_URLS[provider]}')
         attempt_started = time.monotonic()
         try:
             graph = TradingAgentsGraph(selected_analysts=['market', 'news'], debug=False, config=config)
@@ -373,13 +407,29 @@ def main():
     )
     tail = ('\n\n⚠️ امتیاز فقط ۱۰۰ منهای تعداد فلگ‌های قرمز است؛ احتمال برد نیست.\n'
             '🤖 Powered by TradingAgents | پژوهشی، بدون اجرای سفارش')
-    # ntfy caps a message near 4 KB; trim the long analysis, never the levels or the flags.
-    room = 3850 - len(head.encode('utf-8')) - len(tail.encode('utf-8'))
-    signal = head + clip(analysis, max(room, 400)) + tail
-    sent = notify(f'{rank} | {asset} | {score}/100', signal,
-                  'high' if score < 60 else 'default',
-                  'warning' if score < 60 else 'chart_with_upwards_trend')
+    # ntfy caps one message near 4 KB. The main signal keeps head/levels/flags intact;
+    # whatever does not fit in the analysis part continues in numbered follow-up pushes.
+    room = 3600 - len(head.encode('utf-8')) - len(tail.encode('utf-8'))
+    raw_analysis = analysis.encode('utf-8')
+    main_part_bytes = take_safe(raw_analysis, max(room, 400))
+    if len(main_part_bytes) < len(raw_analysis):
+        nl = main_part_bytes[:-1].rfind(b'\n')
+        if nl > max(room, 400) // 2:
+            main_part_bytes = main_part_bytes[:nl + 1]
+    main_part = main_part_bytes.decode('utf-8', 'ignore')
+    rest_parts = split_rest(raw_analysis, len(main_part_bytes))
+    deliveries = []
+    signal = head + main_part + tail
+    deliveries.append(notify(f'{rank} | {asset} | {score}/100', signal,
+                             'high' if score < 60 else 'default',
+                             'warning' if score < 60 else 'chart_with_upwards_trend'))
     print(signal)
+    total_parts = 1 + len(rest_parts)
+    for index, part in enumerate(rest_parts, start=2):
+        deliveries.append(notify(f'{rank} | {asset} | ادامهٔ تحلیل {index}/{total_parts}',
+                                 part, 'default', 'page_facing_up'))
+        print('\n--- ادامهٔ تحلیل (%d/%d) ---\n%s' % (index, total_parts, part))
+    delivered = sum(1 for ok in deliveries if ok)
 
     elapsed = round(time.monotonic() - started, 1)
     attempted = [name for name, _ in failures] + [chosen['provider']]
@@ -394,7 +444,9 @@ def main():
         '🧩 Agentهای درخواستی از TradingAgents: Market و News\n'
         f"🔁 ترتیب موتورهای امتحان‌شده: {' → '.join(attempted)}\n"
         f'⚠️ تعداد موتورهای ناموفق پیش از موفقیت: {len(failures)}\n'
-        f"📨 تحویل اعلان سیگنال به ntfy: {'موفق' if sent else 'ناموفق/نامشخص'}\n"
+        f'📨 تحویل اعلان ntfy: {delivered} از {total_parts} پیام'
+        + (' (✅ همه)' if delivered == total_parts and total_parts > 1 else '') + '\n'
+        f" حجم تحلیل: {len(raw_analysis)} بایت در {total_parts} بخش\n"
         f'{BAR}'
     )
     notify(f'📊 گزارش اجرای AI | {asset}', provider_report, 'default', 'bar_chart')
