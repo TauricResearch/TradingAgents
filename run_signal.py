@@ -45,6 +45,11 @@ for _name, _url in GATEWAY_URLS.items():
     if _url:
         os.environ[_name.upper() + '_BASE_URL'] = _url
 GATEWAY_PROVIDERS = tuple(_name for _name, _url in GATEWAY_URLS.items() if _url)
+# Gemini goes through the 1xAi gateway (OpenAI-compatible route) when its key is a 1xai-* key,
+# or when TA_GEMINI_VIA_1XAI=true. Otherwise it talks to Google directly with a real Google key.
+GEMINI_GATEWAY = env('ONE_XAI_BASE_URL').rstrip('/') if (
+    env('GOOGLE_API_KEY').startswith('1xai-') or env('TA_GEMINI_VIA_1XAI').lower() in ('1', 'true', 'yes')) else ''
+LIST_PROBE_LIMIT = 12    # most Gemini models probed by --list-models
 
 # asset: (feed symbol candidates, Persian label, research ticker for the TradingAgents analysts)
 ASSETS = {
@@ -323,6 +328,9 @@ def probe_request(provider, key, model):
         base = GATEWAY_URLS['anthropic'] or 'https://api.anthropic.com'
         return (base + '/v1/messages', {'x-api-key': key, 'anthropic-version': '2023-06-01'},
                 {'model': model, 'max_tokens': 8, 'messages': ping})
+    if provider == 'google' and GEMINI_GATEWAY:
+        return (GEMINI_GATEWAY + '/chat/completions', {'Authorization': 'Bearer ' + key},
+                {'model': model, 'messages': ping, 'max_tokens': 16})
     if provider == 'google':
         return ('https://generativelanguage.googleapis.com/v1beta/models/' + urlquote(model, safe='')
                 + ':generateContent', {'x-goog-api-key': key},
@@ -361,7 +369,7 @@ def test_engines():
         for model in (env(deep_var) or fb_deep, env(quick_var) or fb_quick):
             if model not in models:
                 models.append(model)
-        base = GATEWAY_URLS.get(provider) or 'مسیر رسمی'
+        base = GATEWAY_URLS.get(provider) or (GEMINI_GATEWAY if provider == 'google' else '') or 'مسیر رسمی'
         for model in models:
             url, headers, body = probe_request(provider, key, model)
             began = time.monotonic()
@@ -381,7 +389,47 @@ def test_engines():
     return bad == 0 and sent
 
 
+def list_models():
+    """List the Gemini models the gateway offers and probe each with one tiny request."""
+    base = env('ONE_XAI_BASE_URL').rstrip('/')
+    key = env('GOOGLE_API_KEY') or env('XAI_API_KEY')
+    if not base or not key:
+        return notify('❌ فهرست مدل‌ها', 'ONE_XAI_BASE_URL یا کلید تنظیم نشده است.', 'high', 'warning')
+    req = Request(base + '/models', headers={'Authorization': 'Bearer ' + key,
+                                             'User-Agent': 'TradingAgents-Signal/1.0'})
+    try:
+        with urlopen(req, timeout=30) as response:
+            data = json.loads(response.read().decode('utf-8', 'replace'))
+    except Exception as exc:
+        return notify('❌ فهرست مدل‌ها', safe_reason(exc), 'high', 'warning')
+    items = data.get('data', []) if isinstance(data, dict) else []
+    ids = sorted({str(m.get('id', '')) for m in items if isinstance(m, dict) and m.get('id')})
+    gemini = [i for i in ids if 'gemini' in i.lower()]
+    lines, bad = [], 0
+    for model in gemini[:LIST_PROBE_LIMIT]:
+        began = time.monotonic()
+        status, raw = http_post(base + '/chat/completions', {'Authorization': 'Bearer ' + key},
+                                {'model': model, 'messages': [{'role': 'user', 'content': 'ping'}], 'max_tokens': 16})
+        seconds = round(time.monotonic() - began, 1)
+        if 200 <= status < 300:
+            lines.append(f'✅ {model} | {seconds}s')
+        else:
+            bad += 1
+            lines.append(f'❌ {model} | HTTP {status or "—"} | {api_error_text(raw)[:100]}')
+    rest = gemini[LIST_PROBE_LIMIT:]
+    if rest:
+        lines.append('امتحان‌نشده: ' + ', '.join(rest))
+    if not gemini:
+        lines.append('هیچ مدل Gemini در فهرست نبود. تعداد کل مدل‌ها: ' + str(len(ids)))
+    report = f'{BAR}\n📋 مدل‌های Gemini در 1xAi ({len(gemini)})\n{BAR}\n' + '\n'.join(lines)
+    print(report)
+    return notify('📋 مدل‌های Gemini', report, 'high' if bad else 'default', 'warning' if bad else 'clipboard')
+
+
 def main():
+    if '--list-models' in sys.argv:
+        raise SystemExit(0 if list_models() else 1)
+
     if '--test-ntfy' in sys.argv:
         ok = notify('TradingAgents test', '✅ اتصال ntfy برقرار است.', tags='white_check_mark')
         raise SystemExit(0 if ok else 1)
@@ -416,9 +464,11 @@ def main():
     today = dt.datetime.now(UTC).date().isoformat()
     failures, results = [], []
     for provider, deep_model, quick_model in providers:
+        # Gemini via the gateway is driven through the package's OpenAI-compatible client.
+        sdk_provider = 'openai' if (provider == 'google' and GEMINI_GATEWAY) else provider
         config = DEFAULT_CONFIG.copy()
         config.update(
-            llm_provider=provider, deep_think_provider=provider, quick_think_provider=provider,
+            llm_provider=sdk_provider, deep_think_provider=sdk_provider, quick_think_provider=sdk_provider,
             deep_think_llm=deep_model, quick_think_llm=quick_model,
             output_language='Persian',
             max_debate_rounds=int(env('TA_DEBATE_ROUNDS', '1')),
@@ -428,6 +478,11 @@ def main():
         if provider in GATEWAY_PROVIDERS:
             config['backend_url'] = GATEWAY_URLS[provider]
             print(f'provider {provider}: base_url={GATEWAY_URLS[provider]}')
+        saved_key = os.environ.get('OPENAI_API_KEY')
+        if sdk_provider != provider:
+            config['backend_url'] = GEMINI_GATEWAY
+            os.environ['OPENAI_API_KEY'] = env('GOOGLE_API_KEY')
+            print(f'provider {provider}: via gateway {GEMINI_GATEWAY} (OpenAI-compatible client)')
         attempt_started = time.monotonic()
         try:
             graph = TradingAgentsGraph(selected_analysts=['market', 'news'], debug=False, config=config)
@@ -441,6 +496,12 @@ def main():
                    f'مدل: {deep_model}\nعلت: {reason}\nتلاش با موتور بعدی (در صورت وجود).',
                    'high', 'warning')
             continue
+        finally:
+            if sdk_provider != provider:
+                if saved_key is None:
+                    os.environ.pop('OPENAI_API_KEY', None)
+                else:
+                    os.environ['OPENAI_API_KEY'] = saved_key
         run_text = str(run_state.get('final_trade_decision') or '') if isinstance(run_state, dict) else ''
         run_side, run_resolved = side_from_decision(run_decision, run_text)
         seconds = round(time.monotonic() - attempt_started, 1)
