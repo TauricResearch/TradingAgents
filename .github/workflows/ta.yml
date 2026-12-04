@@ -4,10 +4,10 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "نوع اجرا"
+        description: "نوع اجرا (engines_test = تست اتصال موتورها، list_models = فهرست و تست مدل‌های Gemini)"
         type: choice
         default: run
-        options: [run, ntfy_test]
+        options: [run, ntfy_test, engines_test, list_models]
       asset:
         description: "دارایی"
         type: choice
@@ -18,8 +18,12 @@ on:
         type: choice
         default: 30m
         options: [15m, 30m, 60m]
+      run_all:
+        description: "اجرای همهٔ موتورها با رأی‌گیری (هزینهٔ چندبرابر)"
+        type: boolean
+        default: false
   schedule:
-    - cron: "0 */4 * * 1-5"
+    - cron: "0 */4 * * *"
 
 concurrency:
   group: tradingagents-${{ github.event.inputs.asset || 'GOLD' }}-${{ github.event.inputs.timeframe || '30m' }}
@@ -39,7 +43,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install dependencies
-        if: ${{ github.event.inputs.mode != 'ntfy_test' }}
+        if: ${{ github.event.inputs.mode != 'ntfy_test' && github.event.inputs.mode != 'engines_test' && github.event.inputs.mode != 'list_models' }}
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
@@ -51,23 +55,68 @@ jobs:
           NTFY_SERVER: ${{ vars.NTFY_SERVER }}
         run: python run_signal.py --test-ntfy
 
-      - name: Run analysis and publish signal plus AI report
-        if: ${{ github.event.inputs.mode != 'ntfy_test' }}
+      - name: Test all engines (one tiny request each)
+        if: ${{ github.event.inputs.mode == 'engines_test' }}
         env:
           PYTHONUNBUFFERED: "1"
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           XAI_API_KEY: ${{ secrets.ONE_XAI_API_KEY }}
           GOOGLE_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ONE_XAI_BASE_URL: ${{ vars.ONE_XAI_BASE_URL }}
+          OPENAI_BASE_URL: ${{ vars.ONE_XAI_BASE_URL }}
+          ANTHROPIC_BASE_URL: ${{ vars.ANTHROPIC_BASE_URL || (startsWith(secrets.ANTHROPIC_API_KEY, '1xai-') && 'https://1xai.ir/anthropic') || '' }}
+          TA_GEMINI_VIA_1XAI: ${{ vars.TA_GEMINI_VIA_1XAI }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          NTFY_SERVER: ${{ vars.NTFY_SERVER }}
+          TA_CLAUDE_MODEL: ${{ vars.TA_CLAUDE_MODEL || 'claude-sonnet-5' }}
+          TA_CLAUDE_QUICK_MODEL: ${{ vars.TA_CLAUDE_QUICK_MODEL || 'claude-haiku-4-5' }}
+          TA_GROK_MODEL: ${{ vars.TA_GROK_MODEL }}
+          TA_GEMINI_MODEL: ${{ vars.TA_GEMINI_MODEL }}
+          TA_GEMINI_QUICK_MODEL: ${{ vars.TA_GEMINI_QUICK_MODEL }}
+          TA_OPENAI_MODEL: ${{ vars.TA_OPENAI_MODEL }}
+          TA_OPENAI_QUICK_MODEL: ${{ vars.TA_OPENAI_QUICK_MODEL }}
+        run: python run_signal.py --test-engines
+
+      - name: List and probe Gemini models on the gateway
+        if: ${{ github.event.inputs.mode == 'list_models' }}
+        env:
+          PYTHONUNBUFFERED: "1"
+          GOOGLE_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          XAI_API_KEY: ${{ secrets.ONE_XAI_API_KEY }}
+          ONE_XAI_BASE_URL: ${{ vars.ONE_XAI_BASE_URL }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          NTFY_SERVER: ${{ vars.NTFY_SERVER }}
+        run: python run_signal.py --list-models
+
+      - name: Run analysis and publish signal plus AI report
+        if: ${{ github.event.inputs.mode != 'ntfy_test' && github.event.inputs.mode != 'engines_test' && github.event.inputs.mode != 'list_models' }}
+        env:
+          PYTHONUNBUFFERED: "1"
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          XAI_API_KEY: ${{ secrets.ONE_XAI_API_KEY }}
+          GOOGLE_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          # 1xAi gateway: OpenAI and Grok use the OpenAI-compatible route (https://1xai.ir/v1).
+          ONE_XAI_BASE_URL: ${{ vars.ONE_XAI_BASE_URL }}
+          OPENAI_BASE_URL: ${{ vars.ONE_XAI_BASE_URL }}
+          # Claude uses the NATIVE Anthropic route, which is a different URL: https://1xai.ir/anthropic.
+          # Set the repo variable ANTHROPIC_BASE_URL to override. If it is unset and the key is a
+          # 1xai-* key, the 1xAi route is used automatically; a real Anthropic key keeps api.anthropic.com.
+          ANTHROPIC_BASE_URL: ${{ vars.ANTHROPIC_BASE_URL || (startsWith(secrets.ANTHROPIC_API_KEY, '1xai-') && 'https://1xai.ir/anthropic') || '' }}
+          # Gemini goes through the gateway when its key starts with 1xai- (or TA_GEMINI_VIA_1XAI=true).
+          TA_GEMINI_VIA_1XAI: ${{ vars.TA_GEMINI_VIA_1XAI }}
           # TradingAgents v0.7.1 reads macro data from FRED by default.
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           NTFY_SERVER: ${{ vars.NTFY_SERVER }}
           TA_ASSET: ${{ github.event.inputs.asset || 'GOLD' }}
           TA_TIMEFRAME: ${{ github.event.inputs.timeframe || '30m' }}
-          # Optional model overrides; when unset the script picks the package defaults.
-          TA_CLAUDE_MODEL: ${{ vars.TA_CLAUDE_MODEL }}
-          TA_CLAUDE_QUICK_MODEL: ${{ vars.TA_CLAUDE_QUICK_MODEL }}
+          # true = run every engine and vote (about 4x the cost). Manual input wins, then the repo variable.
+          TA_RUN_ALL: ${{ github.event.inputs.run_all || vars.TA_RUN_ALL || 'false' }}
+          # Model names must exist in the provider catalog (1xAi: claude-sonnet-5, claude-haiku-4-5).
+          TA_CLAUDE_MODEL: ${{ vars.TA_CLAUDE_MODEL || 'claude-sonnet-5' }}
+          TA_CLAUDE_QUICK_MODEL: ${{ vars.TA_CLAUDE_QUICK_MODEL || 'claude-haiku-4-5' }}
           TA_GROK_MODEL: ${{ vars.TA_GROK_MODEL }}
           TA_GEMINI_MODEL: ${{ vars.TA_GEMINI_MODEL }}
           TA_GEMINI_QUICK_MODEL: ${{ vars.TA_GEMINI_QUICK_MODEL }}
