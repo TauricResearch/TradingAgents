@@ -19,7 +19,7 @@ on:
         default: 30m
         options: [15m, 30m, 60m]
   schedule:
-    - cron: "0 */4 * * 1-5"
+    - cron: "0 */4 * * *"
 
 concurrency:
   group: tradingagents-${{ github.event.inputs.asset || 'GOLD' }}-${{ github.event.inputs.timeframe || '30m' }}
@@ -61,6 +61,9 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           # 1xAi gateway for OpenAI and Grok (https://1xai.ir/v1). Leave unset to use official endpoints.
           ONE_XAI_BASE_URL: ${{ vars.ONE_XAI_BASE_URL }}
+          # Official OpenAI SDK reads this itself, so requests reliably go to the 1xAi gateway.
+          # Empty value falls back to the default endpoint automatically.
+          OPENAI_BASE_URL: ${{ vars.ONE_XAI_BASE_URL }}
           # TradingAgents v0.7.1 reads macro data from FRED by default.
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
