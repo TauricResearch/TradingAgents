@@ -12,7 +12,7 @@ on:
         description: "دارایی (ALL = همهٔ دارایی‌ها یکی‌یکی؛ هزینه بالا)"
         type: choice
         default: GOLD
-        options: [GOLD, XAUT, GBPUSD, EURUSD, NASDAQ, DOW, BTC, ETH, SOL, TRX, XRP, DOGE, ADA, ALL]
+        options: [GOLD, XAUT, GBPUSD, EURUSD, NASDAQ, DOW, BTC, ETH, SOL, TRX, XRP, DOGE, ADA, ALL, ALL_LIST, ALL_CRYPTO, ALL_FOREX]
       timeframe:
         description: "تایم‌فریم"
         type: choice
@@ -155,4 +155,6 @@ jobs:
           TA_RISK_ROUNDS: "1"
           TRADINGAGENTS_OUTPUT_LANGUAGE: Persian
           TRADINGAGENTS_NO_UPDATE_CHECK: "1"
-        run: python run_signal.py
+        # asset_runner.py runs run_signal.py once for a single asset (unchanged behaviour)
+        # and once per member for ALL_LIST, ALL_CRYPTO and ALL_FOREX, each with its own session gate.
+        run: python asset_runner.py
