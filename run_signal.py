@@ -79,8 +79,11 @@ ASSETS = {
     'DOGE': (('DOGEUSDT', 'DOGEUSD'), 'دوج‌کوین', 'DOGE-USD'),
     'ADA': (('ADAUSDT', 'ADAUSD'), 'کاردانو', 'ADA-USD'),
 }
-TIMEFRAMES = {'15m': 15, '30m': 30, '60m': 60}
-INTERVALS = {'15m': '15m', '30m': '30m', '60m': '1h'}  # biquote interval names
+# Bar length in minutes per timeframe. 1m, 5m, 4h and 1d are NOT yet verified on biquote;
+# a wrong interval only fails that timeframe's row in the multi-frame table.
+TIMEFRAMES = {'1m': 1, '5m': 5, '15m': 15, '30m': 30, '60m': 60, '4h': 240, '1d': 1440}
+INTERVALS = {'1m': '1m', '5m': '5m', '15m': '15m', '30m': '30m', '60m': '1h', '4h': '4h', '1d': '1d'}  # biquote interval names
+PRIMARY_TF = '30m'  # the frame whose levels, risk and freshness checks drive the signal
 MIN_BARS = 30
 
 # provider, key env, deep-model var, quick-model var, last-resort deep, last-resort quick
@@ -276,6 +279,19 @@ def first_quote(candidates, timeframe):
         except SymbolNotFound:
             print(f'biquote has no symbol {symbol}')
     raise RuntimeError('Price feed has none of these symbols: ' + ', '.join(candidates))
+
+def multi_frame_table(symbol, frames):
+    """EMA trend and ATR for every requested timeframe. A failing frame only spoils its own row."""
+    rows = []
+    for tf in frames:
+        try:
+            q = market_data(symbol, tf)
+        except Exception as exc:
+            rows.append(f'{tf}: خطا ({type(exc).__name__})')
+            continue
+        trend = 'صعودی' if q['ema9'] > q['ema21'] else 'نزولی'
+        rows.append(f"{tf}: EMA9 {q['ema9']:.5f} / EMA21 {q['ema21']:.5f} | روند {trend} | ATR {q['atr']:.5f}")
+    return '\n'.join(rows)
 
 def catalog_model(provider, mode):
     """First model the installed TradingAgents lists for this provider/mode, else ''."""
@@ -482,11 +498,14 @@ def main():
     asset = env('TA_ASSET', 'GOLD').upper()
     if asset == 'ALL':
         raise SystemExit(run_all_assets())
-    timeframe = env('TA_TIMEFRAME', '30m').lower()
     if asset not in ASSETS:
         raise ValueError(f'Unknown asset {asset}; choose one of ' + ', '.join(ASSETS) + ', ALL')
-    if timeframe not in TIMEFRAMES:
-        raise ValueError(f'Unsupported timeframe {timeframe}; choose 15m, 30m or 60m')
+    frames = [t.strip().lower() for t in env('TA_TIMEFRAMES', '1m,5m,30m,4h,1d').split(',') if t.strip()]
+    bad_frames = [t for t in frames if t not in TIMEFRAMES]
+    if not frames or bad_frames:
+        raise ValueError(f'Unsupported timeframe(s) {bad_frames or frames}; choose from ' + ', '.join(TIMEFRAMES))
+    timeframe = PRIMARY_TF if PRIMARY_TF in frames else frames[0]
+    tf_label = ', '.join(frames)
     candidates, label, research_ticker = ASSETS[asset]
     tf_seconds = TIMEFRAMES[timeframe] * 60
 
@@ -506,7 +525,7 @@ def main():
     symbol, start_quote = first_quote(candidates, timeframe)
     price_at_start = start_quote['price']
     notify('🔎 شروع تحلیل بازار',
-           f'در حال تحلیل {label} با نماد {symbol} و تایم‌فریم {timeframe}.', tags='mag')
+           f'در حال تحلیل {label} با نماد {symbol} و تایم‌فریم {tf_label}.', tags='mag')
 
     # Upstream TradingAgents graph and agents, unchanged.
     from tradingagents.default_config import DEFAULT_CONFIG
@@ -595,6 +614,8 @@ def main():
         lines.append('رأی موتورها: ' + vote_line)
     lines.append(f'رتبه: {decision}')
     analysis = ('\n'.join(lines) + '\n' + final_text).strip()
+    if len(frames) > 1:
+        analysis += '\n\n📈 تحلیل ترکیبی تایم‌فریم‌ها:\n' + multi_frame_table(symbol, frames)
     print(analysis)
 
     # Refresh the price only after analysis, right before building the signal.
@@ -669,7 +690,7 @@ def main():
     head = (
         f'{BAR}\n🚨 {label} | {symbol}\n{BAR}\n'
         f'{rank}  |  امتیاز: {score}/100\n\n'
-        f'🧭 جهت: {side_fa}\n⏱ تایم‌فریم: {timeframe}\n'
+        f'🧭 جهت: {side_fa}\n⏱ تایم‌فریم: {tf_label} (اصلی {timeframe})\n'
         f'🕒 زمان آخرین تیک: {stamp_text} | ساعت تهران: {tehran_text}\n'
         f"📡 عمر داده: {int(quote['age'])} ثانیه | وضعیت بازار: {quote['state']}\n"
         f"🏦 منبع قیمت: {quote['source']} | Bid: {quote['bid']:.5f} | Ask: {quote['ask']:.5f}\n\n"
@@ -720,7 +741,7 @@ def main():
     engine_lines += [f'🔑 {ENGINE_NAMES[row[0]]} | کلید تنظیم نشده' for row in PROVIDERS if not env(row[1])]
     provider_report = (
         f'{BAR}\n📊 گزارش عملکرد موتورهای AI و Agentها\n{BAR}\n'
-        f'📌 دارایی: {asset} | نماد: {symbol} | تایم‌فریم: {timeframe}\n'
+        f'📌 دارایی: {asset} | نماد: {symbol} | تایم‌فریم: {tf_label}\n'
         f"🏦 منبع قیمت: {quote['source']}\n"
         f"🧠 حالت: {'همهٔ موتورها (با رأی‌گیری)' if run_all else 'اولین موتور موفق'}\n"
         + '\n'.join(engine_lines) + '\n'
