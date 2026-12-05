@@ -32,18 +32,13 @@ on:
             ALL_CRYPTO,
             ALL_FOREX,
           ]
-      timeframe:
-        description: "تایم‌فریم (1m، 5m، 4h و 1d بعد از وصلهٔ تحلیل ترکیبی در run_signal.py فعال می‌شوند)"
-        type: choice
-        default: 30m
-        options: [1m, 5m, 15m, 30m, 60m, 4h, 1d]
       run_all:
         description: "اجرای همهٔ موتورها با رأی‌گیری (هزینهٔ چندبرابر)"
         type: boolean
         default: false
 
 concurrency:
-  group: tradingagents-${{ github.event.inputs.asset || 'GOLD' }}-${{ github.event.inputs.timeframe || '30m' }}
+  group: tradingagents-${{ github.event.inputs.asset || 'GOLD' }}
   cancel-in-progress: false
 
 permissions:
@@ -74,7 +69,7 @@ jobs:
           import os
           from market_hours import forex_session
           asset = os.environ.get('TA_ASSET', 'GOLD').upper()
-          gated = {'GOLD', 'XAUT', 'GBPUSD', 'EURUSD'} - {'XAUT'}
+          gated = {'GOLD', 'XAUT', 'GBPUSD', 'EURUSD'}
           if asset not in gated:
               is_open, msg = True, ''
           else:
@@ -158,7 +153,9 @@ jobs:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           NTFY_SERVER: ${{ vars.NTFY_SERVER }}
           TA_ASSET: ${{ github.event.inputs.asset || 'GOLD' }}
-          TA_TIMEFRAME: ${{ github.event.inputs.timeframe || '30m' }}
+          # Fixed multi-timeframe set: one run, one combined report and one signal.
+          # Override with the repo variable TA_TIMEFRAMES if the set ever needs to change.
+          TA_TIMEFRAMES: ${{ vars.TA_TIMEFRAMES || '1m,5m,30m,4h,1d' }}
           # Approximate total run time in seconds; used to show the expected finish time in the start message.
           TA_EXPECTED_SECONDS: ${{ vars.TA_EXPECTED_SECONDS || '720' }}
           # true = run every engine and vote (about 4x the cost). Manual input wins, then the repo variable.
