@@ -21,7 +21,12 @@ jobs:
           python-version: '3.12'
 
       - name: اعمال وصله روی run_signal.py
-        run: python tools/patch_run_signal.py run_signal.py run_signal.py
+        run: |
+          echo "SHA قبل از وصله: $(git rev-parse --short HEAD)"
+          python tools/patch_run_signal.py run_signal.py run_signal.py
+          echo "--- نشانه‌ها بعد از وصله ---"
+          grep -c "delay=max(0, expected" run_signal.py || true
+          grep -c "ntfy main card sent" run_signal.py || true
 
       - name: بررسی نحو
         run: python -m py_compile run_signal.py && echo "COMPILE_OK"
@@ -29,11 +34,12 @@ jobs:
       - name: ثبت و push تغییرات
         run: |
           if git diff --quiet -- run_signal.py; then
-            echo "تغییری وجود ندارد؛ چیزی ثبت نشد."
-            exit 0
+            echo "::error::وصله هیچ تغییری روی run_signal.py ایجاد نکرد. این اجرا ناموفق است."
+            exit 1
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add run_signal.py
           git commit -m "ntfy: پیام شروع، آمادگی زمان‌بندی‌شده و کارت اصلی اول"
           git push origin HEAD:feat/persian-signal-v7
+          echo "SHA بعد از push: $(git rev-parse --short HEAD)"
