@@ -14,9 +14,8 @@ MIN_RISK_ATR = 1.2         # ریسک کمتر از این، سیگنال نوی
 MAX_RISK_ATR = 2.5         # ریسک بیشتر از این، سیگنال نامعقول است
 MIN_RR_TP1 = 1.0           # RR تا TP1 باید دست‌کم این باشد
 DRIFT_LIMIT_PCT = 0.3      # جابه‌جایی قیمت در حین تحلیل (درصد)
-ENTRY_MIN_SCORE = 50       # نمرهٔ کمتر از این یعنی بدون ورود
 
-# جریمهٔ هر فلگ از ۱۰۰. فلگ‌های سخت (HARD) جریمه نمی‌گیرند؛ سیگنال را رد می‌کنند.
+# جریمهٔ هر فلگ از ۱۰۰. فلگ‌های سخت (HARD_REJECTS) جریمه نمی‌گیرند؛ سیگنال را رد می‌کنند.
 PENALTIES = {
     'whale_opposed': 15,       # جریان نهنگ‌ها خلاف جهت است
     'debate_unresolved': 10,   # مناظره بدون نتیجهٔ روشن
@@ -26,10 +25,23 @@ PENALTIES = {
 }
 HARD_REJECTS = ('target_wrong_side', 'risk_out_of_range', 'rr_too_low', 'no_swing', 'no_side')
 
-# تعرفه‌ها. مقدارهای پولی پیش‌فرض‌اند و تا اندازه‌گیری هزینه تأیید نشده‌اند.
+# تعرفه‌ها. بودجه‌ها سقف هزینهٔ مدل‌اند (ماهانه، تومان) و قیمت هر سیگنال جداست.
+# min_score: VIP فقط سیگنال‌های با نمرهٔ بالا را می‌گیرد؛ نرمال آستانهٔ پایین‌تری دارد.
 TIERS = {
-    'VIP': {'price_toman': 500, 'daily_cap_toman': None, 'debate_rounds': 2, 'model': 'strong'},
-    'NORMAL': {'price_toman': 500, 'daily_cap_toman': 2000, 'debate_rounds': 1, 'model': 'cheap'},
+    'VIP': {
+        'price_toman': 500,
+        'budget_toman_monthly': 500_000,
+        'debate_rounds': 2,
+        'model': 'strong',
+        'min_score': 70,
+    },
+    'NORMAL': {
+        'price_toman': 500,
+        'budget_toman_monthly': 250_000,
+        'debate_rounds': 1,
+        'model': 'cheap',
+        'min_score': 50,
+    },
 }
 
 
@@ -109,7 +121,7 @@ def build_targets(side, entry, sl, structure=()):
 
 
 def whale_flag(side, whale_side):
-    """جریان نهنگ‌ها اگر خلاف جهت سیگنال باشد، فلگ می‌گیرد."""
+    """اگر جریان نهنگ‌ها خلاف جهت سیگنال باشد، فلگ می‌گیرد."""
     return 'whale_opposed' if whale_side in (BUY, SELL) and whale_side != side else None
 
 
@@ -121,7 +133,7 @@ def drift_flag(price_start, price_end):
 
 
 def target_hard_flag(side, entry, analyst_target):
-    """هدف مدل اگر در جهت مخالف سیگنال باشد، سیگنال رد می‌شود (مثلاً SELL با هدف بالاتر از قیمت)."""
+    """هدف مدل در جهت مخالف سیگنال، سیگنال را رد می‌کند."""
     if analyst_target is None:
         return None
     if side == BUY and analyst_target <= entry:
@@ -135,16 +147,20 @@ def score(flags):
     return max(0, 100 - sum(PENALTIES.get(f, 0) for f in flags))
 
 
-def decide(side, flags, hard):
-    """تصمیم نهایی: ('SIGNAL', نمره) یا ('REJECT', علت) یا ('NO_SIGNAL', علت)."""
+def decide(side, flags, hard, tier='NORMAL'):
+    """تصمیم نهایی: ('SIGNAL', نمره) یا ('REJECT', علت) یا ('NO_SIGNAL', علت).
+
+    آستانهٔ نمره از تعرفهٔ همان tier می‌آید.
+    """
     if side not in (BUY, SELL):
         return 'NO_SIGNAL', 'no_side'
     for reason in hard:
         if reason:
             return 'REJECT', reason
     s = score(flags)
-    if s < ENTRY_MIN_SCORE:
-        return 'REJECT', f'score_{s}'
+    min_score = TIERS[tier]['min_score']
+    if s < min_score:
+        return 'REJECT', f'score_{s}_below_{min_score}'
     return 'SIGNAL', s
 
 
@@ -156,6 +172,8 @@ if __name__ == '__main__':
     t, err = build_targets(BUY, 100, 98, structure=[103.0])
     assert err is None and t == [102.0, 103.0, 106.0], t
     assert target_hard_flag(SELL, 3755, 4045.0) == 'target_wrong_side'
-    assert decide(BUY, ['whale_opposed'], [None]) == ('SIGNAL', 85)
-    assert decide(BUY, ['stale_quote', 'price_drift', 'whale_opposed'], [None])[0] == 'REJECT'
+    assert decide(BUY, ['whale_opposed'], [None], 'NORMAL') == ('SIGNAL', 85)
+    assert decide(BUY, ['whale_opposed'], [None], 'VIP') == ('SIGNAL', 85)
+    assert decide(BUY, ['debate_unresolved', 'low_agreement', 'whale_opposed'], [None], 'VIP')[0] == 'REJECT'
+    assert decide(BUY, ['stale_quote', 'price_drift', 'whale_opposed'], [None], 'NORMAL')[0] == 'REJECT'
     print('signal_rules: all checks passed')
