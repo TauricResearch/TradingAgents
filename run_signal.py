@@ -45,6 +45,7 @@ GATEWAY_URLS = {
     'xai': env('ONE_XAI_BASE_URL').rstrip('/'),
     'anthropic': (env('ANTHROPIC_BASE_URL')
                   or (ONE_XAI_ANTHROPIC_URL if env('ANTHROPIC_API_KEY').startswith('1xai-') else '')).rstrip('/'),
+    'google': '',
 }
 # The official SDKs read these env vars when they build their clients. GitHub passes '' for unset
 # variables, so assign directly: setdefault would keep the empty string.
@@ -225,7 +226,7 @@ def market_data(symbol, timeframe):
         age = max(0.0, float(tick['quoteAgeSeconds']))
     except (KeyError, TypeError, ValueError):
         if stamp is None:
-            raise RuntimeError(f'Quote for {symbol} has no usable timestamp')
+            raise
         age = max(0.0, (now - stamp).total_seconds())
     if stamp is None:
         stamp = now - dt.timedelta(seconds=age)
@@ -598,8 +599,16 @@ def main():
     print(analysis)
 
     # Refresh the price only after analysis, right before building the signal.
-    quote = market_data(symbol, timeframe)
-    live = quote['state'] == 'open' and not quote['stale'] and quote['age'] <= tf_seconds * 2
+    # If the refresh fails, the card is still built from the start price, but no entry is issued.
+    try:
+        quote = market_data(symbol, timeframe)
+        refresh_ok = True
+    except Exception as exc:
+        quote = start_quote  # قیمت شروع؛ کارت ساخته می‌شود ولی بدون ورود
+        refresh_ok = False
+        print(f'refresh failed: {safe_reason(exc)}')
+    print(f"marketState={quote['state']} stale={quote['stale']} age={int(quote['age'])}s")
+    live = refresh_ok and quote['state'] == 'open' and not quote['stale'] and quote['age'] <= tf_seconds * 2
     drift_pct = abs(quote['price'] - price_at_start) / price_at_start * 100 if price_at_start else 0.0
     # Entry-band guard: the price the analysis started from must stay within the limit of the live price.
     band_ok, _band_drift, band_msg = check_entry_band(side, price_at_start, quote['price'])
@@ -609,6 +618,8 @@ def main():
 
     # Risk flags (red flags reduce the score). Kept deterministic: no model judgement here.
     flags = []
+    if not refresh_ok:
+        flags.append('قیمت تازه گرفته نشد')
     if not live:
         flags.append('بازار باز نیست یا داده قدیمی است')
     if quote['bar_lag'] > tf_seconds:
@@ -643,7 +654,7 @@ def main():
             sl, tp1, tp2 = entry + risk, entry - 1.5 * risk, entry - 2.5 * risk
         levels = (f'🎯 Entry zone: {zone_low:.5f} – {zone_high:.5f}\n'
                   f'📌 Entry: {entry:.5f}\n'
-                  f'🛑 Stop Loss: {sl:.5f}  |  1R\n'
+                  f'🛑 Stop Loss: {sl:.5f}\n'
                   f'🥇 TP1: {tp1:.5f}  |  RR 1:1.5\n'
                   f'🥈 TP2: {tp2:.5f}  |  RR 1:2.5')
     elif not band_ok:
@@ -682,9 +693,16 @@ def main():
     main_part = main_bytes.decode('utf-8', 'ignore')
     rest_parts = split_rest(raw_analysis, len(main_bytes))
     signal = head + main_part + tail
-    deliveries = [notify(f'{rank} | {asset} | {score}/100', signal,
-                         'high' if score < 60 else 'default',
-                         'warning' if score < 60 else 'chart_with_upwards_trend')]
+    main_ok = notify(f'{rank} | {asset} | {score}/100', signal,
+                     'high' if score < 60 else 'default',
+                     'warning' if score < 60 else 'chart_with_upwards_trend')
+    if not main_ok:
+        # پشتیبان: کارت کوتاه که کمتر از سقف ntfy است و حتماً باید برسد
+        short = (f'{BAR}\n🚨 {label} | {symbol}\n{BAR}\n'
+                 f'{rank} | امتیاز {score}/100\n🧭 جهت: {side_fa}\n'
+                 f'{levels}\n{BAR}\n⚠️ متن کامل ارسال نشد؛ لاگ Actions را ببینید.')
+        main_ok = notify(f'{rank} | {asset} | {score}/100 (کوتاه)', short, 'high', 'warning')
+    deliveries = [main_ok]
     print(signal)
     total_parts = 1 + len(rest_parts)
     for index, part in enumerate(rest_parts, start=2):
@@ -716,6 +734,8 @@ def main():
     )
     notify(f'📊 گزارش اجرای AI | {asset}', provider_report, 'default', 'bar_chart')
     print('\n' + provider_report)
+    if not main_ok:
+        raise RuntimeError('کارت سیگنال به ntfy نرسید')
 
 if __name__ == '__main__':
     try:
