@@ -33,10 +33,10 @@ on:
             ALL_FOREX,
           ]
       timeframe:
-        description: "تایم‌فریم"
+        description: "تایم‌فریم (1m، 5m، 4h و 1d بعد از وصلهٔ تحلیل ترکیبی در run_signal.py فعال می‌شوند)"
         type: choice
         default: 30m
-        options: [15m, 30m, 60m]
+        options: [1m, 5m, 15m, 30m, 60m, 4h, 1d]
       run_all:
         description: "اجرای همهٔ موتورها با رأی‌گیری (هزینهٔ چندبرابر)"
         type: boolean
@@ -159,6 +159,8 @@ jobs:
           NTFY_SERVER: ${{ vars.NTFY_SERVER }}
           TA_ASSET: ${{ github.event.inputs.asset || 'GOLD' }}
           TA_TIMEFRAME: ${{ github.event.inputs.timeframe || '30m' }}
+          # Approximate total run time in seconds; used to show the expected finish time in the start message.
+          TA_EXPECTED_SECONDS: ${{ vars.TA_EXPECTED_SECONDS || '720' }}
           # true = run every engine and vote (about 4x the cost). Manual input wins, then the repo variable.
           TA_RUN_ALL: ${{ github.event.inputs.run_all || vars.TA_RUN_ALL || 'false' }}
           # Model names must exist in the provider catalog (1xAi: claude-sonnet-5, claude-haiku-4-5).
