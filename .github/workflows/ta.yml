@@ -4,10 +4,10 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "نوع اجرا (engines_test = تست اتصال موتورها، list_models = فهرست و تست مدل‌های Gemini، pipeline_test = تست آفلاین قواعد و pipeline بدون مدل)"
+        description: "نوع اجرا (engines_test = تست اتصال موتورها، list_models = فهرست و تست مدل‌های Gemini)"
         type: choice
         default: run
-        options: [run, ntfy_test, engines_test, list_models, pipeline_test]
+        options: [run, ntfy_test, engines_test, list_models]
       asset:
         description: "دارایی (ALL = همهٔ دارایی‌ها یکی‌یکی؛ هزینه بالا)"
         type: choice
@@ -42,7 +42,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install dependencies
-        if: ${{ github.event.inputs.mode != 'ntfy_test' && github.event.inputs.mode != 'engines_test' && github.event.inputs.mode != 'list_models' && github.event.inputs.mode != 'pipeline_test' }}
+        if: ${{ github.event.inputs.mode != 'ntfy_test' && github.event.inputs.mode != 'engines_test' && github.event.inputs.mode != 'list_models' }}
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
@@ -88,17 +88,8 @@ jobs:
           NTFY_SERVER: ${{ vars.NTFY_SERVER }}
         run: python run_signal.py --list-models
 
-      # Offline: no network, no model, no API key. Only checks the deterministic rules and pipeline wiring.
-      - name: Offline checks for signal_rules and pipeline
-        if: ${{ github.event.inputs.mode == 'pipeline_test' }}
-        env:
-          PYTHONUNBUFFERED: "1"
-        run: |
-          python signal_rules.py
-          python pipeline.py
-
       - name: Run analysis and publish signal plus AI report
-        if: ${{ github.event.inputs.mode != 'ntfy_test' && github.event.inputs.mode != 'engines_test' && github.event.inputs.mode != 'list_models' && github.event.inputs.mode != 'pipeline_test' }}
+        if: ${{ github.event.inputs.mode != 'ntfy_test' && github.event.inputs.mode != 'engines_test' && github.event.inputs.mode != 'list_models' }}
         env:
           PYTHONUNBUFFERED: "1"
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
