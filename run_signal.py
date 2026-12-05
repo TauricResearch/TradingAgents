@@ -21,6 +21,7 @@ from urllib.parse import quote as urlquote, urlencode
 from urllib.request import Request, urlopen
 
 from price_guard import PRICE_GUARD_LIMIT_PCT, check_entry_band
+from market_hours import forex_session
 
 UTC = dt.timezone.utc
 TEHRAN = dt.timezone(dt.timedelta(hours=3, minutes=30))  # Iran has no DST since 2022
@@ -55,8 +56,11 @@ GATEWAY_PROVIDERS = tuple(_name for _name, _url in GATEWAY_URLS.items() if _url)
 GEMINI_GATEWAY = env('ONE_XAI_BASE_URL').rstrip('/') if (
     env('GOOGLE_API_KEY').startswith('1xai-') or env('TA_GEMINI_VIA_1XAI').lower() in ('1', 'true', 'yes')) else ''
 LIST_PROBE_LIMIT = 12    # most Gemini models probed by --list-models
+# Assets that follow the weekly FX/gold session (closed Fri 17:00 to Sun 17:00 New York).
+# Crypto trades 24/7 and is not checked here.
+WEEKLY_SESSION_ASSETS = {'GOLD', 'GBPUSD', 'EURUSD'}
 
-# asset: (feed symbol candidates, Persian label, research ticker for the TradingAgents analysts)
+# asset: (feed symbol candidates, Persian label, research ticker for the TradingAnalysts)
 # Feed symbols for XAUT, TRX, XRP, DOGE and ADA are NOT yet verified on biquote; a wrong one stops
 # that asset with a clear 'symbol not found' message and never produces a signal.
 ASSETS = {
@@ -465,6 +469,15 @@ def main():
         raise ValueError(f'Unsupported timeframe {timeframe}; choose 15m, 30m or 60m')
     candidates, label, research_ticker = ASSETS[asset]
     tf_seconds = TIMEFRAMES[timeframe] * 60
+
+    # Weekly session guard for FX and gold: while closed, no symbol lookup, no model call, no token spend.
+    if asset in WEEKLY_SESSION_ASSETS:
+        is_open, session_msg = forex_session()
+        if not is_open:
+            print(session_msg)
+            notify(f'⏸ {label} | بازار بسته است',
+                   f'{session_msg}\nتحلیل اجرا نشد و توکنی مصرف نشد.', 'default', 'hourglass')
+            return
 
     if not any(env(row[1]) for row in PROVIDERS):
         raise RuntimeError('No model API key configured (Claude/Grok/Gemini/OpenAI)')
