@@ -28,6 +28,7 @@ TEHRAN = dt.timezone(dt.timedelta(hours=3, minutes=30))  # Iran has no DST since
 BIQUOTE = 'https://biquote.io/api'
 BAR = '━━━━━━━━━━━━━━━━━━'
 PRICE_DRIFT_LIMIT_PCT = PRICE_GUARD_LIMIT_PCT  # warn and guard the entry when price moved this much (0.5%)
+ZONE_ATR_FRACTION = 0.25  # entry zone half-width = 0.25 x ATR around the live mid price
 
 def env(name, default=''):
     """GitHub passes '' for unset vars/secrets; treat blank as missing."""
@@ -320,6 +321,25 @@ def side_from_decision(decision, text):
         return RATINGS[labelled[-1]], True
     return 'HOLD', False
 
+def agent_notes(text, limit=4):
+    """Short Persian notes for the agents, taken from the analysis text (no extra model call).
+
+    Keeps the first `limit` non-empty bullet-style lines, trimmed to 180 characters each.
+    Headings, rule lines and markdown tables are skipped.
+    """
+    notes = []
+    for raw_line in str(text or '').splitlines():
+        line = raw_line.strip().lstrip('-*•0123456789.)( ').strip()
+        line = re.sub(r'\*\*', '', line)
+        if len(line) < 25 or line.startswith(('#', '|', '=', '-', '━')):
+            continue
+        if re.match(r'^[A-Za-z ]{3,}:?$', line):
+            continue
+        notes.append(line[:180].rstrip() + ('…' if len(line) > 180 else ''))
+        if len(notes) >= limit:
+            break
+    return notes
+
 def http_post(url, headers, body, timeout=45):
     """POST JSON. Returns (status, text); status 0 means the request never got an answer."""
     req = Request(url, data=json.dumps(body).encode('utf-8'), method='POST',
@@ -546,6 +566,7 @@ def main():
                'default', 'white_check_mark')
         if not run_all:
             break
+
     if not results:
         summary = '; '.join(f'{name}: {reason}' for name, _kind, reason in failures) or 'no engine had a key'
         raise RuntimeError(f'All configured AI providers failed ({summary})')
@@ -581,26 +602,24 @@ def main():
     live = quote['state'] == 'open' and not quote['stale'] and quote['age'] <= tf_seconds * 2
     drift_pct = abs(quote['price'] - price_at_start) / price_at_start * 100 if price_at_start else 0.0
     # Entry-band guard: the price the analysis started from must stay within the limit of the live price.
-    band_ok, _band_drift, band_msg = check_entry_band(side, price_at_start, quote['price'], PRICE_GUARD_LIMIT_PCT)
-
-    flags = []
-    if disagree:
-        flags.append('موتورها هم‌نظر نیستند: ' + vote_line)
-    if not resolved:
-        flags.append('رتبهٔ نهایی از خروجی مدل قابل تشخیص نبود؛ جهت خنثی اعلام شد')
-    if quote['state'] != 'open':
-        flags.append(f"بازار باز نیست (وضعیت: {quote['state']})؛ قیمت، آخرین مظنهٔ ثبت‌شده است")
-    elif not live:
-        flags.append('داده قیمت قدیمی است')
+    band_ok, _band_drift, band_msg = check_entry_band(side, price_at_start, quote['price'])
     if drift_pct > PRICE_DRIFT_LIMIT_PCT:
-        flags.append(f'قیمت در حین تحلیل {drift_pct:.2f}٪ جابه‌جا شد (حد مجاز {PRICE_DRIFT_LIMIT_PCT}٪)')
-    if quote['bar_lag'] > tf_seconds * 3:
-        flags.append('کندل‌های تایم‌فریم از قیمت لحظه‌ای عقب‌اند؛ ATR و EMA ممکن است به‌روز نباشند')
-    if side == 'BUY' and quote['ema9'] < quote['ema21']:
-        flags.append('تعارض خرید با روند EMA تایم‌فریم')
-    if side == 'SELL' and quote['ema9'] > quote['ema21']:
-        flags.append('تعارض فروش با روند EMA تایم‌فریم')
-    if quote['atr'] / quote['price'] > 0.008:
+        band_ok = False
+        band_msg = f'قیمت {drift_pct:.2f}٪ جابه‌جا شد؛ ورود تأیید نشد.'
+
+    # Risk flags (red flags reduce the score). Kept deterministic: no model judgement here.
+    flags = []
+    if not live:
+        flags.append('بازار باز نیست یا داده قدیمی است')
+    if quote['bar_lag'] > tf_seconds:
+        flags.append('تأخیر کندل نسبت به تایم‌فریم')
+    if disagree:
+        flags.append('اختلاف رأی موتورها')
+    if side == 'HOLD':
+        flags.append('جهت نامشخص یا خنثی')
+    if quote['ema9'] != quote['ema21'] and ((side == 'BUY') != (quote['ema9'] > quote['ema21'])) and side != 'HOLD':
+        flags.append('تعارض جهت با EMA')
+    if quote['atr'] / quote['price'] > 0.02:
         flags.append('نوسان نسبی بسیار بالا')
     score = max(0, 100 - len(flags))
     rank = ('🥇 GOLD SIGNAL' if score >= 80 else '🟢 SEMI SAFE' if score >= 60
@@ -608,27 +627,35 @@ def main():
     side_fa = {'BUY': '🟢 خرید (BUY)', 'SELL': '🔴 فروش (SELL)',
                'HOLD': '🟡 خنثی/انتظار (HOLD)'}[side]
 
+    # English levels for the trader; Persian notes follow in the analysis part.
     if side == 'HOLD':
-        levels = (f"💰 قیمت مرجع: {quote['price']:.5f}\n"
-                  '🛑 ورود/حدها: جهت خنثی است؛ ورود معاملاتی صادر نمی‌شود.')
+        levels = (f"📍 Reference price: {quote['price']:.5f}\n"
+                  '⛔ Levels: neutral direction, no entry is issued.')
     elif live and band_ok:
         entry = quote['ask'] if side == 'BUY' else quote['bid']
         # ATR-based risk. TP1=1.5R, TP2=2.5R. A target plan, not a profit guarantee.
         risk = max(quote['atr'], entry * 0.0005)
+        half_zone = quote['atr'] * ZONE_ATR_FRACTION
+        zone_low, zone_high = entry - half_zone, entry + half_zone
         if side == 'BUY':
             sl, tp1, tp2 = entry - risk, entry + 1.5 * risk, entry + 2.5 * risk
         else:
             sl, tp1, tp2 = entry + risk, entry - 1.5 * risk, entry - 2.5 * risk
-        levels = (f'💰 Entry: {entry:.5f}\n🛑 Stop Loss: {sl:.5f}  |  1R\n'
-                  f'🥇 TP1: {tp1:.5f}  |  RR 1:1.5\n🥈 TP2: {tp2:.5f}  |  RR 1:2.5')
+        levels = (f'🎯 Entry zone: {zone_low:.5f} – {zone_high:.5f}\n'
+                  f'📌 Entry: {entry:.5f}\n'
+                  f'🛑 Stop Loss: {sl:.5f}  |  1R\n'
+                  f'🥇 TP1: {tp1:.5f}  |  RR 1:1.5\n'
+                  f'🥈 TP2: {tp2:.5f}  |  RR 1:2.5')
     elif not band_ok:
-        levels = f'💰 ورود و حدها: تأیید نشد. {band_msg}'
+        levels = f'⛔ Entry: not confirmed. {band_msg}'
     else:
-        levels = '💰 ورود و حدها: به‌علت بسته‌بودن بازار یا قدیمی‌بودن داده، عدد ورود صادر نمی‌شود.'
+        levels = '⛔ Entry: market closed or data stale, no entry is issued.'
 
     flags_text = '\n'.join(f'🔻 {flag} (-1)' for flag in flags) if flags else '✅ فلگ قرمز شناسایی نشد'
     stamp_text = quote['stamp'].strftime('%Y-%m-%d %H:%M:%S UTC')
     tehran_text = quote['stamp'].astimezone(TEHRAN).strftime('%H:%M:%S')
+    notes = agent_notes(final_text)
+    notes_text = '\n'.join(f'• {n}' for n in notes) if notes else '• یادداشت تحلیلی در متن مدل پیدا نشد.'
     head = (
         f'{BAR}\n🚨 {label} | {symbol}\n{BAR}\n'
         f'{rank}  |  امتیاز: {score}/100\n\n'
@@ -637,6 +664,7 @@ def main():
         f"📡 عمر داده: {int(quote['age'])} ثانیه | وضعیت بازار: {quote['state']}\n"
         f"🏦 منبع قیمت: {quote['source']} | Bid: {quote['bid']:.5f} | Ask: {quote['ask']:.5f}\n\n"
         f'{levels}\n\n'
+        f'{BAR}\n🧠 نکات ایجنت‌ها\n{notes_text}\n\n'
         f'🚩 کنترل ریسک ({len(flags)} فلگ قرمز)\n{flags_text}\n\n'
         f'{BAR}\n🧠 تحلیل TradingAgents\n'
     )
@@ -669,7 +697,7 @@ def main():
     tried = {r['provider'] for r in results} | {f[0] for f in failures}
     engine_lines = [f"✅ {ENGINE_NAMES[r['provider']]} | {r['model']} | {r['side']} | {r['seconds']}s"
                     for r in results]
-    engine_lines += [f'❌ {ENGINE_NAMES[name]} | {clip(reason, 160)}' for name, _kind, reason in failures]
+    engine_lines += [f'❌ {ENGINE_NAMES[name]} | {clip(reason, 120)}' for name, _kind, reason in failures]
     engine_lines += [f'⏭ {ENGINE_NAMES[name]} | امتحان نشد (موتور قبلی موفق بود)'
                      for name, _deep, _quick in providers if name not in tried]
     engine_lines += [f'🔑 {ENGINE_NAMES[row[0]]} | کلید تنظیم نشده' for row in PROVIDERS if not env(row[1])]
