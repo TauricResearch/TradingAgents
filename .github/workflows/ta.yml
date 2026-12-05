@@ -9,7 +9,7 @@ on:
         default: run
         options: [run, ntfy_test, engines_test, list_models]
       asset:
-        description: "دارایی (ALL = همهٔ دارایی‌ها در یک اجرا)"
+        description: "دارایی (ALL = همهٔ دارایی‌ها یکی‌یکی؛ هزینه بالا)"
         type: choice
         default: GOLD
         options: [GOLD, XAUT, GBPUSD, EURUSD, NASDAQ, DOW, BTC, ETH, SOL, TRX, XRP, DOGE, ADA, ALL]
@@ -98,7 +98,9 @@ jobs:
           # 1xAi gateway: OpenAI and Grok use the OpenAI-compatible route (https://1xai.ir/v1).
           ONE_XAI_BASE_URL: ${{ vars.ONE_XAI_BASE_URL }}
           OPENAI_BASE_URL: ${{ vars.ONE_XAI_BASE_URL }}
-          # Claude uses the NATIVE Anthropic route: https://1xai.ir/anthropic (override with repo variable ANTHROPIC_BASE_URL).
+          # Claude uses the NATIVE Anthropic route, which is a different URL: https://1xai.ir/anthropic.
+          # Set the repo variable ANTHROPIC_BASE_URL to override. If it is unset and the key is a
+          # 1xai-* key, the 1xAi route is used automatically; a real Anthropic key keeps api.anthropic.com.
           ANTHROPIC_BASE_URL: ${{ vars.ANTHROPIC_BASE_URL || (startsWith(secrets.ANTHROPIC_API_KEY, '1xai-') && 'https://1xai.ir/anthropic') || '' }}
           # Gemini goes through the gateway when its key starts with 1xai- (or TA_GEMINI_VIA_1XAI=true).
           TA_GEMINI_VIA_1XAI: ${{ vars.TA_GEMINI_VIA_1XAI }}
@@ -110,6 +112,7 @@ jobs:
           TA_TIMEFRAME: ${{ github.event.inputs.timeframe || '30m' }}
           # true = run every engine and vote (about 4x the cost). Manual input wins, then the repo variable.
           TA_RUN_ALL: ${{ github.event.inputs.run_all || vars.TA_RUN_ALL || 'false' }}
+          # Model names must exist in the provider catalog (1xAi: claude-sonnet-5, claude-haiku-4-5).
           TA_CLAUDE_MODEL: ${{ vars.TA_CLAUDE_MODEL || 'claude-sonnet-5' }}
           TA_CLAUDE_QUICK_MODEL: ${{ vars.TA_CLAUDE_QUICK_MODEL || 'claude-haiku-4-5' }}
           TA_GROK_MODEL: ${{ vars.TA_GROK_MODEL }}

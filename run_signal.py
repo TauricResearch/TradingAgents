@@ -12,6 +12,7 @@ import datetime as dt
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 import traceback
@@ -20,8 +21,10 @@ from urllib.parse import quote as urlquote, urlencode
 from urllib.request import Request, urlopen
 
 UTC = dt.timezone.utc
+TEHRAN = dt.timezone(dt.timedelta(hours=3, minutes=30))  # Iran has no DST since 2022
 BIQUOTE = 'https://biquote.io/api'
 BAR = '━━━━━━━━━━━━━━━━━━'
+PRICE_DRIFT_LIMIT_PCT = 0.3  # warn when the price moved this much during the analysis
 
 def env(name, default=''):
     """GitHub passes '' for unset vars/secrets; treat blank as missing."""
@@ -52,8 +55,10 @@ GEMINI_GATEWAY = env('ONE_XAI_BASE_URL').rstrip('/') if (
 LIST_PROBE_LIMIT = 12    # most Gemini models probed by --list-models
 
 # asset: (feed symbol candidates, Persian label, research ticker for the TradingAgents analysts)
+# Feed symbols for XAUT/TRX/XRP/DOGE/ADA and the research tickers are not yet verified on biquote/Yahoo.
 ASSETS = {
     'GOLD': (('XAUUSD',), 'طلا', 'GC=F'),
+    'XAUT': (('XAUTUSD', 'XAUUSDT'), 'تتر طلا', 'XAUT-USD'),
     'NASDAQ': (('NAS100', 'USTEC', 'US100', 'NDX'), 'نزدک', '^NDX'),
     'DOW': (('US30', 'DJ30', 'WS30'), 'داوجونز', '^DJI'),
     'GBPUSD': (('GBPUSD',), 'پوند/دلار', 'GBPUSD=X'),
@@ -61,6 +66,10 @@ ASSETS = {
     'BTC': (('BTCUSD',), 'بیت‌کوین', 'BTC-USD'),
     'ETH': (('ETHUSD',), 'اتریوم', 'ETH-USD'),
     'SOL': (('SOLUSD',), 'سولانا', 'SOL-USD'),
+    'TRX': (('TRXUSD',), 'ترون', 'TRX-USD'),
+    'XRP': (('XRPUSD',), 'ریپل', 'XRP-USD'),
+    'DOGE': (('DOGEUSD',), 'دوج‌کوین', 'DOGE-USD'),
+    'ADA': (('ADAUSD',), 'کاردانو', 'ADA-USD'),
 }
 TIMEFRAMES = {'15m': 15, '30m': 30, '60m': 60}
 INTERVALS = {'15m': '15m', '30m': '30m', '60m': '1h'}  # biquote interval names
@@ -94,7 +103,6 @@ def take_safe(raw, limit):
         end -= 1
     return raw[:end]
 
-
 def split_rest(raw, offset):
     """Slice the rest of `raw` into whole-safe continuation parts."""
     parts = []
@@ -109,7 +117,6 @@ def split_rest(raw, offset):
         offset += len(piece)
     return parts
 
-
 def redact(text):
     """Hide secrets before any text goes to ntfy: exact env values first, then key-like tokens."""
     text = str(text)
@@ -120,11 +127,9 @@ def redact(text):
             text = text.replace(value, '***')
     return re.sub(r'\b(?:sk|xai|1xai)[-_][-_A-Za-z0-9]{8,}|AIza[-_A-Za-z0-9]{20,}', '***', text)
 
-
 def safe_reason(exc):
     """One-line, secret-free reason for a failure."""
     return clip(redact(' '.join(f'{type(exc).__name__}: {exc}'.split())), 300)
-
 
 def notify(title, body, priority='default', tags=''):
     if not TOPIC:
@@ -320,7 +325,6 @@ def http_post(url, headers, body, timeout=45):
     except (URLError, TimeoutError, OSError) as exc:
         return 0, f'{type(exc).__name__}: {exc}'
 
-
 def probe_request(provider, key, model):
     """(url, headers, body) of a tiny request, built the way each official SDK would send it."""
     ping = [{'role': 'user', 'content': 'ping'}]
@@ -340,7 +344,6 @@ def probe_request(provider, key, model):
     body['max_completion_tokens' if provider == 'openai' else 'max_tokens'] = 16
     return base + '/chat/completions', {'Authorization': 'Bearer ' + key}, body
 
-
 def api_error_text(raw):
     """Short, secret-free error message out of an API error body."""
     try:
@@ -352,7 +355,6 @@ def api_error_text(raw):
     except ValueError:
         pass
     return redact(' '.join(str(raw).split()))[:240]
-
 
 def test_engines():
     """One tiny request per configured engine and model; the verdict goes to ntfy."""
@@ -387,7 +389,6 @@ def test_engines():
     sent = notify('🔌 تست اتصال موتورها', report, 'high' if bad else 'default',
                   'warning' if bad else 'white_check_mark')
     return bad == 0 and sent
-
 
 def list_models():
     """List the Gemini models the gateway offers and probe each with one tiny request."""
@@ -425,6 +426,22 @@ def list_models():
     print(report)
     return notify('📋 مدل‌های Gemini', report, 'high' if bad else 'default', 'warning' if bad else 'clipboard')
 
+def run_all_assets(timeframe):
+    """TA_ASSET=ALL: one child process per asset, so a failing asset never stops the others."""
+    if timeframe not in TIMEFRAMES:
+        raise ValueError(f'Unsupported timeframe {timeframe}; choose 15m, 30m or 60m')
+    codes = {}
+    for name in ASSETS:
+        print(f'=== {name} ({timeframe}) ===', flush=True)
+        child_env = dict(os.environ, TA_ASSET=name, TA_TIMEFRAME=timeframe)
+        codes[name] = subprocess.call([sys.executable, os.path.abspath(__file__)], env=child_env)
+    failed = [name for name, code in codes.items() if code]
+    summary = f'تعداد: {len(codes)} | موفق: {len(codes) - len(failed)} | ناموفق: {len(failed)}'
+    if failed:
+        summary += '\nناموفق‌ها: ' + ', '.join(failed)
+    notify('📋 خلاصهٔ اجرای همهٔ دارایی‌ها', summary,
+           'high' if failed else 'default', 'warning' if failed else 'white_check_mark')
+    return 1 if failed else 0
 
 def main():
     if '--list-models' in sys.argv:
@@ -440,8 +457,10 @@ def main():
     started = time.monotonic()
     asset = env('TA_ASSET', 'GOLD').upper()
     timeframe = env('TA_TIMEFRAME', '30m').lower()
+    if asset == 'ALL':
+        raise SystemExit(run_all_assets(timeframe))
     if asset not in ASSETS:
-        raise ValueError(f'Unknown asset {asset}; choose one of ' + ', '.join(ASSETS))
+        raise ValueError(f'Unknown asset {asset}; choose one of ' + ', '.join(ASSETS) + ', ALL')
     if timeframe not in TIMEFRAMES:
         raise ValueError(f'Unsupported timeframe {timeframe}; choose 15m, 30m or 60m')
     candidates, label, research_ticker = ASSETS[asset]
@@ -452,6 +471,7 @@ def main():
 
     # Pre-flight: resolve the symbol and check market data before spending model tokens.
     symbol, quote = first_quote(candidates, timeframe)
+    price_before = quote['price']
     notify('🔎 شروع تحلیل بازار',
            f'در حال تحلیل {label} با نماد {symbol} و تایم‌فریم {timeframe}.', tags='mag')
 
@@ -553,6 +573,9 @@ def main():
         flags.append(f"بازار باز نیست (وضعیت: {quote['state']})؛ قیمت، آخرین مظنهٔ ثبت‌شده است")
     elif not live:
         flags.append('داده قیمت قدیمی است')
+    drift = abs(quote['price'] - price_before) / price_before * 100
+    if drift > PRICE_DRIFT_LIMIT_PCT:
+        flags.append(f'قیمت از شروع تحلیل {drift:.2f}٪ جابه‌جا شده؛ ورود را با قیمت فعلی بسنجید')
     if quote['bar_lag'] > tf_seconds * 3:
         flags.append('کندل‌های تایم‌فریم از قیمت لحظه‌ای عقب‌اند؛ ATR و EMA ممکن است به‌روز نباشند')
     if side == 'BUY' and quote['ema9'] < quote['ema21']:
@@ -585,11 +608,13 @@ def main():
 
     flags_text = '\n'.join(f'🔻 {flag} (-1)' for flag in flags) if flags else '✅ فلگ قرمز شناسایی نشد'
     stamp_text = quote['stamp'].strftime('%Y-%m-%d %H:%M:%S UTC')
+    tehran_text = quote['stamp'].astimezone(TEHRAN).strftime('%Y-%m-%d %H:%M:%S')
     head = (
         f'{BAR}\n🚨 {label} | {symbol}\n{BAR}\n'
         f'{rank}  |  امتیاز: {score}/100\n\n'
         f'🧭 جهت: {side_fa}\n⏱ تایم‌فریم: {timeframe}\n'
         f'🕒 زمان آخرین تیک: {stamp_text}\n'
+        f'🇮🇷 ساعت تهران: {tehran_text}\n'
         f"📡 عمر داده: {int(quote['age'])} ثانیه | وضعیت بازار: {quote['state']}\n"
         f"🏦 منبع قیمت: {quote['source']} | Bid: {quote['bid']:.5f} | Ask: {quote['ask']:.5f}\n\n"
         f'{levels}\n\n'
