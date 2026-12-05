@@ -45,7 +45,6 @@ GATEWAY_URLS = {
     'xai': env('ONE_XAI_BASE_URL').rstrip('/'),
     'anthropic': (env('ANTHROPIC_BASE_URL')
                   or (ONE_XAI_ANTHROPIC_URL if env('ANTHROPIC_API_KEY').startswith('1xai-') else '')).rstrip('/'),
-    'google': '',
 }
 # The official SDKs read these env vars when they build their clients. GitHub passes '' for unset
 # variables, so assign directly: setdefault would keep the empty string.
@@ -226,7 +225,7 @@ def market_data(symbol, timeframe):
         age = max(0.0, float(tick['quoteAgeSeconds']))
     except (KeyError, TypeError, ValueError):
         if stamp is None:
-            raise
+            raise RuntimeError(f'Quote for {symbol} has no usable timestamp')
         age = max(0.0, (now - stamp).total_seconds())
     if stamp is None:
         stamp = now - dt.timedelta(seconds=age)
@@ -654,7 +653,7 @@ def main():
             sl, tp1, tp2 = entry + risk, entry - 1.5 * risk, entry - 2.5 * risk
         levels = (f'🎯 Entry zone: {zone_low:.5f} – {zone_high:.5f}\n'
                   f'📌 Entry: {entry:.5f}\n'
-                  f'🛑 Stop Loss: {sl:.5f}\n'
+                  f'🛑 Stop Loss: {sl:.5f}  |  1R\n'
                   f'🥇 TP1: {tp1:.5f}  |  RR 1:1.5\n'
                   f'🥈 TP2: {tp2:.5f}  |  RR 1:2.5')
     elif not band_ok:
