@@ -537,6 +537,7 @@ def main():
 
     chosen = results[0]
     decision, final_text = chosen['decision'], chosen['text']
+    # جهت سیگنال همیشه از رتبهٔ داور (موتور اول) است؛ رأی موتورها فقط برای گزارش اختلاف است.
     side, resolved = chosen['side'], chosen['resolved']
     vote_line, disagree = '', False
     if len(results) > 1:
@@ -550,7 +551,9 @@ def main():
         if tally:
             top = max(tally.values())
             leaders = [s for s, n in tally.items() if n == top]
-            side, resolved = (leaders[0] if len(leaders) == 1 else 'HOLD'), True
+            majority = leaders[0] if len(leaders) == 1 else 'HOLD'
+            if majority != side:
+                disagree = True
     lines = [f"موتور: {ENGINE_NAMES[chosen['provider']]} / {chosen['model']}"]
     if vote_line:
         lines.append('رأی موتورها: ' + vote_line)
