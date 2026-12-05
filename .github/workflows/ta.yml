@@ -33,7 +33,8 @@ permissions:
 jobs:
   signal:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # ALL runs up to 13 assets one after another; 60 minutes is not enough for that.
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6

@@ -16,12 +16,14 @@ BINANCE = {'BTC': 'BTCUSDT', 'ETH': 'ETHUSDT', 'SOL': 'SOLUSDT', 'TRX': 'TRXUSDT
            'XRP': 'XRPUSDT', 'DOGE': 'DOGEUSDT', 'ADA': 'ADAUSDT',
            'GOLD': 'XAUUSDT', 'XAUT': 'XAUTUSDT'}
 
+
 def _get(url, params=None):
     if params:
         url += '?' + urllib.parse.urlencode(params)
     req = urllib.request.Request(url, headers={'User-Agent': 'tradingagents/1.0'})
     with urllib.request.urlopen(req, timeout=15) as r:
         return json.loads(r.read().decode('utf-8'))
+
 
 def cot(asset):
     code = COT_CODES.get(asset)
@@ -39,12 +41,14 @@ def cot(asset):
     return score, (f"نت‌پوزیشن صندوق‌ها {nets[0]:,} ({trend} نسبت به هفتهٔ قبل)، "
                    f"در صدک {pct:.0f} از ۳ سال اخیر · تاریخ {rows[0]['report_date_as_yyyy_mm_dd'][:10]}")
 
+
 def _binance(asset, endpoint):
     sym = BINANCE.get(asset)
     if not sym:
         return None
     return _get('https://fapi.binance.com/futures/data/' + endpoint,
                 {'symbol': sym, 'period': '1h', 'limit': 1})[0]
+
 
 def crowd_retail(asset):
     r = _binance(asset, 'globalLongShortAccountRatio')
@@ -55,6 +59,7 @@ def crowd_retail(asset):
     side = 'فروش' if score < 0 else 'خرید' if score > 0 else 'خنثی'
     return score, f'{long_pct:.0f}٪ حساب‌ها لانگ‌اند (خلاف جمعیت: {side})'
 
+
 def top_traders(asset):
     r = _binance(asset, 'topLongShortPositionRatio')
     if r is None:
@@ -63,7 +68,9 @@ def top_traders(asset):
     score = 1 if long_pct >= 55 else -1 if long_pct <= 45 else 0
     return score, f'تاپ‌تریدرها {long_pct:.0f}٪ لانگ'
 
+
 SOURCES = [('COT (کالج فچر)', cot), ('جمعیت خرد', crowd_retail), ('تاپ‌تریدرهای بایننس', top_traders)]
+
 
 def collect(asset):
     items, total = [], 0
@@ -80,6 +87,7 @@ def collect(asset):
                               text=f'در دسترس نبود ({type(exc).__name__}: {str(exc)[:60]})'))
     stance = 'BUY' if total >= 2 else 'SELL' if total <= -2 else 'NEUTRAL'
     return dict(score=total, stance=stance, items=items, grok=grok_note(asset))
+
 
 def grok_note(asset):
     """Optional (TA_WHALE_GROK=1). Shown separately and labelled unverified; never part of the score."""
@@ -98,6 +106,7 @@ def grok_note(asset):
     except Exception as exc:
         return f'Grok در دسترس نبود ({type(exc).__name__})'
 
+
 def render(whale, direction):
     fa_stance = {'BUY': 'خرید', 'SELL': 'فروش', 'NEUTRAL': 'خنثی'}[whale['stance']]
     lines = [f"🐋 نهنگ‌ها و جمعیت — امتیاز {whale['score']:+d} · تمایل: {fa_stance}"]
@@ -115,10 +124,12 @@ def render(whale, direction):
         lines.append(f"🔎 یادداشت Grok (تأییدنشده): {whale['grok']}")
     return lines
 
+
 def blocked(direction, whale):
     """TA_WHALE_MODE=block rejects signals against the whales; the default is warn only."""
     return (os.getenv('TA_WHALE_MODE', 'warn') == 'block'
             and whale['stance'] not in ('NEUTRAL', direction.upper()))
+
 
 if __name__ == '__main__':
     import sys
