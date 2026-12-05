@@ -12,7 +12,26 @@ on:
         description: "دارایی (ALL = همهٔ دارایی‌ها یکی‌یکی؛ هزینه بالا)"
         type: choice
         default: GOLD
-        options: [GOLD, XAUT, GBPUSD, EURUSD, NASDAQ, DOW, BTC, ETH, SOL, TRX, XRP, DOGE, ADA, ALL, ALL_LIST, ALL_CRYPTO, ALL_FOREX]
+        options:
+          [
+            GOLD,
+            XAUT,
+            GBPUSD,
+            EURUSD,
+            NASDAQ,
+            DOW,
+            BTC,
+            ETH,
+            SOL,
+            TRX,
+            XRP,
+            DOGE,
+            ADA,
+            ALL,
+            ALL_LIST,
+            ALL_CRYPTO,
+            ALL_FOREX,
+          ]
       timeframe:
         description: "تایم‌فریم"
         type: choice
