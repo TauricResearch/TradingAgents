@@ -83,7 +83,6 @@ ASSETS = {
 # a wrong interval only fails that timeframe's row in the multi-frame table.
 TIMEFRAMES = {'1m': 1, '5m': 5, '15m': 15, '30m': 30, '60m': 60, '4h': 240, '1d': 1440}
 INTERVALS = {'1m': '1m', '5m': '5m', '15m': '15m', '30m': '30m', '60m': '1h', '4h': '4h', '1d': '1d'}  # biquote interval names
-PRIMARY_TF = '30m'  # the frame whose levels, risk and freshness checks drive the signal
 MIN_BARS = 30
 
 # provider, key env, deep-model var, quick-model var, last-resort deep, last-resort quick
@@ -161,6 +160,17 @@ def notify(title, body, priority='default', tags=''):
             print(f'ntfy attempt {attempt + 1}: {exc}')
             time.sleep(2)
     return False
+
+def write_step_summary(text):
+    """Keep the signal on the Actions run page too, so it survives a failed ntfy delivery."""
+    path = env('GITHUB_STEP_SUMMARY')
+    if not path:
+        return
+    try:
+        with open(path, 'a', encoding='utf-8') as handle:
+            handle.write('```text\n' + text + '\n```\n\n')
+    except OSError as exc:
+        print(f'step summary failed: {exc}')
 
 class SymbolNotFound(RuntimeError):
     """The feed answered 404: unknown symbol, or one that has not quoted for over 7 days."""
@@ -280,14 +290,23 @@ def first_quote(candidates, timeframe):
             print(f'biquote has no symbol {symbol}')
     raise RuntimeError('Price feed has none of these symbols: ' + ', '.join(candidates))
 
-def multi_frame_table(symbol, frames):
-    """EMA trend and ATR for every requested timeframe. A failing frame only spoils its own row."""
-    rows = []
+def fetch_frames(symbol, frames):
+    """Market data for every requested timeframe, fetched once.
+    A value is a dict on success, or the short error text when that frame failed."""
+    out = {}
     for tf in frames:
         try:
-            q = market_data(symbol, tf)
+            out[tf] = market_data(symbol, tf)
         except Exception as exc:
-            rows.append(f'{tf}: خطا ({type(exc).__name__})')
+            out[tf] = safe_reason(exc)
+    return out
+
+def frame_table(frame_data):
+    """EMA trend and ATR for every timeframe. A failed frame only spoils its own row."""
+    rows = []
+    for tf, q in frame_data.items():
+        if not isinstance(q, dict):
+            rows.append(f'{tf}: خطا ({clip(q, 120)})')
             continue
         trend = 'صعودی' if q['ema9'] > q['ema21'] else 'نزولی'
         rows.append(f"{tf}: EMA9 {q['ema9']:.5f} / EMA21 {q['ema21']:.5f} | روند {trend} | ATR {q['atr']:.5f}")
@@ -504,10 +523,10 @@ def main():
     bad_frames = [t for t in frames if t not in TIMEFRAMES]
     if not frames or bad_frames:
         raise ValueError(f'Unsupported timeframe(s) {bad_frames or frames}; choose from ' + ', '.join(TIMEFRAMES))
-    timeframe = PRIMARY_TF if PRIMARY_TF in frames else frames[0]
+    # All timeframes count equally. The shortest one only sets the freshness limit of the quote.
+    shortest = min(frames, key=lambda t: TIMEFRAMES[t])
     tf_label = ', '.join(frames)
     candidates, label, research_ticker = ASSETS[asset]
-    tf_seconds = TIMEFRAMES[timeframe] * 60
 
     # Weekly session guard for FX and gold: while closed, no symbol lookup, no model call, no token spend.
     if asset in WEEKLY_SESSION_ASSETS:
@@ -522,10 +541,12 @@ def main():
         raise RuntimeError('No model API key configured (Claude/Grok/Gemini/OpenAI)')
 
     # Pre-flight: resolve the symbol and check market data before spending model tokens.
-    symbol, start_quote = first_quote(candidates, timeframe)
+    symbol, start_quote = first_quote(candidates, shortest)
     price_at_start = start_quote['price']
     notify('🔎 شروع تحلیل بازار',
-           f'در حال تحلیل {label} با نماد {symbol} و تایم‌فریم {tf_label}.', tags='mag')
+           f'در حال تحلیل {label} با نماد {symbol} و تایم‌فریم‌های {tf_label}.', tags='mag')
+    # Every timeframe is read before the analysis, so the analysis and the table use the same data.
+    frame_start = fetch_frames(symbol, frames)
 
     # Upstream TradingAgents graph and agents, unchanged.
     from tradingagents.default_config import DEFAULT_CONFIG
@@ -615,26 +636,32 @@ def main():
     lines.append(f'رتبه: {decision}')
     analysis = ('\n'.join(lines) + '\n' + final_text).strip()
     if len(frames) > 1:
-        analysis += '\n\n📈 تحلیل ترکیبی تایم‌فریم‌ها:\n' + multi_frame_table(symbol, frames)
+        analysis += '\n\n📈 تحلیل ترکیبی همهٔ تایم‌فریم‌ها:\n' + frame_table(frame_start)
     print(analysis)
 
-    # Refresh the price only after analysis, right before building the signal.
-    # If the refresh fails, the card is still built from the start price, but no entry is issued.
-    try:
-        quote = market_data(symbol, timeframe)
+    # Refresh every timeframe after the analysis, right before the signal is built.
+    # If no frame answers, the card is still built from the start price, but no entry is issued.
+    frame_now = fetch_frames(symbol, frames)
+    fresh = [q for q in frame_now.values() if isinstance(q, dict)]
+    if fresh:
+        quote = max(fresh, key=lambda q: q['stamp'])  # the newest quote among the frames
         refresh_ok = True
-    except Exception as exc:
-        quote = start_quote  # قیمت شروع؛ کارت ساخته می‌شود ولی بدون ورود
+    else:
+        quote = start_quote
         refresh_ok = False
-        print(f'refresh failed: {safe_reason(exc)}')
+        print('refresh failed: no timeframe answered')
     print(f"marketState={quote['state']} stale={quote['stale']} age={int(quote['age'])}s")
-    live = refresh_ok and quote['state'] == 'open' and not quote['stale'] and quote['age'] <= tf_seconds * 2
+    # Freshness limit: twice the shortest timeframe, the strictest of the requested frames.
+    stale_limit = 2 * TIMEFRAMES[shortest] * 60
+    live = refresh_ok and quote['state'] == 'open' and not quote['stale'] and quote['age'] <= stale_limit
     drift_pct = abs(quote['price'] - price_at_start) / price_at_start * 100 if price_at_start else 0.0
     # Entry-band guard: the price the analysis started from must stay within the limit of the live price.
     band_ok, _band_drift, band_msg = check_entry_band(side, price_at_start, quote['price'])
     if drift_pct > PRICE_DRIFT_LIMIT_PCT:
         band_ok = False
         band_msg = f'قیمت {drift_pct:.2f}٪ جابه‌جا شد؛ ورود تأیید نشد.'
+    # Volatility for the risk levels: the largest ATR among the timeframes (the conservative choice).
+    risk_atr = max(q['atr'] for q in fresh) if fresh else quote['atr']
 
     # Risk flags (red flags reduce the score). Kept deterministic: no model judgement here.
     flags = []
@@ -642,15 +669,24 @@ def main():
         flags.append('قیمت تازه گرفته نشد')
     if not live:
         flags.append('بازار باز نیست یا داده قدیمی است')
-    if quote['bar_lag'] > tf_seconds:
-        flags.append('تأخیر کندل نسبت به تایم‌فریم')
+    failed_frames = [t for t, q in frame_now.items() if not isinstance(q, dict)]
+    if failed_frames:
+        flags.append('داده نداریم برای: ' + '، '.join(failed_frames))
+    lagging = [t for t, q in frame_now.items() if isinstance(q, dict) and q['bar_lag'] > TIMEFRAMES[t] * 60]
+    if lagging:
+        flags.append('تأخیر کندل نسبت به تایم‌فریم: ' + '، '.join(lagging))
     if disagree:
         flags.append('اختلاف رأی موتورها')
     if side == 'HOLD':
         flags.append('جهت نامشخص یا خنثی')
-    if quote['ema9'] != quote['ema21'] and ((side == 'BUY') != (quote['ema9'] > quote['ema21'])) and side != 'HOLD':
-        flags.append('تعارض جهت با EMA')
-    if quote['atr'] / quote['price'] > 0.02:
+    # Trend agreement across all timeframes: flag when most of them point against the side.
+    trends = ['صعودی' if q['ema9'] > q['ema21'] else 'نزولی' for q in fresh if q['ema9'] != q['ema21']]
+    if side != 'HOLD' and trends:
+        wanted = 'صعودی' if side == 'BUY' else 'نزولی'
+        against = sum(1 for t in trends if t != wanted)
+        if against * 2 > len(trends):
+            flags.append(f'تعارض جهت با روند {against} از {len(trends)} تایم‌فریم')
+    if risk_atr / quote['price'] > 0.02:
         flags.append('نوسان نسبی بسیار بالا')
     score = max(0, 100 - len(flags))
     rank = ('🥇 GOLD SIGNAL' if score >= 80 else '🟢 SEMI SAFE' if score >= 60
@@ -658,15 +694,16 @@ def main():
     side_fa = {'BUY': '🟢 خرید (BUY)', 'SELL': '🔴 فروش (SELL)',
                'HOLD': '🟡 خنثی/انتظار (HOLD)'}[side]
 
-    # English levels for the trader; Persian notes follow in the analysis part.
+    # Entry levels are shown only when the market is open, the data is fresh and the price is in the band.
+    # The signal card itself is always sent; only the entry numbers depend on these checks.
     if side == 'HOLD':
         levels = (f"📍 Reference price: {quote['price']:.5f}\n"
                   '⛔ Levels: neutral direction, no entry is issued.')
     elif live and band_ok:
         entry = quote['ask'] if side == 'BUY' else quote['bid']
         # ATR-based risk. TP1=1.5R, TP2=2.5R. A target plan, not a profit guarantee.
-        risk = max(quote['atr'], entry * 0.0005)
-        half_zone = quote['atr'] * ZONE_ATR_FRACTION
+        risk = max(risk_atr, entry * 0.0005)
+        half_zone = risk_atr * ZONE_ATR_FRACTION
         zone_low, zone_high = entry - half_zone, entry + half_zone
         if side == 'BUY':
             sl, tp1, tp2 = entry - risk, entry + 1.5 * risk, entry + 2.5 * risk
@@ -690,7 +727,7 @@ def main():
     head = (
         f'{BAR}\n🚨 {label} | {symbol}\n{BAR}\n'
         f'{rank}  |  امتیاز: {score}/100\n\n'
-        f'🧭 جهت: {side_fa}\n⏱ تایم‌فریم: {tf_label} (اصلی {timeframe})\n'
+        f'🧭 جهت: {side_fa}\n⏱ تایم‌فریم‌ها: {tf_label}\n'
         f'🕒 زمان آخرین تیک: {stamp_text} | ساعت تهران: {tehran_text}\n'
         f"📡 عمر داده: {int(quote['age'])} ثانیه | وضعیت بازار: {quote['state']}\n"
         f"🏦 منبع قیمت: {quote['source']} | Bid: {quote['bid']:.5f} | Ask: {quote['ask']:.5f}\n\n"
@@ -713,6 +750,8 @@ def main():
     main_part = main_bytes.decode('utf-8', 'ignore')
     rest_parts = split_rest(raw_analysis, len(main_bytes))
     signal = head + main_part + tail
+    # The signal is kept on the Actions run page first, so it is never lost if ntfy fails.
+    write_step_summary(signal)
     main_ok = notify(f'{rank} | {asset} | {score}/100', signal,
                      'high' if score < 60 else 'default',
                      'warning' if score < 60 else 'chart_with_upwards_trend')
@@ -741,7 +780,7 @@ def main():
     engine_lines += [f'🔑 {ENGINE_NAMES[row[0]]} | کلید تنظیم نشده' for row in PROVIDERS if not env(row[1])]
     provider_report = (
         f'{BAR}\n📊 گزارش عملکرد موتورهای AI و Agentها\n{BAR}\n'
-        f'📌 دارایی: {asset} | نماد: {symbol} | تایم‌فریم: {tf_label}\n'
+        f'📌 دارایی: {asset} | نماد: {symbol} | تایم‌فریم‌ها: {tf_label}\n'
         f"🏦 منبع قیمت: {quote['source']}\n"
         f"🧠 حالت: {'همهٔ موتورها (با رأی‌گیری)' if run_all else 'اولین موتور موفق'}\n"
         + '\n'.join(engine_lines) + '\n'
