@@ -598,8 +598,16 @@ def main():
     print(analysis)
 
     # Refresh the price only after analysis, right before building the signal.
-    quote = market_data(symbol, timeframe)
-    live = quote['state'] == 'open' and not quote['stale'] and quote['age'] <= tf_seconds * 2
+    # If the refresh fails, the card is still built from the start price, but no entry is issued.
+    try:
+        quote = market_data(symbol, timeframe)
+        refresh_ok = True
+    except Exception as exc:
+        quote = start_quote  # قیمت شروع؛ کارت ساخته می‌شود ولی بدون ورود
+        refresh_ok = False
+        print(f'refresh failed: {safe_reason(exc)}')
+    print(f"marketState={quote['state']} stale={quote['stale']} age={int(quote['age'])}s")
+    live = refresh_ok and quote['state'] == 'open' and not quote['stale'] and quote['age'] <= tf_seconds * 2
     drift_pct = abs(quote['price'] - price_at_start) / price_at_start * 100 if price_at_start else 0.0
     # Entry-band guard: the price the analysis started from must stay within the limit of the live price.
     band_ok, _band_drift, band_msg = check_entry_band(side, price_at_start, quote['price'])
@@ -609,6 +617,8 @@ def main():
 
     # Risk flags (red flags reduce the score). Kept deterministic: no model judgement here.
     flags = []
+    if not refresh_ok:
+        flags.append('قیمت تازه گرفته نشد')
     if not live:
         flags.append('بازار باز نیست یا داده قدیمی است')
     if quote['bar_lag'] > tf_seconds:
@@ -682,9 +692,16 @@ def main():
     main_part = main_bytes.decode('utf-8', 'ignore')
     rest_parts = split_rest(raw_analysis, len(main_bytes))
     signal = head + main_part + tail
-    deliveries = [notify(f'{rank} | {asset} | {score}/100', signal,
-                         'high' if score < 60 else 'default',
-                         'warning' if score < 60 else 'chart_with_upwards_trend')]
+    main_ok = notify(f'{rank} | {asset} | {score}/100', signal,
+                     'high' if score < 60 else 'default',
+                     'warning' if score < 60 else 'chart_with_upwards_trend')
+    if not main_ok:
+        # پشتیبان: کارت کوتاه که کمتر از سقف ntfy است و حتماً باید برسد
+        short = (f'{BAR}\n🚨 {label} | {symbol}\n{BAR}\n'
+                 f'{rank} | امتیاز {score}/100\n🧭 جهت: {side_fa}\n'
+                 f'{levels}\n{BAR}\n⚠️ متن کامل ارسال نشد؛ لاگ Actions را ببینید.')
+        main_ok = notify(f'{rank} | {asset} | {score}/100 (کوتاه)', short, 'high', 'warning')
+    deliveries = [main_ok]
     print(signal)
     total_parts = 1 + len(rest_parts)
     for index, part in enumerate(rest_parts, start=2):
@@ -716,6 +733,8 @@ def main():
     )
     notify(f'📊 گزارش اجرای AI | {asset}', provider_report, 'default', 'bar_chart')
     print('\n' + provider_report)
+    if not main_ok:
+        raise RuntimeError('کارت سیگنال به ntfy نرسید')
 
 if __name__ == '__main__':
     try:
