@@ -20,11 +20,13 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote as urlquote, urlencode
 from urllib.request import Request, urlopen
 
+from price_guard import PRICE_GUARD_LIMIT_PCT, check_entry_band
+
 UTC = dt.timezone.utc
 TEHRAN = dt.timezone(dt.timedelta(hours=3, minutes=30))  # Iran has no DST since 2022
 BIQUOTE = 'https://biquote.io/api'
 BAR = '━━━━━━━━━━━━━━━━━━'
-PRICE_DRIFT_LIMIT_PCT = 0.3  # warn when the price moved this much during the analysis
+PRICE_DRIFT_LIMIT_PCT = PRICE_GUARD_LIMIT_PCT  # warn and guard the entry when price moved this much (0.5%)
 
 def env(name, default=''):
     """GitHub passes '' for unset vars/secrets; treat blank as missing."""
@@ -565,6 +567,8 @@ def main():
     quote = market_data(symbol, timeframe)
     live = quote['state'] == 'open' and not quote['stale'] and quote['age'] <= tf_seconds * 2
     drift_pct = abs(quote['price'] - price_at_start) / price_at_start * 100 if price_at_start else 0.0
+    # Entry-band guard: the price the analysis started from must stay within the limit of the live price.
+    band_ok, _band_drift, band_msg = check_entry_band(side, price_at_start, quote['price'], PRICE_GUARD_LIMIT_PCT)
 
     flags = []
     if disagree:
@@ -594,7 +598,7 @@ def main():
     if side == 'HOLD':
         levels = (f"💰 قیمت مرجع: {quote['price']:.5f}\n"
                   '🛑 ورود/حدها: جهت خنثی است؛ ورود معاملاتی صادر نمی‌شود.')
-    elif live:
+    elif live and band_ok:
         entry = quote['ask'] if side == 'BUY' else quote['bid']
         # ATR-based risk. TP1=1.5R, TP2=2.5R. A target plan, not a profit guarantee.
         risk = max(quote['atr'], entry * 0.0005)
@@ -604,6 +608,8 @@ def main():
             sl, tp1, tp2 = entry + risk, entry - 1.5 * risk, entry - 2.5 * risk
         levels = (f'💰 Entry: {entry:.5f}\n🛑 Stop Loss: {sl:.5f}  |  1R\n'
                   f'🥇 TP1: {tp1:.5f}  |  RR 1:1.5\n🥈 TP2: {tp2:.5f}  |  RR 1:2.5')
+    elif not band_ok:
+        levels = f'💰 ورود و حدها: تأیید نشد. {band_msg}'
     else:
         levels = '💰 ورود و حدها: به‌علت بسته‌بودن بازار یا قدیمی‌بودن داده، عدد ورود صادر نمی‌شود.'
 
