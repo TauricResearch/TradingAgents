@@ -3,16 +3,17 @@
 """Runs run_signal.py for one asset, or for an asset group one member at a time.
 Research/alerts only; never places orders.
 
-Every run sends an ntfy message, whatever happens:
-  - market closed  -> skip notice (no model is called)
-  - model run      -> "soon" notice, wait TA_PRE_NOTICE_SECONDS, then run_signal.py
-  - engine failure -> failure notice
-  - group          -> one summary notice at the end, always
+Messages (all sent by run_signal.py itself, in this order):
+  - start notice          -> right when the analysis starts
+  - readiness notice      -> scheduled about 4 minutes before the expected end (ntfy delay)
+  - signal card           -> the final message, with levels and short notes
+Market closed -> one skip notice, no model is called.
+Engine failure -> failure notice from this file.
+Group -> one summary notice at the end, always.
 """
 import os
 import subprocess
 import sys
-import time
 
 from market_hours import forex_session, index_session
 
@@ -24,7 +25,6 @@ GROUPS = {
 }
 FOREX_ASSETS = {'GOLD', 'GBPUSD', 'EURUSD'}
 INDEX_ASSETS = {'NASDAQ', 'DOW'}
-PRE_NOTICE_SECONDS = int(os.getenv('TA_PRE_NOTICE_SECONDS', '240'))  # 4 minutes
 NO_MODEL_NOTE = 'تحلیل اجرا نشد و هیچ مدلی صدا زده نشد؛ توکنی مصرف نشد.'
 
 
@@ -46,19 +46,8 @@ def notify_ntfy(title, body, priority='default', tag='bell'):
         print(f'ntfy notice failed: {type(exc).__name__}', flush=True)
 
 
-def pre_notice(asset):
-    timeframe = os.getenv('TA_TIMEFRAME', '30m')
-    notify_ntfy(
-        f'🔔 سیگنال به‌زودی آماده و ارسال می‌شود | {asset}',
-        f'با احترام، تحلیل {asset} (تایم‌فریم {timeframe}) در حال انجام است.\n'
-        f'حدود {PRE_NOTICE_SECONDS // 60} تا ۵ دقیقهٔ دیگر سیگنال، نقاط ورود و خروج ارسال می‌شود.',
-    )
-
-
 def run_one(asset):
-    """Runs one asset through run_signal.py. Sends a notice first and a failure notice on error."""
-    pre_notice(asset)
-    time.sleep(PRE_NOTICE_SECONDS)
+    """Runs one asset through run_signal.py. Sends a failure notice on error."""
     child_env = dict(os.environ, TA_ASSET=asset)
     code = subprocess.run([sys.executable, 'run_signal.py'], env=child_env).returncode
     if code != 0:
