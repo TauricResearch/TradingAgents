@@ -3,15 +3,16 @@
 """Runs run_signal.py for one asset, or for an asset group one member at a time.
 Research/alerts only; never places orders.
 
-Every asset goes through this file (ta.yml calls it once):
-  - single asset: session gate for its own market, then run_signal.py as before
-    (FX/gold, NASDAQ, DOW are checked here; crypto has no gate)
-  - group (ALL_LIST, ALL_CRYPTO, ALL_FOREX): each member gets its own session gate
-Every skip sends an ntfy notification, so a closed market is never silent.
+Every run sends an ntfy message, whatever happens:
+  - market closed  -> skip notice (no model is called)
+  - model run      -> "soon" notice, wait TA_PRE_NOTICE_SECONDS, then run_signal.py
+  - engine failure -> failure notice
+  - group          -> one summary notice at the end, always
 """
 import os
 import subprocess
 import sys
+import time
 
 from market_hours import forex_session, index_session
 
@@ -23,6 +24,7 @@ GROUPS = {
 }
 FOREX_ASSETS = {'GOLD', 'GBPUSD', 'EURUSD'}
 INDEX_ASSETS = {'NASDAQ', 'DOW'}
+PRE_NOTICE_SECONDS = int(os.getenv('TA_PRE_NOTICE_SECONDS', '240'))  # 4 minutes
 NO_MODEL_NOTE = 'تحلیل اجرا نشد و هیچ مدلی صدا زده نشد؛ توکنی مصرف نشد.'
 
 
@@ -35,18 +37,35 @@ def session_open(asset):
     return True, 'کریپتو ۲۴ ساعته است؛ بدون گیت بازار.'
 
 
-def notify_ntfy(title, body):
+def notify_ntfy(title, body, priority='default', tag='bell'):
     """Sends an ntfy message. A notification error must not stop the run."""
     try:
         from run_signal import notify
-        notify(title, body, 'default', 'hourglass')
+        notify(title, body, priority, tag)
     except Exception as exc:
-        print(f'ntfy skip-notice failed: {type(exc).__name__}', flush=True)
+        print(f'ntfy notice failed: {type(exc).__name__}', flush=True)
+
+
+def pre_notice(asset):
+    timeframe = os.getenv('TA_TIMEFRAME', '30m')
+    notify_ntfy(
+        f'🔔 سیگنال به‌زودی آماده و ارسال می‌شود | {asset}',
+        f'با احترام، تحلیل {asset} (تایم‌فریم {timeframe}) در حال انجام است.\n'
+        f'حدود {PRE_NOTICE_SECONDS // 60} تا ۵ دقیقهٔ دیگر سیگنال، نقاط ورود و خروج ارسال می‌شود.',
+    )
 
 
 def run_one(asset):
+    """Runs one asset through run_signal.py. Sends a notice first and a failure notice on error."""
+    pre_notice(asset)
+    time.sleep(PRE_NOTICE_SECONDS)
     child_env = dict(os.environ, TA_ASSET=asset)
-    return subprocess.run([sys.executable, 'run_signal.py'], env=child_env).returncode
+    code = subprocess.run([sys.executable, 'run_signal.py'], env=child_env).returncode
+    if code != 0:
+        notify_ntfy(f'⚠️ هیچ موتوری فعال نشد | {asset}',
+                    'تحلیل با خطا پایان یافت؛ لاگ GitHub Actions را بررسی کنید.',
+                    'high', 'warning')
+    return code
 
 
 def main():
@@ -60,23 +79,26 @@ def main():
             raise SystemExit(0)
         raise SystemExit(run_one(asset))
 
-    codes, skipped_lines = {}, []
+    codes, lines = {}, []
     for member in GROUPS[asset]:
         is_open, msg = session_open(member)
         if not is_open:
             print(f'SKIP {member}: {msg}', flush=True)
             codes[member] = 'skipped'
-            skipped_lines.append(f'• {member}: {msg}')
+            lines.append(f'⏸ {member}: {msg}')
             continue
         print(f'=== {member} ===', flush=True)
         codes[member] = run_one(member)
-
-    if skipped_lines:
-        notify_ntfy(f'⏸ برخی دارایی‌ها رد شدند | {asset}',
-                    '\n'.join(skipped_lines) + '\n' + NO_MODEL_NOTE)
+        lines.append(f'{"✅" if codes[member] == 0 else "⚠️"} {member}: '
+                     f'{"سیگنال ارسال شد" if codes[member] == 0 else "خطا در تحلیل"}')
 
     failed = [m for m, c in codes.items() if c not in ('skipped', 0)]
     skipped = [m for m, c in codes.items() if c == 'skipped']
+    summary = (f'اجرا شدند: {len(codes) - len(skipped) - len(failed)} | '
+               f'خطا: {len(failed)} | رد شدند: {len(skipped)} از {len(codes)}')
+    notify_ntfy(f'📋 خلاصهٔ اجرا | {asset}',
+                '\n'.join(lines) + '\n' + summary + ('' if not skipped else '\n' + NO_MODEL_NOTE),
+                'high' if failed else 'default', 'clipboard')
     print(f'{asset}: failed={len(failed)} skipped={len(skipped)} of {len(codes)}', flush=True)
     raise SystemExit(1 if failed else 0)
 
