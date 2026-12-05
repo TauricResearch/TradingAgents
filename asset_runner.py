@@ -3,9 +3,10 @@
 """Runs run_signal.py for one asset, or for an asset group one member at a time.
 Research/alerts only; never places orders.
 
-Single assets and ALL keep their old behaviour: this file only calls run_signal.py.
-Groups: ALL_LIST, ALL_CRYPTO, ALL_FOREX. Each member is gated by its own market session:
-  FX and gold: forex_session; NASDAQ and DOW: index_session; crypto: no gate.
+Every asset goes through this file (ta.yml calls it once):
+  - single asset: session gate for its own market, then run_signal.py as before
+    (FX/gold, NASDAQ, DOW are checked here; crypto has no gate)
+  - group (ALL_LIST, ALL_CRYPTO, ALL_FOREX): each member gets its own session gate
 """
 import os
 import subprocess
@@ -24,7 +25,7 @@ INDEX_ASSETS = {'NASDAQ', 'DOW'}
 
 
 def session_open(asset):
-    """Returns (is_open, message) for one asset inside a group."""
+    """Returns (is_open, message) for one asset."""
     if asset in FOREX_ASSETS:
         return forex_session()
     if asset in INDEX_ASSETS:
@@ -39,7 +40,12 @@ def run_one(asset):
 
 def main():
     asset = (os.getenv('TA_ASSET') or 'GOLD').strip().upper()
+
     if asset not in GROUPS:
+        is_open, msg = session_open(asset)
+        if not is_open:
+            print(f'SKIP {asset}: {msg} No model was called.', flush=True)
+            raise SystemExit(0)
         raise SystemExit(run_one(asset))
 
     codes = {}
