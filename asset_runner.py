@@ -7,13 +7,19 @@ Every run sends ntfy messages:
   - market closed  -> skip notice (no model is called)
   - pre-notice     -> optional 4-minute ready alert before execution
   - model run      -> run_signal.py
-  - final report   -> success/failure + cost snapshot (NORMAL/VIP)
+  - final report   -> success/failure + cost snapshot (NORMAL/VIP) + final live price refresh
   - group          -> one summary notice at the end
 """
+import datetime as dt
+import json
 import os
 import subprocess
 import sys
 import time
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote as urlquote
+from urllib.request import Request, urlopen
+from zoneinfo import ZoneInfo
 
 from market_hours import forex_session, index_session
 
@@ -38,6 +44,24 @@ NORMAL_MIN_USD = float(os.getenv('TA_COST_NORMAL_MIN_USD', '0.20'))
 NORMAL_MAX_USD = float(os.getenv('TA_COST_NORMAL_MAX_USD', '0.59'))
 VIP_MIN_USD = float(os.getenv('TA_COST_VIP_MIN_USD', '0.70'))
 VIP_MAX_USD = float(os.getenv('TA_COST_VIP_MAX_USD', '1.76'))
+
+BIQUOTE = 'https://biquote.io/api'
+TEHRAN = ZoneInfo('Asia/Tehran')
+SYMBOL_CANDIDATES = {
+    'GOLD': ('XAUUSD',),
+    'XAUT': ('XAUTUSDT', 'XAUTUSD'),
+    'NASDAQ': ('NAS100', 'USTEC', 'US100', 'NDX'),
+    'DOW': ('US30', 'DJ30', 'WS30'),
+    'GBPUSD': ('GBPUSD',),
+    'EURUSD': ('EURUSD',),
+    'BTC': ('BTCUSD',),
+    'ETH': ('ETHUSD',),
+    'SOL': ('SOLUSD',),
+    'TRX': ('TRXUSDT', 'TRXUSD'),
+    'XRP': ('XRPUSDT', 'XRPUSD'),
+    'DOGE': ('DOGEUSDT', 'DOGEUSD'),
+    'ADA': ('ADAUSDT', 'ADAUSD'),
+}
 
 
 def session_open(asset):
@@ -64,6 +88,41 @@ def toman(usd):
 
 def money_line(usd):
     return f'${usd:.3f} (~{toman(usd):,} تومان)'
+
+
+def _get_json(url):
+    req = Request(url, method='GET', headers={
+        'Accept': 'application/json',
+        'User-Agent': 'TradingAgents-Signal/1.0',
+    })
+    with urlopen(req, timeout=12) as response:
+        return json.loads(response.read().decode('utf-8'))
+
+
+def final_live_line(asset):
+    """Fetch a fresh quote at the last moment to reduce distance from live chart."""
+    symbols = SYMBOL_CANDIDATES.get(asset, ())
+    for symbol in symbols:
+        url = BIQUOTE + '/' + urlquote(symbol, safe='')
+        try:
+            tick = _get_json(url)
+            bid = float(tick.get('bid') or 0)
+            ask = float(tick.get('ask') or 0)
+            if bid <= 0 or ask <= 0 or ask < bid:
+                continue
+            mid = (bid + ask) / 2.0
+            spread = ask - bid
+            t = dt.datetime.now(dt.timezone.utc).astimezone(TEHRAN).strftime('%H:%M:%S')
+            return (
+                f'💹 قیمت نهایی لحظه‌ای ({asset}): {mid:.6f}\n'
+                f'↔️ اسپرد لحظه‌ای: {spread:.6f}\n'
+                f'🕒 زمان تهران: {t}'
+            )
+        except (HTTPError, URLError, TimeoutError, ValueError, KeyError, json.JSONDecodeError):
+            continue
+        except Exception:
+            continue
+    return '💹 قیمت نهایی لحظه‌ای در این لحظه دریافت نشد (بدون توقف اجرا).'
 
 
 def budget_report(plan, elapsed_sec, minutes):
@@ -123,11 +182,13 @@ def run_one(asset):
     elapsed = time.monotonic() - t0
 
     cost_text = budget_report(plan, elapsed, minutes)
+    live_text = final_live_line(asset)
 
     if code != 0:
         notify_ntfy(
             f'⚠️ گزارش نهایی اجرا | {asset}',
-            'تحلیل با خطا پایان یافت؛ لاگ GitHub Actions را بررسی کنید.\n\n' + cost_text,
+            'تحلیل با خطا پایان یافت؛ لاگ GitHub Actions را بررسی کنید.\n\n'
+            + live_text + '\n\n' + cost_text,
             'high',
             'warning',
         )
@@ -136,7 +197,7 @@ def run_one(asset):
             f'✅ گزارش نهایی اجرا | {asset}',
             'سیگنال نهایی ارسال شد.\n'
             '📨 پیام سیگنال را در نوتیف همین دارایی ببین.\n\n'
-            + cost_text,
+            + live_text + '\n\n' + cost_text,
             'default',
             'money_with_wings',
         )
