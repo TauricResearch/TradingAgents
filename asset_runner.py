@@ -26,7 +26,7 @@ GROUPS = {
 FOREX_ASSETS = {'GOLD', 'XAUT', 'GBPUSD', 'EURUSD'}
 INDEX_ASSETS = {'NASDAQ', 'DOW'}
 PRE_NOTICE_SECONDS = int(os.getenv('TA_PRE_NOTICE_SECONDS', '240'))  # 4 minutes
-PRE_NOTICE_ENABLED = (os.getenv('TA_ENABLE_PRE_NOTICE', '0') or '0').strip().lower() in ('1', 'true', 'yes')
+PRE_NOTICE_ENABLED = (os.getenv('TA_ENABLE_PRE_NOTICE', '1') or '1').strip().lower() in ('1', 'true', 'yes')
 NO_MODEL_NOTE = 'تحلیل اجرا نشد و هیچ مدلی صدا زده نشد؛ توکنی مصرف نشد.'
 
 # Cost/budget defaults are estimates and can be overridden from repository vars/secrets.
