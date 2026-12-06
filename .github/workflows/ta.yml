@@ -12,7 +12,7 @@ on:
         description: "دارایی (ALL = همهٔ دارایی‌ها یکی‌یکی؛ هزینه بالا)"
         type: choice
         default: GOLD
-        options: [GOLD, XAUT, GBPUSD, EURUSD, NASDAQ, DOW, BTC, ETH, SOL, TRX, XRP, DOGE, ADA, ALL]
+        options: [GOLD, XAUT, GBPUSD, EURUSD, NASDAQ, DOW, BTC, ETH, SOL, TRX, XRP, DOGE, ADA, ALL, ALL_LIST, ALL_CRYPTO, ALL_FOREX]
       timeframe:
         description: "تایم‌فریم"
         type: choice
@@ -41,8 +41,37 @@ jobs:
         with:
           python-version: "3.12"
 
+      # Independent weekly gate: runs BEFORE dependencies and before any model call.
+      # Only the FX/gold assets are gated here; crypto and ALL go straight through.
+      - name: Weekly FX/gold session gate
+        id: gate
+        if: ${{ github.event.inputs.mode == 'run' && github.event.inputs.asset != 'ALL' }}
+        env:
+          TA_ASSET: ${{ github.event.inputs.asset || 'GOLD' }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          NTFY_SERVER: ${{ vars.NTFY_SERVER }}
+        run: |
+          python - <<'EOF'
+          import os
+          from market_hours import forex_session
+          asset = os.environ.get('TA_ASSET', 'GOLD').upper()
+          gated = {'GOLD', 'XAUT', 'GBPUSD', 'EURUSD'} - {'XAUT'}
+          if asset not in gated:
+              is_open, msg = True, ''
+          else:
+              is_open, msg = forex_session()
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
+              out.write('open=' + ('true' if is_open else 'false') + '\n')
+          print(('OPEN ' if is_open else 'CLOSED ') + asset + ': ' + msg)
+          if not is_open:
+              from run_signal import notify
+              notify('⏸ بازار بسته است | ' + asset,
+                     msg + '\nتحلیل اجرا نشد و هیچ مدلی صدا زده نشد؛ توکنی مصرف نشد.',
+                     'default', 'hourglass')
+          EOF
+
       - name: Install dependencies
-        if: ${{ github.event.inputs.mode != 'ntfy_test' && github.event.inputs.mode != 'engines_test' && github.event.inputs.mode != 'list_models' }}
+        if: ${{ github.event.inputs.mode != 'ntfy_test' && github.event.inputs.mode != 'engines_test' && github.event.inputs.mode != 'list_models' && steps.gate.outputs.open != 'false' }}
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
@@ -89,7 +118,7 @@ jobs:
         run: python run_signal.py --list-models
 
       - name: Run analysis and publish signal plus AI report
-        if: ${{ github.event.inputs.mode != 'ntfy_test' && github.event.inputs.mode != 'engines_test' && github.event.inputs.mode != 'list_models' }}
+        if: ${{ github.event.inputs.mode != 'ntfy_test' && github.event.inputs.mode != 'engines_test' && github.event.inputs.mode != 'list_models' && steps.gate.outputs.open != 'false' }}
         env:
           PYTHONUNBUFFERED: "1"
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -126,4 +155,6 @@ jobs:
           TA_RISK_ROUNDS: "1"
           TRADINGAGENTS_OUTPUT_LANGUAGE: Persian
           TRADINGAGENTS_NO_UPDATE_CHECK: "1"
-        run: python run_signal.py
+        # asset_runner.py runs run_signal.py once for a single asset (unchanged behaviour)
+        # and once per member for ALL_LIST, ALL_CRYPTO and ALL_FOREX, each with its own session gate.
+        run: python asset_runner.py
