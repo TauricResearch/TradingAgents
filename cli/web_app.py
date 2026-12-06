@@ -30,9 +30,13 @@ from urllib.parse import parse_qs, urlparse
 
 from langchain_core.callbacks import BaseCallbackHandler
 
+from cli.config import dashboard_llm_config
 from cli.display import classify_message_type
-from tradingagents.default_config import build_default_config
-from tradingagents.graph.trading_graph import TradingAgentsGraph
+from cli.market_config import DEFAULT_MARKET, INDIA_STOCK_SUFFIX, MARKETS
+from cli.models import AnalystType, AssetType
+from tradingagents.dataflows.date_window import is_historical
+from tradingagents.dataflows.vendors.indian_equities import completion_quote, equity_quote
+from tradingagents.graph.trading_graph import TradingAgentsGraph, _validate_trade_date
 from tradingagents.report_html import (
     _COMPANY,
     _CSS,
@@ -231,99 +235,91 @@ class AnalysisState:
                 "has_report": bool(self.report_html),
                 "final_decision": self.final_decision,
                 "generation_time": self.generation_time,
+                "equity_quote": (self.final_state or {}).get("equity_quote"),
             }
 
 
 GLOBAL_STATE = AnalysisState()
 
 
+def _market_ticker(ticker: str, market: str | None, asset_type: str) -> str:
+    if (
+        market == "india"
+        and asset_type == AssetType.STOCK
+        and re.fullmatch(r"[A-Za-z][A-Za-z0-9&-]*", ticker)
+    ):
+        return f"{ticker.upper()}{INDIA_STOCK_SUFFIX}"
+    return ticker
+
+
 def _run_pipeline_worker(params: dict[str, Any]) -> None:
     """Execute the TradingAgents graph in a background thread with live terminal & file logging."""
-    ticker = params.get("ticker", "VEDPOWER").strip()
-    trade_date = params.get("date") or datetime.date.today().isoformat()
-    host_mode = params.get("host", "colab").strip().lower()
-    asset_type = params.get("asset_type", "auto").strip().lower()
-
-    if asset_type in ("auto", "", "detect"):
-        from cli.prompts import detect_asset_type
-
-        detected = detect_asset_type(ticker)
-        asset_type = detected.value
-
-    analysts = params.get("analysts", ["market", "news", "fundamentals"])
-    if isinstance(analysts, str):
-        analysts = [a.strip() for a in analysts.split(",") if a.strip()]
-
-    depth = int(params.get("depth", 1))
-
-    # Dedicated log file
-    log_dir = Path.home() / ".tradingagents" / "logs" / "web_runs"
-    log_dir.mkdir(parents=True, exist_ok=True)
-    safe_name = re.sub(r"[^\w\-]", "_", ticker)
-    log_file = log_dir / f"run_{safe_name}_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.log"
-    log_file.touch(exist_ok=True)
-
-    with GLOBAL_STATE.lock:
-        GLOBAL_STATE.status = "running"
-        GLOBAL_STATE.ticker = ticker
-        GLOBAL_STATE.trade_date = trade_date
-        GLOBAL_STATE.host_mode = host_mode
-        GLOBAL_STATE.log_file_path = log_file
-        GLOBAL_STATE.messages.clear()
-        GLOBAL_STATE.error_message = None
-        GLOBAL_STATE.report_html = None
-        GLOBAL_STATE.report_md = None
-        GLOBAL_STATE.final_decision = None
-        for k in GLOBAL_STATE.agent_statuses:
-            GLOBAL_STATE.agent_statuses[k] = "in_progress" if k in analysts else "pending"
-
-    print("\n" + "=" * 70, flush=True)
-    print(
-        f"🚀 [TRADEX RUN STARTED] Ticker: {ticker} [{asset_type.upper()}] | Date: {trade_date} | Host: {host_mode.upper()}",
-        flush=True,
-    )
-    print(f"📝 Live Run Log File: {log_file}", flush=True)
-    print("=" * 70 + "\n", flush=True)
-
-    GLOBAL_STATE.add_message(
-        "System",
-        f"Starting 12-agent multi-agent analysis for {ticker} [Mode: {asset_type.upper()}] ({trade_date})...",
-        "system",
-    )
-    GLOBAL_STATE.add_message("Log", f"Live run log active at: {log_file}", "system")
-    start_time = time.time()
-
     try:
-        # Build configuration with host flags
-        config = build_default_config()
+        ticker = params["ticker"]
+        trade_date = params["date"] or datetime.date.today().isoformat()
+        host_mode = params["host"]
+        asset_type = params["asset_type"]
+        analysts = params["analysts"]
+        depth = params["depth"]
+
+        with GLOBAL_STATE.lock:
+            GLOBAL_STATE.ticker = ticker
+            GLOBAL_STATE.trade_date = trade_date
+            GLOBAL_STATE.host_mode = host_mode
+            GLOBAL_STATE.log_file_path = None
+            GLOBAL_STATE.messages.clear()
+            GLOBAL_STATE.error_message = None
+            GLOBAL_STATE.report_html = None
+            GLOBAL_STATE.report_md = None
+            GLOBAL_STATE.final_decision = None
+            GLOBAL_STATE.final_state = None
+            GLOBAL_STATE.generation_time = None
+            for key in GLOBAL_STATE.agent_statuses:
+                GLOBAL_STATE.agent_statuses[key] = "in_progress" if key in analysts else "pending"
+
+        if asset_type in ("auto", "", "detect"):
+            from cli.prompts import detect_asset_type
+
+            detected = detect_asset_type(ticker)
+            asset_type = detected.value
+
+        resolved_ticker = _market_ticker(ticker, params.get("market"), asset_type)
+        if resolved_ticker != ticker:
+            ticker = resolved_ticker
+            with GLOBAL_STATE.lock:
+                GLOBAL_STATE.ticker = ticker
+
+        # Dedicated log file
+        log_dir = Path.home() / ".tradingagents" / "logs" / "web_runs"
+        log_dir.mkdir(parents=True, exist_ok=True)
+        safe_name = re.sub(r"[^\w\-]", "_", ticker)
+        log_file = (
+            log_dir / f"run_{safe_name}_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.log"
+        )
+        log_file.touch(exist_ok=True)
+
+        with GLOBAL_STATE.lock:
+            GLOBAL_STATE.log_file_path = log_file
+
+        print("\n" + "=" * 70, flush=True)
+        print(
+            f"🚀 [TRADEX RUN STARTED] Ticker: {ticker} [{asset_type.upper()}] | Date: {trade_date} | Host: {host_mode.upper()}",
+            flush=True,
+        )
+        print(f"📝 Live Run Log File: {log_file}", flush=True)
+        print("=" * 70 + "\n", flush=True)
+
+        GLOBAL_STATE.add_message(
+            "System",
+            f"Starting 12-agent multi-agent analysis for {ticker} [Mode: {asset_type.upper()}] ({trade_date})...",
+            "system",
+        )
+        GLOBAL_STATE.add_message("Log", f"Live run log active at: {log_file}", "system")
+        start_time = time.time()
+
+        config = dashboard_llm_config(host_mode)
         config["max_debate_rounds"] = depth
         config["max_risk_discuss_rounds"] = depth
-
-        if host_mode == "colab":
-            config["llm_host"] = "colab"
-            config["llm_provider"] = "colab"
-            config["quick_think_llm"] = os.getenv("COLAB_QUICK_THINK_LLM") or "qwen3:8b"
-            config["deep_think_llm"] = os.getenv("COLAB_DEEP_THINK_LLM") or "deepseek-r1:14b"
-            if os.getenv("COLAB_LLM_URL"):
-                config["backend_url"] = os.getenv("COLAB_LLM_URL")
-        elif host_mode == "local":
-            config["llm_host"] = "local"
-            config["llm_provider"] = "ollama"
-            config["quick_think_llm"] = (
-                os.getenv("LOCAL_QUICK_THINK_LLM")
-                or os.getenv("TRADINGAGENTS_QUICK_THINK_LLM")
-                or "qwen2.5-coder:1.5b"
-            )
-            config["deep_think_llm"] = (
-                os.getenv("LOCAL_DEEP_THINK_LLM")
-                or os.getenv("TRADINGAGENTS_DEEP_THINK_LLM")
-                or "qwen2.5-coder:7b"
-            )
-            config["backend_url"] = (
-                os.getenv("LOCAL_LLM_URL")
-                or os.getenv("OLLAMA_BASE_URL")
-                or "http://localhost:11434/v1"
-            )
 
         GLOBAL_STATE.add_message(
             "Config",
@@ -334,6 +330,10 @@ def _run_pipeline_worker(params: dict[str, Any]) -> None:
         callback_handler = WebLogCallbackHandler()
 
         if asset_type == "ipo":
+            if is_historical(trade_date):
+                raise ValueError(
+                    "IPO analysis uses current disclosures and listing data. Select today's date."
+                )
             GLOBAL_STATE.add_message(
                 "System",
                 f"Starting optimized 3-agent IPO Investment Committee for {ticker} (Colab OLLAMA_NUM_PARALLEL=4)...",
@@ -359,19 +359,18 @@ def _run_pipeline_worker(params: dict[str, Any]) -> None:
             duration = time.time() - start_time
             gen_time = format_duration(duration)
 
-            with GLOBAL_STATE.lock:
-                GLOBAL_STATE.status = "completed"
-                GLOBAL_STATE.final_decision = decision
-                GLOBAL_STATE.generation_time = gen_time
-                GLOBAL_STATE.report_html = committee_result.get("report_html")
-                GLOBAL_STATE.report_md = committee_result.get("report_md")
-                GLOBAL_STATE.final_state = committee_result
-
             GLOBAL_STATE.add_message(
                 "Pipeline",
                 f"IPO Committee Completed in {gen_time}! Final Action Verdict: {decision}",
                 "success",
             )
+            with GLOBAL_STATE.lock:
+                GLOBAL_STATE.final_decision = decision
+                GLOBAL_STATE.generation_time = gen_time
+                GLOBAL_STATE.report_html = committee_result.get("report_html")
+                GLOBAL_STATE.report_md = committee_result.get("report_md")
+                GLOBAL_STATE.final_state = committee_result
+                GLOBAL_STATE.status = "completed"
             return
 
         graph = TradingAgentsGraph(
@@ -567,12 +566,12 @@ def _run_pipeline_worker(params: dict[str, Any]) -> None:
                         f"Direct PM synthesis notice: {pm_err}. Falling back to graph propagation...",
                         "system",
                     )
-                    final_state, signal = graph.propagate(ticker, trade_date)
+                    final_state, signal = graph.propagate(ticker, trade_date, asset_type)
             else:
                 GLOBAL_STATE.add_message(
                     "System", "Running graph propagation to complete final decisions...", "system"
                 )
-                final_state, signal = graph.propagate(ticker, trade_date)
+                final_state, signal = graph.propagate(ticker, trade_date, asset_type)
 
         # Mark all agents completed
         for k in GLOBAL_STATE.agent_statuses:
@@ -585,6 +584,9 @@ def _run_pipeline_worker(params: dict[str, Any]) -> None:
             if "Rating" in line or "Decision" in line:
                 rating = line.strip()
                 break
+
+        if quote := completion_quote(ticker, asset_type, trade_date):
+            final_state["equity_quote"] = quote
 
         # Track execution duration and record report generation time
         duration = time.time() - start_time
@@ -603,25 +605,86 @@ def _run_pipeline_worker(params: dict[str, Any]) -> None:
 
         md_content = md_file.read_text(encoding="utf-8") if md_file.exists() else ""
 
-        with GLOBAL_STATE.lock:
-            GLOBAL_STATE.status = "completed"
-            GLOBAL_STATE.final_decision = rating
-            GLOBAL_STATE.generation_time = gen_time
-            GLOBAL_STATE.report_html = html_report
-            GLOBAL_STATE.report_md = md_content
-            GLOBAL_STATE.final_state = final_state
-
         GLOBAL_STATE.add_message(
             "System",
             f"Analysis completed in {gen_time}! Final Decision: {rating}. Report saved to {save_folder.name}",
             "success",
         )
+        with GLOBAL_STATE.lock:
+            GLOBAL_STATE.final_decision = rating
+            GLOBAL_STATE.generation_time = gen_time
+            GLOBAL_STATE.report_html = html_report
+            GLOBAL_STATE.report_md = md_content
+            GLOBAL_STATE.final_state = final_state
+            GLOBAL_STATE.status = "completed"
 
     except Exception as exc:
-        with GLOBAL_STATE.lock:
-            GLOBAL_STATE.status = "error"
-            GLOBAL_STATE.error_message = str(exc)
         GLOBAL_STATE.add_message("System", f"Analysis failed: {exc}", "error")
+        with GLOBAL_STATE.lock:
+            GLOBAL_STATE.error_message = str(exc)
+            GLOBAL_STATE.status = "error"
+
+
+def _validate_analysis_request(params: Any, *, ipo: bool) -> dict[str, Any]:
+    if not isinstance(params, dict):
+        raise ValueError("Expected a JSON object.")
+
+    ticker = (params.get("symbol") or params.get("ticker")) if ipo else params.get("ticker")
+    if not isinstance(ticker, str) or not ticker.strip():
+        raise ValueError("Provide a nonempty symbol or ticker." if ipo else "Provide a ticker.")
+    if any(char in ticker for char in "/\\:\r\n\x00"):
+        raise ValueError("Ticker contains an unsupported character.")
+
+    date = params.get("date") or ""
+    if "date" in params and not isinstance(params["date"], str):
+        raise ValueError("Date must be a string in YYYY-MM-DD format.")
+    if date:
+        _validate_trade_date(date)
+
+    host = params.get("host", "colab")
+    if not isinstance(host, str) or host.strip().lower() not in {"local", "colab"}:
+        raise ValueError("Host must be local or colab.")
+
+    asset_type = "ipo" if ipo else params.get("asset_type", "auto")
+    if not isinstance(asset_type, str) or asset_type.strip().lower() not in {
+        "",
+        "auto",
+        "detect",
+        *AssetType,
+    }:
+        raise ValueError("Unsupported asset type.")
+    asset_type = asset_type.strip().lower()
+    market = params.get("market")
+    if market is not None:
+        if not isinstance(market, str) or market not in MARKETS:
+            raise ValueError("Market must be india or global.")
+        market_config = MARKETS[market]
+        if not ipo and "asset_type" not in params:
+            asset_type = market_config["default_asset_type"]
+        if asset_type not in market_config["options"]:
+            raise ValueError("Asset type is unavailable for the selected market.")
+
+    analysts = params.get("analysts", ["market", "news", "fundamentals"])
+    if isinstance(analysts, str):
+        analysts = [name.strip() for name in analysts.split(",") if name.strip()]
+    if not isinstance(analysts, list) or any(name not in tuple(AnalystType) for name in analysts):
+        raise ValueError("Analysts must be a list or comma-separated string of supported names.")
+
+    depth = params.get("depth", 1)
+    if isinstance(depth, str) and depth.strip().isascii() and depth.strip().isdecimal():
+        depth = int(depth)
+    if type(depth) is not int or depth < 1:
+        raise ValueError("Depth must be a positive integer.")
+
+    return {
+        "ticker": _market_ticker(ticker.strip(), market, asset_type),
+        "date": date,
+        "host": host.strip().lower(),
+        "asset_type": asset_type,
+        "market": market,
+        "analysts": analysts,
+        "depth": depth,
+    }
 
 
 class WebDashboardHandler(BaseHTTPRequestHandler):
@@ -636,6 +699,7 @@ class WebDashboardHandler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(payload)))
+        self.send_header("Cache-Control", "no-store")
         self.send_header("Access-Control-Allow-Origin", "*")
         self.end_headers()
         self.wfile.write(payload)
@@ -645,6 +709,7 @@ class WebDashboardHandler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(payload)))
+        self.send_header("Cache-Control", "no-store")
         self.send_header("Access-Control-Allow-Origin", "*")
         self.end_headers()
         self.wfile.write(payload)
@@ -831,6 +896,15 @@ class WebDashboardHandler(BaseHTTPRequestHandler):
                 print(f"❌ [API /api/mf/details ERROR] Code='{code}': {exc}", flush=True)
                 self._send_json({"error": str(exc)}, status=HTTPStatus.INTERNAL_SERVER_ERROR)
 
+        elif path == "/api/equity/quote":
+            ticker = parse_qs(parsed.query).get("ticker", [""])[0]
+            try:
+                quote = equity_quote(ticker)
+            except ValueError as exc:
+                self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+            else:
+                self._send_json(quote)
+
         elif path == "/api/etf/details":
             query = parse_qs(parsed.query)
             ticker = query.get("ticker", [""])[0].strip()
@@ -929,50 +1003,54 @@ class WebDashboardHandler(BaseHTTPRequestHandler):
         else:
             self.send_error(HTTPStatus.NOT_FOUND, "Not found")
 
+    def _start_analysis(self, *, ipo: bool) -> None:
+        try:
+            length = int(self.headers.get("Content-Length", 0))
+            if length <= 0:
+                raise ValueError("Provide a JSON request body.")
+            body = self.rfile.read(length)
+            if len(body) != length:
+                raise ValueError("Incomplete request body.")
+            params = _validate_analysis_request(json.loads(body.decode("utf-8")), ipo=ipo)
+        except (UnicodeError, ValueError) as exc:
+            self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+            return
+
+        with GLOBAL_STATE.lock:
+            busy = GLOBAL_STATE.status == "running"
+            if not busy:
+                previous_status = GLOBAL_STATE.status
+                GLOBAL_STATE.status = "running"
+        if busy:
+            self._send_json(
+                {"error": "An analysis run is already in progress."},
+                status=HTTPStatus.CONFLICT,
+            )
+            return
+
+        try:
+            worker = threading.Thread(target=_run_pipeline_worker, args=(params,), daemon=True)
+            worker.start()
+        except (RuntimeError, OSError):
+            with GLOBAL_STATE.lock:
+                GLOBAL_STATE.status = previous_status
+            self._send_json(
+                {"error": "Could not start the analysis worker."},
+                status=HTTPStatus.INTERNAL_SERVER_ERROR,
+            )
+            return
+
+        message = (
+            f"IPO analysis started for {params['ticker']}."
+            if ipo
+            else "Analysis started successfully."
+        )
+        self._send_json({"message": message})
+
     def do_POST(self) -> None:
         parsed = urlparse(self.path)
-        if parsed.path == "/api/run":
-            with GLOBAL_STATE.lock:
-                if GLOBAL_STATE.status == "running":
-                    self._send_json(
-                        {"error": "An analysis run is already in progress."},
-                        status=HTTPStatus.CONFLICT,
-                    )
-                    return
-
-            length = int(self.headers.get("Content-Length", 0))
-            body = self.rfile.read(length) if length > 0 else b"{}"
-            try:
-                params = json.loads(body.decode("utf-8"))
-            except Exception:
-                params = {}
-
-            worker = threading.Thread(target=_run_pipeline_worker, args=(params,), daemon=True)
-            worker.start()
-            self._send_json({"message": "Analysis started successfully."})
-
-        elif parsed.path == "/api/ipo/analyze":
-            with GLOBAL_STATE.lock:
-                if GLOBAL_STATE.status == "running":
-                    self._send_json(
-                        {"error": "An analysis run is already in progress."},
-                        status=HTTPStatus.CONFLICT,
-                    )
-                    return
-
-            length = int(self.headers.get("Content-Length", 0))
-            body = self.rfile.read(length) if length > 0 else b"{}"
-            try:
-                params = json.loads(body.decode("utf-8"))
-            except Exception:
-                params = {}
-
-            params["asset_type"] = "ipo"
-            sym = params.get("symbol") or params.get("ticker") or "SWIGGY"
-            params["ticker"] = sym
-            worker = threading.Thread(target=_run_pipeline_worker, args=(params,), daemon=True)
-            worker.start()
-            self._send_json({"message": f"IPO analysis started for {sym}."})
+        if parsed.path in {"/api/run", "/api/ipo/analyze"}:
+            self._start_analysis(ipo=parsed.path == "/api/ipo/analyze")
 
         elif parsed.path == "/api/portfolio/analyze":
             length = int(self.headers.get("Content-Length", 0))
@@ -1046,6 +1124,7 @@ DASHBOARD_HTML = """<!doctype html>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+    nav [hidden] { display: none; }
     body { font-family: 'Inter', sans-serif; }
     .mono { font-family: 'JetBrains Mono', monospace; }
     ::-webkit-scrollbar { width: 6px; height: 6px; }
@@ -1070,7 +1149,12 @@ DASHBOARD_HTML = """<!doctype html>
     </div>
 
     <!-- Navigation Bar Use Case Tabs -->
-    <nav class="flex items-center bg-slate-950/80 p-1 rounded-xl border border-slate-800 text-xs">
+    <nav aria-label="Dashboard" class="flex flex-wrap items-center gap-1 bg-slate-950/80 p-1 rounded-xl border border-slate-800 text-xs">
+      <label for="market-select" class="sr-only">Market</label>
+      <select id="market-select" onchange="selectMarket(this.value)" class="rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-slate-200 border border-slate-700 focus:outline-none focus:border-emerald-500">
+        <option value="india">India</option>
+        <option value="global">Global</option>
+      </select>
       <button id="nav-btn-ticker" onclick="switchNav('ticker')" class="px-3.5 py-1.5 rounded-lg font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center gap-1.5 transition">
         <i class="fa-solid fa-arrow-trend-up"></i> Ticker Analysis
       </button>
@@ -1115,38 +1199,18 @@ DASHBOARD_HTML = """<!doctype html>
 
         <!-- Ticker Input & Presets -->
         <div>
-          <label class="block text-xs font-medium text-slate-300 mb-1.5 flex items-center justify-between">
-            <span>Ticker / Asset Symbol / Scheme</span>
-            <span class="text-[10px] text-slate-500 font-normal">Stocks, ETFs, Mutual Funds</span>
-          </label>
+          <label for="ticker-input" class="block text-xs font-medium text-slate-300 mb-1.5">Ticker / Asset Symbol / Scheme</label>
           <div class="relative">
-            <input type="text" id="ticker-input" value="VEDPOWER" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white font-medium focus:border-emerald-500 focus:outline-none transition uppercase">
-            <span class="absolute right-3 top-2.5 text-xs text-slate-500">e.g. VEDPOWER</span>
+            <input type="text" id="ticker-input" aria-describedby="market-hint" onchange="synchronizeMarket()" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white font-medium focus:border-emerald-500 focus:outline-none transition uppercase">
           </div>
-          <div id="ticker-presets-container" class="flex flex-wrap gap-1.5 mt-2">
-            <button onclick="setTicker('VEDPOWER')" class="px-2 py-0.5 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">VEDPOWER</button>
-            <button onclick="setTicker('RELIANCE.NS')" class="px-2 py-0.5 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">RELIANCE</button>
-            <button onclick="setTicker('GOLDBEES.NS', 'etf')" class="px-2 py-0.5 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-teal-300 border border-teal-800 transition">GOLDBEES (ETF)</button>
-            <button onclick="setTicker('122639', 'mutual_fund')" class="px-2 py-0.5 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-800 transition">Parag Parikh (MF)</button>
-            <button onclick="setTicker('120828', 'mutual_fund')" class="px-2 py-0.5 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-800 transition">Quant Small (MF)</button>
-            <button onclick="setTicker('SWIGGY', 'ipo')" class="px-2 py-0.5 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-purple-300 border border-purple-800 transition">Swiggy (IPO)</button>
-          </div>
+          <p id="market-hint" class="mt-2 text-[11px] text-slate-400" aria-live="polite"></p>
+          <div id="ticker-presets-container" class="flex flex-wrap gap-1.5 mt-2"></div>
         </div>
 
         <!-- Asset Class Mode -->
         <div>
-          <label class="block text-xs font-medium text-slate-300 mb-1.5 flex items-center justify-between">
-            <span>Asset Class Mode</span>
-            <span id="asset-type-badge" class="text-[10px] text-teal-400 font-mono">Auto-Detect</span>
-          </label>
-          <select id="asset-type-select" onchange="updateAssetPresets()" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white focus:border-emerald-500 focus:outline-none">
-            <option value="auto">Auto-Detect (Equities, AMFI Funds, ETFs, IPOs)</option>
-            <option value="stock">Equity Stock (NSE / BSE / US)</option>
-            <option value="ipo">Indian IPO (DRHP & 3-Agent Committee)</option>
-            <option value="mutual_fund">Indian Mutual Fund (AMFI NAV & Schemes)</option>
-            <option value="etf">Exchange Traded Fund (ETF)</option>
-            <option value="crypto">Cryptocurrency</option>
-          </select>
+          <label for="asset-type-select" class="block text-xs font-medium text-slate-300 mb-1.5">Asset Class Mode</label>
+          <select id="asset-type-select" onchange="updateAssetPresets()" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white focus:border-emerald-500 focus:outline-none"></select>
         </div>
 
         <!-- LLM Host Switcher -->
@@ -1249,11 +1313,12 @@ DASHBOARD_HTML = """<!doctype html>
           </div>
           <div>
             <h3 class="text-sm font-bold text-white flex items-center gap-2" id="completion-title">
-              Analysis Complete: <span id="completion-ticker" class="text-emerald-400">VEDPOWER</span>
+              Analysis Complete: <span id="completion-ticker" class="text-emerald-400"></span>
             </h3>
             <p class="text-xs text-slate-400" id="completion-subtitle">
-              Rating: <span id="completion-rating" class="font-semibold text-emerald-300">BUY</span> • Ready to read or download
+              Rating: <span id="completion-rating" class="font-semibold text-emerald-300"></span> • Ready to read or download
             </p>
+            <p class="text-xs text-slate-400" id="completion-quote"></p>
           </div>
         </div>
         <div class="flex flex-wrap items-center gap-2">
@@ -1395,9 +1460,21 @@ DASHBOARD_HTML = """<!doctype html>
               <div class="text-xs text-slate-400">Current NAV</div>
               <div id="mf-nav" class="text-2xl font-bold text-emerald-400">₹0.00</div>
               <div id="mf-nav-date" class="text-[10px] text-slate-500">As of Date</div>
+              <details class="mt-1 text-left">
+                <summary class="cursor-pointer text-[10px] text-slate-500">Data sources and availability</summary>
+                <div id="mf-provenance" class="text-[10px] text-slate-400 mt-1"></div>
+              </details>
             </div>
           </div>
         </div>
+
+        <section class="p-4 rounded-xl bg-slate-950 border border-slate-800">
+          <div class="flex items-center justify-between mb-3">
+            <h4 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Historical NAV</h4>
+            <span id="mf-chart-range" class="text-[11px] text-slate-500"></span>
+          </div>
+          <div id="mf-nav-chart" class="relative min-h-64" role="img" aria-label="Mutual fund NAV by date. Move the pointer over the chart to inspect a value."></div>
+        </section>
 
         <!-- Fund Cost, Terms & Track Record Row -->
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -1527,6 +1604,7 @@ DASHBOARD_HTML = """<!doctype html>
       </div>
 
       <!-- Price vs Official NAV, Valuation Status & TER Row -->
+      <div id="etf-provenance" class="text-xs text-slate-400"></div>
       <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
         <div class="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-1">
           <div class="text-xs text-slate-400 flex items-center justify-between">
@@ -1566,7 +1644,7 @@ DASHBOARD_HTML = """<!doctype html>
             <span>Exit Load</span>
             <i class="fa-solid fa-door-open text-emerald-400"></i>
           </div>
-          <div id="etf-exit-load" class="text-xs font-semibold text-slate-200 mt-1">Nil (0.00%)</div>
+          <div id="etf-exit-load" class="text-xs font-semibold text-slate-200 mt-1">Not disclosed</div>
           <div class="text-[11px] text-slate-500">Traded on NSE/BSE exchange</div>
         </div>
       </div>
@@ -1754,7 +1832,7 @@ DASHBOARD_HTML = """<!doctype html>
             <div>
               <div class="flex items-center gap-2">
                 <h4 class="text-sm font-bold text-white">Already Listed on NSE / BSE</h4>
-                <span id="ipo-listed-badge" class="px-2 py-0.5 rounded text-[11px] font-mono font-bold bg-blue-500/20 text-blue-300 border border-blue-500/40">JPL.NS</span>
+                <span id="ipo-listed-badge" class="px-2 py-0.5 rounded text-[11px] font-mono font-bold bg-blue-500/20 text-blue-300 border border-blue-500/40">Unavailable</span>
               </div>
               <p class="text-xs text-blue-200/80 mt-0.5">
                 This security has completed its IPO and actively trades on the secondary market. Pre-IPO ASBA bidding and Grey Market Premiums (GMP) are closed.
@@ -1811,6 +1889,7 @@ DASHBOARD_HTML = """<!doctype html>
             <span id="ipo-exchange" class="px-2 py-0.5 rounded text-[11px] bg-slate-800 text-slate-400 border border-slate-700 font-mono">NSE / BSE</span>
           </div>
           <p id="ipo-dates" class="text-xs text-slate-400">Issue: 21–23 Oct 2026 • Allotment: 26 Oct • Listed: 28 Oct 2026</p>
+          <div id="ipo-provenance" class="text-xs text-slate-400"></div>
         </div>
 
         <div class="flex items-center gap-4">
@@ -2095,8 +2174,9 @@ DASHBOARD_HTML = """<!doctype html>
           <div id="port-invested" class="text-xl font-bold text-white mt-1">₹0.00</div>
         </div>
         <div class="p-4 rounded-xl bg-slate-900 border border-slate-800 shadow">
-          <div class="text-xs text-slate-400">Current Market Value</div>
+          <div class="text-xs text-slate-400">Estimated Portfolio Value</div>
           <div id="port-current" class="text-xl font-bold text-white mt-1">₹0.00</div>
+          <div id="port-quote-coverage" class="text-[10px] text-slate-400"></div>
         </div>
         <div class="p-4 rounded-xl bg-slate-900 border border-slate-800 shadow">
           <div class="text-xs text-slate-400">Unrealized P&L</div>
@@ -2167,19 +2247,72 @@ DASHBOARD_HTML = """<!doctype html>
   </div>
 
   <script>
+    const dashboardMarkets = __DASHBOARD_MARKETS__;
+    let activeMarket = __DEFAULT_MARKET__;
+    let activeView = 'ticker';
+    const marketDrafts = new Map();
     let activeHost = 'colab';
     let pollInterval = null;
     let messageOffset = 0;
     let currentPortfolioHoldings = [];
 
     // Set today's date
-    document.getElementById('date-input').value = new Date().toISOString().split('T')[0];
+    function localAnalysisDate() {
+      const now = new Date();
+      return [now.getFullYear(), now.getMonth() + 1, now.getDate()]
+        .map(value => String(value).padStart(2, '0')).join('-');
+    }
+    document.getElementById('date-input').value = localAnalysisDate();
 
     // Initialize 3 default holding rows for portfolio audit
     loadSamplePortfolio('growth');
 
+    function configureMarket(market, draft = {}) {
+      activeMarket = market;
+      const config = dashboardMarkets[market];
+      document.getElementById('market-select').value = market;
+      document.getElementById('market-hint').textContent = config.hint;
+
+      const input = document.getElementById('ticker-input');
+      input.placeholder = config.placeholder;
+      input.value = draft.ticker || '';
+
+      const select = document.getElementById('asset-type-select');
+      select.replaceChildren(...Object.entries(config.options)
+        .map(([value, label]) => new Option(label, value)));
+      select.value = Object.hasOwn(config.options, draft.assetType)
+        ? draft.assetType
+        : config.default_asset_type;
+
+      for (const button of document.querySelectorAll('nav [id^="nav-btn-"]')) {
+        button.hidden = !config.views.includes(button.id.slice('nav-btn-'.length));
+      }
+      if (!config.views.includes(activeView)) switchNav('ticker');
+      updateAssetPresets();
+    }
+
+    function selectMarket(market) {
+      if (market === activeMarket || !Object.hasOwn(dashboardMarkets, market)) return;
+      const ticker = document.getElementById('ticker-input').value;
+      const assetType = document.getElementById('asset-type-select').value;
+      marketDrafts.set(activeMarket, { ticker, assetType });
+      configureMarket(market, marketDrafts.get(market));
+    }
+
+    function synchronizeMarket() {
+      const ticker = document.getElementById('ticker-input').value.trim().toUpperCase();
+      const market = /[.](NS|BO)$/.test(ticker)
+        ? 'india'
+        : /[.][A-Z][A-Z0-9]*$/.test(ticker) ? 'global' : activeMarket;
+      if (market !== activeMarket) configureMarket(market, { ticker });
+    }
+
+    configureMarket(activeMarket);
+
     // Tab Navigation Switcher
     function switchNav(tab) {
+      if (!dashboardMarkets[activeMarket].views.includes(tab)) return;
+      activeView = tab;
       document.querySelectorAll('.view-panel').forEach(p => p.classList.add('hidden'));
       const navBtns = ['ticker', 'mf', 'etf', 'ipo', 'portfolio'];
       navBtns.forEach(t => {
@@ -2187,8 +2320,10 @@ DASHBOARD_HTML = """<!doctype html>
         if (!btn) return;
         if (t === tab) {
           btn.className = "px-3.5 py-1.5 rounded-lg font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center gap-1.5 transition";
+          btn.setAttribute('aria-current', 'page');
         } else {
           btn.className = "px-3.5 py-1.5 rounded-lg font-semibold text-slate-400 hover:text-white hover:bg-slate-800 border border-transparent flex items-center gap-1.5 transition";
+          btn.removeAttribute('aria-current');
         }
       });
       const panel = document.getElementById(`view-${tab}`);
@@ -2202,60 +2337,25 @@ DASHBOARD_HTML = """<!doctype html>
     }
 
     function updateAssetPresets() {
-      const select = document.getElementById('asset-type-select');
-      const badge = document.getElementById('asset-type-badge');
+      const config = dashboardMarkets[activeMarket];
+      const mode = document.getElementById('asset-type-select').value;
+      const presetType = mode === 'auto' ? 'stock' : mode;
       const container = document.getElementById('ticker-presets-container');
-      if (!select || !badge || !container) return;
-      const mode = select.value;
-
-      if (mode === 'mutual_fund') {
-        badge.innerText = 'AMFI NAV Mode';
-        badge.className = 'text-[10px] text-amber-400 font-mono';
-        container.innerHTML = `
-          <button onclick="setTicker('122639', 'mutual_fund')" class="px-2 py-0.5 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-800 transition">Parag Parikh Flexi Cap</button>
-          <button onclick="setTicker('120828', 'mutual_fund')" class="px-2 py-0.5 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-800 transition">Quant Small Cap</button>
-          <button onclick="setTicker('119598', 'mutual_fund')" class="px-2 py-0.5 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-800 transition">SBI Bluechip</button>
-          <button onclick="setTicker('118778', 'mutual_fund')" class="px-2 py-0.5 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-800 transition">Nippon Small Cap</button>
-        `;
-      } else if (mode === 'etf') {
-        badge.innerText = 'ETF Mode';
-        badge.className = 'text-[10px] text-teal-400 font-mono';
-        container.innerHTML = `
-          <button onclick="setTicker('GOLDBEES.NS', 'etf')" class="px-2 py-0.5 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-teal-300 border border-teal-800 transition">GOLDBEES (Gold)</button>
-          <button onclick="setTicker('SILVERBEES.NS', 'etf')" class="px-2 py-0.5 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-teal-300 border border-teal-800 transition">SILVERBEES (Silver)</button>
-          <button onclick="setTicker('NIFTYBEES.NS', 'etf')" class="px-2 py-0.5 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-teal-300 border border-teal-800 transition">NIFTYBEES (Nifty 50)</button>
-          <button onclick="setTicker('BANKBEES.NS', 'etf')" class="px-2 py-0.5 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-teal-300 border border-teal-800 transition">BANKBEES (Bank)</button>
-          <button onclick="setTicker('ITBEES.NS', 'etf')" class="px-2 py-0.5 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-teal-300 border border-teal-800 transition">ITBEES (Tech)</button>
-        `;
-      } else if (mode === 'ipo') {
-        badge.innerText = 'DRHP IPO Mode';
-        badge.className = 'text-[10px] text-purple-400 font-mono';
-        container.innerHTML = `
-          <button onclick="setTicker('SWIGGY', 'ipo')" class="px-2 py-0.5 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-purple-300 border border-purple-800 transition">Swiggy Ltd</button>
-          <button onclick="setTicker('NTPCGREEN', 'ipo')" class="px-2 py-0.5 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-teal-300 border border-teal-800 transition">NTPC Green</button>
-          <button onclick="setTicker('HYUNDAI', 'ipo')" class="px-2 py-0.5 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-cyan-800 transition">Hyundai India</button>
-          <button onclick="setTicker('AFCONS', 'ipo')" class="px-2 py-0.5 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-rose-300 border border-rose-800 transition">Afcons Infra</button>
-          <button onclick="setTicker('TATATECH', 'ipo')" class="px-2 py-0.5 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-800 transition">Tata Tech</button>
-        `;
-      } else {
-        badge.innerText = mode === 'stock' ? 'Equities Mode' : 'Auto-Detect';
-        badge.className = 'text-[10px] text-emerald-400 font-mono';
-        container.innerHTML = `
-          <button onclick="setTicker('VEDPOWER')" class="px-2 py-0.5 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">VEDPOWER</button>
-          <button onclick="setTicker('RELIANCE.NS')" class="px-2 py-0.5 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">RELIANCE</button>
-          <button onclick="setTicker('TCS.NS')" class="px-2 py-0.5 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">TCS</button>
-          <button onclick="setTicker('GOLDBEES.NS', 'etf')" class="px-2 py-0.5 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-teal-300 border border-teal-800 transition">GOLDBEES (ETF)</button>
-          <button onclick="setTicker('122639', 'mutual_fund')" class="px-2 py-0.5 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-800 transition">Parag Parikh (MF)</button>
-        `;
+      container.replaceChildren();
+      for (const [ticker, label] of config.presets[presetType] || []) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'px-2 py-0.5 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition';
+        button.textContent = label;
+        button.addEventListener('click', () => setTicker(ticker, presetType));
+        container.appendChild(button);
       }
     }
 
-    function setTicker(t, assetType = null) {
-      document.getElementById('ticker-input').value = t;
-      if (assetType && document.getElementById('asset-type-select')) {
-        document.getElementById('asset-type-select').value = assetType;
-        updateAssetPresets();
-      }
+    function setTicker(ticker, assetType) {
+      document.getElementById('ticker-input').value = ticker;
+      document.getElementById('asset-type-select').value = assetType;
+      updateAssetPresets();
     }
 
     function setETF(t) {
@@ -2309,6 +2409,7 @@ DASHBOARD_HTML = """<!doctype html>
     }
 
     async function startAnalysis() {
+      synchronizeMarket();
       const ticker = document.getElementById('ticker-input').value.trim();
       const date = document.getElementById('date-input').value;
       const depth = document.getElementById('depth-select').value;
@@ -2330,7 +2431,7 @@ DASHBOARD_HTML = """<!doctype html>
         const res = await fetch('/api/run', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ticker, date, depth, analysts, host: activeHost, asset_type: assetType }),
+          body: JSON.stringify({ ticker, date, depth, analysts, host: activeHost, asset_type: assetType, market: activeMarket }),
         });
         const data = await res.json();
         if (data.error) {
@@ -2380,8 +2481,16 @@ DASHBOARD_HTML = """<!doctype html>
 
           // Show in-page completion banner
           const banner = document.getElementById('ticker-completion-banner');
-          document.getElementById('completion-ticker').innerText = data.ticker || 'VEDPOWER';
-          document.getElementById('completion-rating').innerText = data.final_decision || 'BUY';
+          document.getElementById('completion-ticker').innerText = data.ticker || '';
+          document.getElementById('completion-rating').innerText = data.final_decision || 'Unavailable';
+          const quote = data.equity_quote;
+          const quoteText = document.getElementById('completion-quote');
+          quoteText.textContent = '';
+          if (quote) {
+            quoteText.textContent = quote.price == null
+              ? 'Current price unavailable. Entry, target and stop-loss require a verified quote.'
+              : `₹${quote.price.toFixed(2)} · ${quote.exchange} · ${quote.source}${quote.fallback ? ' (fallback)' : ''} · ${quote.observed_at} · ${quote.quote_type === 'delayed' ? 'Delayed' : 'Last session'}`;
+          }
           banner.classList.remove('hidden');
 
           // Automatically switch to report
@@ -2465,6 +2574,21 @@ DASHBOARD_HTML = """<!doctype html>
       startAnalysis();
     }
 
+    function observationText(entry) {
+      if (!entry) return 'Source and observation date unavailable';
+      return [entry.source, entry.observed_on || 'observation date unavailable', entry.status].join(' · ');
+    }
+
+    function showObservations(id, provenance, labels) {
+      const node = document.getElementById(id);
+      node.replaceChildren();
+      for (const [key, entry] of Object.entries(provenance || {})) {
+        const line = document.createElement('div');
+        line.textContent = `${labels[key] || key.replaceAll('_', ' ')} — ${observationText(entry)}`;
+        node.appendChild(line);
+      }
+    }
+
     async function fetchMFDetails() {
       const q = document.getElementById('mf-query').value.trim();
       if (!q) return;
@@ -2485,32 +2609,36 @@ DASHBOARD_HTML = """<!doctype html>
 
         const meta = data.meta || {};
         const schemeName = data.scheme_name || meta.scheme_name || q;
-        const fundHouse = data.fund_house || meta.fund_house || 'Indian AMC';
-        const category = data.category || meta.scheme_category || 'Mutual Fund';
+        const fundHouse = data.fund_house || meta.fund_house || 'Undisclosed';
+        const category = data.category || meta.scheme_category || 'Undisclosed';
         const nav = (data.latest_nav !== undefined && data.latest_nav !== null) ? data.latest_nav : data.current_nav;
-        const navDate = data.nav_date || data.last_updated || 'Latest';
+        const navDate = data.nav_date || data.last_updated || 'Date unavailable';
         const ret = data.returns_cagr || data.returns || {};
         console.log('📊 [MF Client] Parsed Trailing Returns:', ret);
 
         document.getElementById('mf-scheme-name').innerText = schemeName;
         document.getElementById('mf-meta').innerText = `${fundHouse} • ${category}`;
-        document.getElementById('mf-nav').innerText = `₹${parseFloat(nav || 0).toFixed(2)}`;
+        document.getElementById('mf-nav').innerText = nav != null ? `₹${Number(nav).toFixed(2)}` : 'N/A';
         document.getElementById('mf-nav-date').innerText = `As of ${navDate}`;
+        showObservations('mf-provenance', data.provenance, {
+          latest_nav: 'NAV', return_1M: '1M return', return_6M: '6M return',
+          return_1Y: '1Y return', return_3Y: '3Y return', return_5Y: '5Y return'
+        });
 
         const codeVal = data.scheme_code || meta.scheme_code || q;
         const isinVal = data.isin_growth || meta.isin_growth;
-        const typeVal = data.scheme_type || meta.scheme_type || 'Open Ended Schemes';
-        const planVal = data.plan_type || meta.plan_type || (schemeName.toLowerCase().includes('direct') ? 'Direct Plan' : 'Regular Plan');
-        const expVal = data.expense_ratio || meta.expense_ratio || (planVal === 'Direct Plan' ? '0.65% - 0.90% p.a.' : '1.50% - 1.95% p.a.');
-        const exitVal = data.exit_load || meta.exit_load || '1.00% if redeemed within 365 days; Nil after 1 year';
+        const typeVal = data.scheme_type || meta.scheme_type || 'Undisclosed';
+        const planVal = data.plan_type || meta.plan_type || 'Undisclosed';
+        const expVal = data.expense_ratio || meta.expense_ratio || 'Not disclosed by the configured data source';
+        const exitVal = data.exit_load || meta.exit_load || 'Not disclosed by the configured data source';
         const totalBars = data.history_bars_available || 0;
-        const trackVal = data.track_record_years || (totalBars > 0 ? `~${(totalBars / 250).toFixed(1)} Years` : '5+ Years');
+        const trackVal = data.track_record_years || (totalBars > 0 ? `~${(totalBars / 250).toFixed(1)} Years` : 'Unavailable');
 
         const codeBadge = document.getElementById('mf-code-badge');
         if (codeBadge) codeBadge.innerText = `Code: ${codeVal}`;
         const isinBadge = document.getElementById('mf-isin-badge');
         if (isinBadge) {
-          isinBadge.innerText = isinVal ? `ISIN: ${isinVal}` : 'ISIN: Regular/Growth';
+          isinBadge.innerText = isinVal ? `ISIN: ${isinVal}` : 'ISIN: Unavailable';
         }
         const typeBadge = document.getElementById('mf-type-badge');
         if (typeBadge) typeBadge.innerText = typeVal;
@@ -2530,6 +2658,7 @@ DASHBOARD_HTML = """<!doctype html>
         if (trackEl) trackEl.innerText = trackVal;
         const histEl = document.getElementById('mf-history-bars');
         if (histEl) histEl.innerText = totalBars > 0 ? `${totalBars.toLocaleString()} daily NAV observations` : 'AMFI historical series';
+        renderMutualFundChart(data.nav_series || []);
 
         setReturn('mf-ret-1m', ret['1M']);
         setReturn('mf-ret-6m', ret['6M']);
@@ -2538,13 +2667,90 @@ DASHBOARD_HTML = """<!doctype html>
         setReturn('mf-ret-5y', ret['5Y']);
 
         document.getElementById('mf-strategy').innerText = data.recommendation_rationale ||
-          `This ${category} is managed by ${fundHouse}. Real-time tracking through AMFI NAV feeds shows consistent historical returns with risk alignment.`;
+          'Strategy commentary is unavailable. Review the dated NAV history and reported returns above.';
 
         resultsDiv.classList.remove('hidden');
       } catch (err) {
         console.error('❌ [MF Client Error] Exception:', err);
         alert('Failed to load Mutual Fund details: ' + err);
       }
+    }
+
+    function renderMutualFundChart(series) {
+      const container = document.getElementById('mf-nav-chart');
+      const range = document.getElementById('mf-chart-range');
+      if (!container) return;
+      const points = series.filter(point => Number.isFinite(Number(point.nav)) && point.date);
+      if (points.length < 2) {
+        container.textContent = 'Historical NAV chart unavailable';
+        if (range) range.textContent = '';
+        return;
+      }
+      const width = 900, height = 300, left = 76, right = 20, top = 20, bottom = 48;
+      const values = points.map(point => Number(point.nav));
+      const dataMin = Math.min(...values), dataMax = Math.max(...values);
+      const padding = (dataMax - dataMin) * 0.06 || dataMax * 0.01 || 1;
+      const min = dataMin - padding, max = dataMax + padding;
+      const spread = max - min;
+      const plotWidth = width - left - right, plotHeight = height - top - bottom;
+      const coordinates = points.map((point, index) => ({
+        x: left + index * plotWidth / (points.length - 1),
+        y: top + (max - Number(point.nav)) * plotHeight / spread,
+      }));
+      const line = coordinates.map(point => `${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(' ');
+      const yTicks = Array.from({length: 5}, (_, index) => {
+        const value = max - index * spread / 4;
+        const y = top + index * plotHeight / 4;
+        return `<line x1="${left}" y1="${y}" x2="${width-right}" y2="${y}" stroke="#1e293b"/>
+          <text x="${left-10}" y="${y+4}" fill="#94a3b8" font-size="12" text-anchor="end">₹${value.toFixed(2)}</text>`;
+      }).join('');
+      const tickCount = Math.min(5, points.length);
+      const xTicks = Array.from({length: tickCount}, (_, index) => {
+        const pointIndex = Math.round(index * (points.length - 1) / (tickCount - 1));
+        const x = coordinates[pointIndex].x;
+        const label = escapeHtml(points[pointIndex].date);
+        return `<line x1="${x}" y1="${height-bottom}" x2="${x}" y2="${height-bottom+5}" stroke="#64748b"/>
+          <text x="${x}" y="${height-12}" fill="#94a3b8" font-size="11" text-anchor="middle">${label}</text>`;
+      }).join('');
+      container.innerHTML = `<svg id="mf-nav-svg" viewBox="0 0 ${width} ${height}" class="w-full h-72" preserveAspectRatio="none" aria-hidden="true">
+        ${yTicks}
+        <line x1="${left}" y1="${top}" x2="${left}" y2="${height-bottom}" stroke="#64748b"/>
+        <line x1="${left}" y1="${height-bottom}" x2="${width-right}" y2="${height-bottom}" stroke="#64748b"/>
+        <text x="18" y="${height/2}" fill="#94a3b8" font-size="12" text-anchor="middle" transform="rotate(-90 18 ${height/2})">NAV (₹)</text>
+        <text x="${left + plotWidth/2}" y="${height-1}" fill="#94a3b8" font-size="12" text-anchor="middle">Date</text>
+        <polyline points="${line}" fill="none" stroke="#34d399" stroke-width="2" vector-effect="non-scaling-stroke"/>
+        ${xTicks}
+        <line id="mf-nav-cursor-line" y1="${top}" y2="${height-bottom}" stroke="#cbd5e1" stroke-dasharray="4 4" visibility="hidden"/>
+        <circle id="mf-nav-cursor-point" r="4" fill="#34d399" stroke="#ecfdf5" stroke-width="2" visibility="hidden"/>
+      </svg>
+      <div id="mf-nav-tooltip" class="pointer-events-none absolute hidden rounded-md border border-slate-600 bg-slate-900 px-2.5 py-1.5 text-xs text-white shadow-lg"></div>`;
+      const svg = document.getElementById('mf-nav-svg');
+      const cursorLine = document.getElementById('mf-nav-cursor-line');
+      const cursorPoint = document.getElementById('mf-nav-cursor-point');
+      const tooltip = document.getElementById('mf-nav-tooltip');
+      container.onpointermove = event => {
+        const bounds = svg.getBoundingClientRect();
+        const viewX = (event.clientX - bounds.left) / bounds.width * width;
+        const index = Math.max(0, Math.min(points.length - 1,
+          Math.round((viewX - left) / plotWidth * (points.length - 1))));
+        const point = coordinates[index];
+        cursorLine.setAttribute('x1', point.x);
+        cursorLine.setAttribute('x2', point.x);
+        cursorLine.setAttribute('visibility', 'visible');
+        cursorPoint.setAttribute('cx', point.x);
+        cursorPoint.setAttribute('cy', point.y);
+        cursorPoint.setAttribute('visibility', 'visible');
+        tooltip.textContent = `${points[index].date} · ₹${values[index].toFixed(4)}`;
+        tooltip.classList.remove('hidden');
+        tooltip.style.left = `${Math.min(82, Math.max(0, (event.clientX - container.getBoundingClientRect().left) / container.clientWidth * 100))}%`;
+        tooltip.style.top = `${Math.max(0, (event.clientY - container.getBoundingClientRect().top) / container.clientHeight * 100 - 12)}%`;
+      };
+      container.onpointerleave = () => {
+        cursorLine.setAttribute('visibility', 'hidden');
+        cursorPoint.setAttribute('visibility', 'hidden');
+        tooltip.classList.add('hidden');
+      };
+      if (range) range.textContent = `${points[0].date} to ${points[points.length - 1].date}`;
     }
 
     function setReturn(id, val) {
@@ -2599,13 +2805,14 @@ DASHBOARD_HTML = """<!doctype html>
         const exchBadge = document.getElementById('etf-exchange-badge');
         if (exchBadge) exchBadge.innerText = data.exchange || 'NSE / BSE India';
         document.getElementById('etf-benchmark').innerText = `Underlying: ${data.underlying_benchmark || 'Broad Market Index'} • ${data.exchange || 'NSE / BSE India'}`;
-        document.getElementById('etf-price').innerText = `₹${parseFloat(data.current_price || 0).toFixed(2)}`;
+        const priceText = data.current_price != null ? `₹${Number(data.current_price).toFixed(2)}` : 'N/A';
+        document.getElementById('etf-price').innerText = priceText;
+        showObservations('etf-provenance', data.provenance, {current_price: 'Market price', nav: 'NAV'});
 
         // Price vs Official NAV and TER
-        const currP = parseFloat(data.current_price || 0);
-        const navP = parseFloat(data.nav || 0);
+        const navP = Number.isFinite(Number(data.nav)) ? Number(data.nav) : null;
         const cmpDisplay = document.getElementById('etf-cmp-display');
-        if (cmpDisplay) cmpDisplay.innerText = `₹${currP.toFixed(2)}`;
+        if (cmpDisplay) cmpDisplay.innerText = priceText;
         const navDisplay = document.getElementById('etf-nav-display');
         if (navDisplay) navDisplay.innerText = navP > 0 ? `₹${navP.toFixed(2)}` : 'N/A';
 
@@ -2615,7 +2822,7 @@ DASHBOARD_HTML = """<!doctype html>
 
         const navStatusEl = document.getElementById('etf-nav-status');
         if (navStatusEl) {
-          const premPct = parseFloat(data.nav_premium_discount_pct || 0);
+        const premPct = Number.isFinite(Number(data.nav_premium_discount_pct)) ? Number(data.nav_premium_discount_pct) : null;
           if (data.price_to_nav_ratio && navP > 0) {
             if (premPct > 0.20) {
               navStatusEl.innerText = `+${premPct.toFixed(2)}% Premium`;
@@ -2628,23 +2835,23 @@ DASHBOARD_HTML = """<!doctype html>
               navStatusEl.className = "px-2 py-0.5 rounded text-[10px] font-semibold bg-teal-500/20 text-teal-300 border border-teal-500/30";
             }
           } else {
-            navStatusEl.innerText = data.nav_status || "Fair Value";
+            navStatusEl.innerText = data.nav_status || "Price or NAV unavailable";
             navStatusEl.className = "px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-800 text-slate-300 border border-slate-700";
           }
         }
 
         const expEl = document.getElementById('etf-expense-ratio');
-        if (expEl) expEl.innerText = data.expense_ratio || '0.04% - 0.08% p.a.';
+        if (expEl) expEl.innerText = data.expense_ratio || 'Not disclosed by the configured data source';
         const exitEl = document.getElementById('etf-exit-load');
-        if (exitEl) exitEl.innerText = data.exit_load || 'Nil (0.00%)';
+        if (exitEl) exitEl.innerText = data.exit_load || 'Not disclosed by the configured data source';
 
         // Day change (+/-)
-        const dayChg = parseFloat(data.day_change || 0);
-        const dayPct = parseFloat(data.day_change_percent || 0);
+        const dayChg = data.day_change;
+        const dayPct = data.day_change_percent;
         const chgEl = document.getElementById('etf-change');
         if (chgEl) {
-          chgEl.innerText = `${dayChg >= 0 ? '+' : ''}₹${dayChg.toFixed(2)} (${dayPct >= 0 ? '+' : ''}${dayPct.toFixed(2)}%)`;
-          chgEl.className = dayPct >= 0 ? "text-xs font-semibold text-emerald-400" : "text-xs font-semibold text-rose-400";
+          chgEl.innerText = Number.isFinite(dayChg) && Number.isFinite(dayPct) ? `${dayChg >= 0 ? '+' : ''}₹${dayChg.toFixed(2)} (${dayPct >= 0 ? '+' : ''}${dayPct.toFixed(2)}%)` : 'Unavailable';
+          chgEl.className = Number.isFinite(dayPct) && dayPct >= 0 ? "text-xs font-semibold text-emerald-400" : "text-xs font-semibold text-rose-400";
         }
 
         // Intraday Range & Prev Close
@@ -2744,7 +2951,7 @@ DASHBOARD_HTML = """<!doctype html>
               const tVal = parseFloat(p.turnover_cr || 0).toFixed(2);
               const chg = parseFloat(p.day_change_pct || 0);
               const chgColor = chg >= 0 ? 'text-emerald-400' : 'text-rose-400';
-              const ter = p.expense_ratio || '0.05%';
+              const ter = p.expense_ratio || 'Not disclosed';
 
               let discBadgeClass = "bg-slate-800 text-slate-300 border-slate-700";
               let discText = "Fair Value";
@@ -2900,7 +3107,7 @@ DASHBOARD_HTML = """<!doctype html>
     let currentIPOLabeledTicker = '';
 
     function switchToStockAnalysis(ticker) {
-      const sym = ticker || currentIPOLabeledTicker || (document.getElementById('ipo-listed-badge') ? document.getElementById('ipo-listed-badge').innerText.trim() : '') || 'JPL.NS';
+      const sym = ticker || currentIPOLabeledTicker || '';
       switchNav('ticker');
       const tInput = document.getElementById('ticker-input');
       if (tInput) {
@@ -2923,6 +3130,7 @@ DASHBOARD_HTML = """<!doctype html>
       switchNav('ticker');
       document.getElementById('ticker-input').value = q;
       document.getElementById('asset-type-select').value = 'ipo';
+      document.getElementById('date-input').value = localAnalysisDate();
       updateAssetPresets();
       startAnalysis();
     }
@@ -2964,6 +3172,11 @@ DASHBOARD_HTML = """<!doctype html>
 
         const notFoundDiv = document.getElementById('ipo-not-found-alert');
         const listedAlert = document.getElementById('ipo-listed-alert');
+        showObservations('ipo-provenance', data.provenance, {
+          listing: 'Exchange listing check', cut_off_price: 'Issue price', lot_size: 'Lot size',
+          issue_size_cr: 'Total issue', fresh_issue_cr: 'Fresh issue', ofs_cr: 'Offer for sale',
+          objects_of_issue: 'Use of proceeds', qoq_financials: 'Restated financials'
+        });
 
         if (data.found === false) {
           if (notFoundDiv) {
@@ -3074,11 +3287,16 @@ DASHBOARD_HTML = """<!doctype html>
 
         // Row 2 Dilution & Objects
         if (data.fresh_pct !== null && data.fresh_pct !== undefined) {
-          document.getElementById('ipo-ofs-flag').innerText = `Fresh: ₹${parseFloat(data.fresh_issue_cr || 0).toLocaleString('en-IN', {maximumFractionDigits: 2})} Cr • OFS: ₹${parseFloat(data.ofs_cr || 0).toLocaleString('en-IN', {maximumFractionDigits: 2})} Cr (${data.ofs_pct}%)`;
+          const issueAmount = amount => amount == null
+            ? 'Undisclosed'
+            : `₹${Number(amount).toLocaleString('en-IN', {maximumFractionDigits: 2})} Cr`;
+          const freshAmount = issueAmount(data.fresh_issue_cr);
+          const ofsAmount = issueAmount(data.ofs_cr);
+          document.getElementById('ipo-ofs-flag').innerText = `Fresh: ${freshAmount} • OFS: ${ofsAmount} (${data.ofs_pct}%)`;
           document.getElementById('ipo-fresh-bar').style.width = `${data.fresh_pct}%`;
           document.getElementById('ipo-ofs-bar').style.width = `${data.ofs_pct}%`;
-          document.getElementById('ipo-fresh-legend').innerText = `₹${parseFloat(data.fresh_issue_cr || 0).toLocaleString('en-IN', {maximumFractionDigits: 2})} Cr (${data.fresh_pct}%)`;
-          document.getElementById('ipo-ofs-legend').innerText = `₹${parseFloat(data.ofs_cr || 0).toLocaleString('en-IN', {maximumFractionDigits: 2})} Cr (${data.ofs_pct}%)`;
+          document.getElementById('ipo-fresh-legend').innerText = `${freshAmount} (${data.fresh_pct}%)`;
+          document.getElementById('ipo-ofs-legend').innerText = `${ofsAmount} (${data.ofs_pct}%)`;
         } else {
           document.getElementById('ipo-ofs-flag').innerText = 'Prospectus Allocation Split TBA';
           document.getElementById('ipo-fresh-bar').style.width = '0%';
@@ -3211,11 +3429,6 @@ DASHBOARD_HTML = """<!doctype html>
         alert('Network error loading IPO details: ' + err.message);
       }
     }
-      } catch (err) {
-        console.error('❌ [IPO Client] Network error:', err);
-        alert('Network error loading IPO details: ' + err.message);
-      }
-    }
 
     // ==========================================
     // PORTFOLIO CLIENT LOGIC
@@ -3289,6 +3502,8 @@ DASHBOARD_HTML = """<!doctype html>
         const s = data.summary;
         document.getElementById('port-invested').innerText = `₹${s.total_invested.toLocaleString()}`;
         document.getElementById('port-current').innerText = `₹${s.total_current_value.toLocaleString()}`;
+        document.getElementById('port-quote-coverage').innerText =
+          `${s.cost_basis_estimates || 0} at purchase price due to missing quotes · ${s.stale_quotes || 0} stale quotes`;
 
         const pnlEl = document.getElementById('port-pnl');
         pnlEl.innerText = `₹${s.total_unrealized_pnl.toLocaleString()} (${s.total_pnl_percent >= 0 ? '+' : ''}${s.total_pnl_percent}%)`;
@@ -3311,13 +3526,20 @@ DASHBOARD_HTML = """<!doctype html>
             <td class="py-2.5 px-3 font-semibold text-white">${h.ticker}<div class="text-[10px] text-slate-400">${h.sector}</div></td>
             <td class="py-2.5 px-3">${h.portfolio_weight.toFixed(1)}%</td>
             <td class="py-2.5 px-3 font-bold ${pnlColor}">${h.pnl_percent >= 0 ? '+' : ''}${h.pnl_percent.toFixed(1)}%</td>
-            <td class="py-2.5 px-3">₹${h.current_price.toLocaleString()}</td>
+            <td class="py-2.5 px-3">${h.price_observation?.status === 'missing' ? 'Unavailable' : '₹' + h.current_price.toLocaleString()}</td>
             <td class="py-2.5 px-3">${h.stock_pe ? h.stock_pe.toFixed(1) : 'N/A'}</td>
             <td class="py-2.5 px-3">${h.industry_pe ? h.industry_pe.toFixed(1) : 'N/A'}</td>
             <td class="py-2.5 px-3">${h.roce ? h.roce.toFixed(1) + '%' : 'N/A'}</td>
             <td class="py-2.5 px-3">${h.sentiment_label} (${h.sentiment_score}/10)</td>
             <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded text-[10px] font-bold ${actionColor}">${h.recommendation}</span></td>
           `;
+          const quote = document.createElement('div');
+          quote.className = 'text-[10px] text-slate-400';
+          quote.textContent = observationText(h.price_observation);
+          if (h.quote?.observed_at) quote.textContent += ` · ${h.quote.observed_at}`;
+          if (h.quote?.fallback) quote.textContent += ' · fallback';
+          if (h.price_observation?.status === 'missing') quote.textContent += ' (purchase price used for valuation)';
+          tr.cells[3].appendChild(quote);
           tbody.appendChild(tr);
         });
 
@@ -3403,4 +3625,6 @@ DASHBOARD_HTML = """<!doctype html>
   </script>
 </body>
 </html>
-"""
+""".replace("__DASHBOARD_MARKETS__", json.dumps(MARKETS).replace("<", "\\u003c")).replace(
+    "__DEFAULT_MARKET__", json.dumps(DEFAULT_MARKET)
+)

@@ -281,6 +281,28 @@ def test_fetch_ipo_detail_page_parser() -> None:
     assert details["market_cap_cr"] == 515.16
     assert len(details["objects_of_issue"]) == 3
     assert details["debt_to_equity"] == 2.78
+    assert details["provenance"]["objects_of_issue"] == {
+        "source": "https://ipowatch.in/bombay-coated-special-steels-ipo/",
+        "observed_on": None,
+        "status": "available",
+    }
+
+
+def test_ipo_report_distinguishes_undisclosed_values_from_unverified_listing(monkeypatch):
+    from tradingagents.dataflows.vendors import ipo_vendor
+
+    dossier = compute_ipo_metrics({"name": "Example", "symbol": "EXAMPLE", "issue_size_cr": 100})
+    monkeypatch.setattr(ipo_vendor, "get_ipo_details", lambda symbol: dossier)
+    monkeypatch.setattr(
+        "tradingagents.llm_clients.factory.create_tier_client", lambda *args, **kwargs: None
+    )
+
+    report = run_fast_ipo_committee("EXAMPLE", config={"parallel_execution": False})
+    assert dossier["provenance"]["listing"]["status"] == "unverified"
+    assert dossier["provenance"]["fresh_issue_cr"]["status"] == "undisclosed"
+    assert dossier["fresh_pct"] is None
+    assert "**Fresh Issue:** Undisclosed" in report["report_md"]
+    assert "Listing — Yahoo Finance listing check" in report["report_html"]
 
 
 def test_compute_ipo_metrics_calculations() -> None:
@@ -336,6 +358,8 @@ def test_already_listed_ipo_detection_and_data_accuracy() -> None:
     assert swiggy["is_listed"] is True
     assert swiggy["action_verdict"] == "ALREADY LISTED — SWITCH TO STOCK ANALYSIS"
     assert swiggy["cmp"] > 0
+    assert swiggy["issue_price"] is None
+    assert swiggy["provenance"]["listing"]["source"] == "Yahoo Finance (SWIGGY.NS)"
     assert "SWIGGY" in swiggy["name"].upper()
 
     ntpc = get_ipo_details("NTPCGREEN")

@@ -13,6 +13,7 @@ import pandas as pd
 import requests
 
 from tradingagents.dataflows.errors import NoMarketDataError, VendorUnavailableError
+from tradingagents.dataflows.provenance import observation, observation_text
 
 logger = logging.getLogger(__name__)
 
@@ -36,38 +37,18 @@ def search_mutual_fund(query: str, limit: int = 5) -> list[dict[str, Any]]:
 
 
 def get_mf_terms_and_load(category: str, scheme_name: str, total_nav_days: int) -> dict[str, Any]:
-    """Estimate Total Expense Ratio (TER), Exit Load, and Track Record for an AMFI scheme."""
+    """Return scheme identity and track record without inventing unavailable terms."""
     s_lower = scheme_name.lower()
-    cat_lower = category.lower()
-
     is_direct = "direct" in s_lower
     plan_type = "Direct Plan" if is_direct else "Regular Plan"
-
-    # Estimate TER based on Category and Plan Type
-    if any(k in cat_lower for k in ("liquid", "overnight")):
-        ter = "0.15% - 0.25% p.a." if is_direct else "0.30% - 0.50% p.a."
-        exit_load = "Graded up to Day 7 (0.0070% Day 1 to 0.0045% Day 6; Nil from Day 7 onwards)"
-    elif any(k in cat_lower for k in ("debt", "gilt", "corporate bond", "money market", "banking and psu")):
-        ter = "0.25% - 0.45% p.a." if is_direct else "0.60% - 1.10% p.a."
-        exit_load = "Nil (or 0.25% - 0.50% if redeemed within 30-90 days)"
-    elif "arbitrage" in cat_lower:
-        ter = "0.35% - 0.50% p.a." if is_direct else "0.80% - 1.10% p.a."
-        exit_load = "0.25% if redeemed within 15-30 days; Nil thereafter"
-    elif "index" in cat_lower or "etf" in cat_lower:
-        ter = "0.10% - 0.30% p.a." if is_direct else "0.40% - 0.80% p.a."
-        exit_load = "Nil (0.00%)"
-    else:
-        # Standard Active Equity (Flexi Cap, Large Cap, Small Cap, Mid Cap, ELSS, etc.)
-        ter = "0.65% - 0.90% p.a." if is_direct else "1.50% - 1.95% p.a."
-        exit_load = "1.00% if redeemed / switched out within 365 days; Nil after 1 year"
 
     track_years = round(total_nav_days / 250.0, 1) if total_nav_days > 0 else 0.0
     track_record_str = f"~{track_years} Years ({total_nav_days:,} daily NAV points)"
 
     return {
         "plan_type": plan_type,
-        "expense_ratio": ter,
-        "exit_load": exit_load,
+        "expense_ratio": None,
+        "exit_load": None,
         "track_record_years": track_record_str,
     }
 
@@ -110,7 +91,14 @@ def get_mutual_fund_details(scheme_identifier: str) -> dict[str, Any]:
             )
 
         latest_entry = nav_history[0]
-        latest_nav = float(latest_entry.get("nav", 0.0))
+        try:
+            latest_nav = float(latest_entry.get("nav") or 0.0)
+        except (TypeError, ValueError) as exc:
+            raise NoMarketDataError(
+                scheme_identifier, f"No valid latest NAV for scheme {scheme_code}"
+            ) from exc
+        if not 0 < latest_nav < float("inf"):
+            raise NoMarketDataError(scheme_identifier, f"No valid latest NAV for scheme {scheme_code}")
         nav_date = latest_entry.get("date", "")
 
         # Compute point-to-point trailing returns (CAGR / absolute)
@@ -132,10 +120,28 @@ def get_mutual_fund_details(scheme_identifier: str) -> dict[str, Any]:
         ]
 
         total_days = len(nav_history)
+        chart_history = list(reversed(nav_history))
+        chart_history = chart_history[-1250:]
+        if len(chart_history) > 500:
+            stride = (len(chart_history) - 1) / 499
+            chart_history = [chart_history[round(index * stride)] for index in range(500)]
+            if chart_history[-1] != nav_history[0]:
+                chart_history.append(nav_history[0])
+        nav_series = []
+        for entry in chart_history:
+            try:
+                value = float(entry.get("nav"))
+            except (TypeError, ValueError):
+                continue
+            if value > 0:
+                nav_series.append({"date": entry.get("date"), "nav": value})
         for label, offset in intervals:
             if total_days > offset:
-                past_nav = float(nav_history[offset].get("nav", 0.0))
-                if past_nav > 0:
+                try:
+                    past_nav = float(nav_history[offset].get("nav") or 0.0)
+                except (TypeError, ValueError):
+                    continue
+                if 0 < past_nav < float("inf"):
                     years = offset / 250.0
                     if years <= 1.0:
                         ret = ((latest_nav - past_nav) / past_nav) * 100.0
@@ -163,7 +169,15 @@ def get_mutual_fund_details(scheme_identifier: str) -> dict[str, Any]:
             "latest_nav": latest_nav,
             "nav_date": nav_date,
             "returns_cagr": returns,
+            "provenance": {
+                "latest_nav": observation(url, latest_nav, nav_date, check_age=True),
+                **{
+                    f"return_{label}": observation(url, value, nav_date, check_age=True)
+                    for label, value in returns.items()
+                },
+            },
             "history_bars_available": total_days,
+            "nav_series": nav_series,
         }
 
     except Exception as exc:
@@ -174,7 +188,10 @@ def get_mutual_fund_details(scheme_identifier: str) -> dict[str, Any]:
 
 def get_mutual_fund_report(scheme_identifier: str) -> str:
     """Formatted textual report for LangGraph analyst agents."""
-    details = get_mutual_fund_details(scheme_identifier)
+    return format_mutual_fund_report(get_mutual_fund_details(scheme_identifier))
+
+
+def format_mutual_fund_report(details: dict[str, Any]) -> str:
     rets = details.get("returns_cagr", {})
 
     lines = [
@@ -184,8 +201,8 @@ def get_mutual_fund_report(scheme_identifier: str) -> str:
         f"- **Category:** {details['category']}",
         f"- **Scheme Type:** {details['scheme_type']}",
         f"- **Plan Type:** {details.get('plan_type', 'Regular')}",
-        f"- **Estimated TER (Expense Ratio):** {details.get('expense_ratio', 'N/A')}",
-        f"- **Exit Load Policy:** {details.get('exit_load', 'N/A')}",
+        f"- **TER (Expense Ratio):** {details.get('expense_ratio') or 'Not disclosed by the configured data source'}",
+        f"- **Exit Load Policy:** {details.get('exit_load') or 'Not disclosed by the configured data source'}",
         f"- **Track Record Length:** {details.get('track_record_years', 'N/A')}",
         f"- **Latest NAV:** ₹{details['latest_nav']:,.4f} (as of {details['nav_date']})",
         "",
@@ -206,6 +223,12 @@ def get_mutual_fund_report(scheme_identifier: str) -> str:
         if rets.get("5Y") is not None
         else "- **5-Year CAGR:** N/A",
     ]
+
+    if provenance := details.get("provenance"):
+        lines.extend(["", "### Data sources and availability"])
+        for metric, entry in provenance.items():
+            label = "Latest NAV" if metric == "latest_nav" else f"{metric[7:]} return"
+            lines.append(f"- **{label}:** {observation_text(entry)}")
 
     return "\n".join(lines)
 

@@ -41,6 +41,14 @@ def raise_for_empty(symbol: str, canonical: str, what: str) -> None:
 yf.config.debug.hide_exceptions = False
 
 
+def history_probe(symbol: str, timeout: float) -> bool:
+    """Check whether Yahoo returns recent history without using cached analysis data."""
+    history = yf_retry(
+        lambda: yf.Ticker(symbol).history(period="5d", timeout=timeout), max_retries=0
+    )
+    return history is not None and not history.empty
+
+
 def _answered_empty(exc: Exception) -> bool:
     """Whether Yahoo answered that it has nothing: no such symbol (HTTP 404), or a
     price window with no prices in it.

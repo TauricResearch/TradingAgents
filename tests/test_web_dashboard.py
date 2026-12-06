@@ -2,10 +2,14 @@
 
 import io
 import json
+from concurrent.futures import ThreadPoolExecutor
 from http import HTTPStatus
+from threading import Event
+from types import SimpleNamespace
 
 import pytest
 
+from cli import web_app
 from cli.web_app import GLOBAL_STATE, WebDashboardHandler
 
 
@@ -43,6 +47,111 @@ class DummyHandler(WebDashboardHandler):
         pass
 
 
+@pytest.fixture
+def analysis_state(monkeypatch):
+    state = web_app.AnalysisState()
+    monkeypatch.setattr(web_app, "GLOBAL_STATE", state)
+    return state
+
+
+def test_dashboard_reserves_slot_before_starting_worker(monkeypatch, analysis_state):
+    starting = Event()
+    release = Event()
+
+    class DelayedWorker:
+        def __init__(self, **kwargs):
+            pass
+
+        def start(self):
+            if not starting.is_set():
+                starting.set()
+                assert release.wait(timeout=5)
+
+    monkeypatch.setattr(web_app, "threading", SimpleNamespace(Thread=DelayedWorker))
+    first = DummyHandler("POST", "/api/run", b'{"ticker":"INFY"}')
+    second = DummyHandler("POST", "/api/ipo/analyze", b'{"symbol":"EXAMPLE"}')
+    # Use a real request thread and hold worker startup open without running the graph.
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        pending = executor.submit(first.do_POST)
+        try:
+            assert starting.wait(timeout=5)
+            second.do_POST()
+        finally:
+            release.set()
+        pending.result(timeout=5)
+
+    assert first.response_status == HTTPStatus.OK
+    assert second.response_status == HTTPStatus.CONFLICT
+
+
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        ("/api/run", b"{"),
+        ("/api/run", b"[]"),
+        ("/api/run", b'{"ticker":42}'),
+        ("/api/run", b'{"ticker":"INFY","depth":false}'),
+        ("/api/run", b'{"ticker":"INFY","date":"2026-02-30"}'),
+        ("/api/ipo/analyze", b"{}"),
+    ],
+)
+def test_dashboard_rejects_invalid_analysis(monkeypatch, analysis_state, path, body):
+    def unexpected_worker(**kwargs):
+        pytest.fail("Invalid input started a worker")
+
+    monkeypatch.setattr(web_app.threading, "Thread", unexpected_worker)
+    handler = DummyHandler("POST", path, body)
+    handler.do_POST()
+    assert handler.response_status == HTTPStatus.BAD_REQUEST
+    assert json.loads(handler.wfile.getvalue())["error"]
+    assert analysis_state.status == "idle"
+
+
+def test_dashboard_releases_slot_after_thread_start_failure(monkeypatch, analysis_state):
+    class Worker:
+        attempts = 0
+
+        def __init__(self, **kwargs):
+            self.__class__.attempts += 1
+
+        def start(self):
+            if self.attempts == 1:
+                raise RuntimeError("cannot start thread")
+
+    monkeypatch.setattr(web_app.threading, "Thread", Worker)
+    handler = DummyHandler("POST", "/api/run", b'{"ticker":"INFY"}')
+    handler.do_POST()
+    assert handler.response_status == HTTPStatus.INTERNAL_SERVER_ERROR
+    assert analysis_state.status == "idle"
+
+    retry = DummyHandler("POST", "/api/ipo/analyze", b'{"symbol":"EXAMPLE"}')
+    retry.do_POST()
+    assert retry.response_status == HTTPStatus.OK
+
+
+def test_dashboard_reports_worker_setup_failure(monkeypatch, analysis_state):
+    from cli import prompts
+
+    def fail_detection(ticker):
+        raise RuntimeError("asset detection failed")
+
+    class InlineWorker:
+        def __init__(self, *, target, args, daemon):
+            self.target = target
+            self.args = args
+
+        def start(self):
+            self.target(*self.args)
+
+    monkeypatch.setattr(prompts, "detect_asset_type", fail_detection)
+    monkeypatch.setattr(web_app.threading, "Thread", InlineWorker)
+    handler = DummyHandler("POST", "/api/run", b'{"ticker":"INFY"}')
+    handler.do_POST()
+    assert handler.response_status == HTTPStatus.OK
+    assert analysis_state.status == "error"
+    assert analysis_state.error_message == "asset detection failed"
+
+
 @pytest.mark.unit
 def test_web_state_snapshot():
     GLOBAL_STATE.reset()
@@ -66,6 +175,9 @@ def test_dashboard_get_index():
     body = handler.wfile.getvalue().decode("utf-8")
     assert "Tradex Agent" in body
     assert "Analysis Parameters" in body
+    assert 'id="market-select"' in body
+    assert '<option value="india">India</option>' in body
+    assert '<option value="global">Global</option>' in body
     assert "Google Colab" in body
     assert "Local Ollama" in body
     assert "Live Active & Upcoming Indian IPOs (Auto-Discovered)" in body
@@ -73,6 +185,36 @@ def test_dashboard_get_index():
     assert "optgroup" in body
     assert "loadIPODirectory" in body
     assert "Search IPO Company or DRHP Symbol" not in body
+
+
+@pytest.mark.parametrize(
+    ("body", "ticker", "asset_type"),
+    [
+        ({"ticker": "RELIANCE", "market": "india", "asset_type": "stock"}, "RELIANCE.NS", "stock"),
+        ({"ticker": "500325.BO", "market": "india", "asset_type": "stock"}, "500325.BO", "stock"),
+        ({"ticker": "QQQ", "market": "global"}, "QQQ", "stock"),
+        ({"ticker": "0700.HK", "market": "global"}, "0700.HK", "stock"),
+        ({"ticker": "MON100.NS", "market": "india", "asset_type": "etf"}, "MON100.NS", "etf"),
+        ({"ticker": "AAPL", "asset_type": "stock"}, "AAPL", "stock"),
+    ],
+)
+def test_dashboard_market_analysis_request(body, ticker, asset_type):
+    request = web_app._validate_analysis_request(body, ipo=False)
+    assert request["ticker"] == ticker
+    assert request["asset_type"] == asset_type
+
+
+@pytest.mark.parametrize(
+    "market, asset_type", [("global", "etf"), ("global", "ipo"), ("other", "stock")]
+)
+def test_dashboard_rejects_unavailable_market_modes(market, asset_type):
+    handler = DummyHandler(
+        "POST",
+        "/api/run",
+        json.dumps({"ticker": "SPY", "market": market, "asset_type": asset_type}).encode(),
+    )
+    handler.do_POST()
+    assert handler.response_status == HTTPStatus.BAD_REQUEST
 
 
 @pytest.mark.unit
@@ -85,6 +227,18 @@ def test_dashboard_get_status():
     data = json.loads(handler.wfile.getvalue().decode("utf-8"))
     assert data["status"] == "idle"
     assert "agent_statuses" in data
+
+
+def test_dashboard_equity_quote_keeps_bse_identity(monkeypatch):
+    def get_quote(ticker):
+        assert ticker == "500325.BO"
+        return {"symbol": ticker, "exchange": "BSE", "price": None, "status": "missing"}
+
+    monkeypatch.setattr(web_app, "equity_quote", get_quote)
+    handler = DummyHandler("GET", "/api/equity/quote?ticker=500325.BO")
+    handler.do_GET()
+    assert handler.response_status == HTTPStatus.OK
+    assert json.loads(handler.wfile.getvalue())["price"] is None
 
 
 @pytest.mark.unit
@@ -218,7 +372,11 @@ def test_dashboard_mf_details(monkeypatch):
 
 
 @pytest.mark.unit
-def test_dashboard_portfolio_analyze_and_download():
+def test_dashboard_portfolio_analyze_and_download(monkeypatch):
+    from tradingagents.analysis import portfolio_analyzer
+
+    monkeypatch.setattr(portfolio_analyzer, "get_fundamentals_dict", lambda ticker: {})
+    monkeypatch.setattr(portfolio_analyzer, "fetch_indian_news", lambda *args, **kwargs: [])
     payload = json.dumps(
         {
             "holdings": [{"ticker": "RELIANCE.NS", "quantity": 10, "buy_price": 2800.0}],
@@ -235,6 +393,9 @@ def test_dashboard_portfolio_analyze_and_download():
     assert "holdings" in data
     assert "html_report" in data
     assert data["summary"]["holdings_count"] == 1
+    assert data["summary"]["cost_basis_estimates"] == 1
+    assert data["holdings"][0]["price_observation"]["status"] == "missing"
+    assert data["holdings"][0]["current_price"] == 2800.0
 
     # Verify download of portfolio HTML
     dl_handler = DummyHandler("GET", "/api/portfolio/download")
@@ -245,6 +406,7 @@ def test_dashboard_portfolio_analyze_and_download():
         "Content-Disposition", ""
     )
     assert b"Portfolio Health" in dl_handler.wfile.getvalue()
+    assert b"purchase price used" in dl_handler.wfile.getvalue()
 
 
 @pytest.mark.unit
@@ -252,8 +414,18 @@ def test_dashboard_ipo_directory_and_details(monkeypatch):
     import tradingagents.dataflows.vendors.ipo_vendor as ipo_mod
 
     mock_ipos = [
-        {"symbol": "BOMBAYCOATED", "name": "Bombay Coated and Special Steels Limited", "status": "Open", "gmp": 18.0},
-        {"symbol": "BLSPOLYMERS", "name": "BLS Polymers Limited", "status": "Upcoming", "gmp": 25.0},
+        {
+            "symbol": "BOMBAYCOATED",
+            "name": "Bombay Coated and Special Steels Limited",
+            "status": "Open",
+            "gmp": 18.0,
+        },
+        {
+            "symbol": "BLSPOLYMERS",
+            "name": "BLS Polymers Limited",
+            "status": "Upcoming",
+            "gmp": 25.0,
+        },
         {"symbol": "SWIGGY", "name": "Swiggy Limited", "status": "Listed", "gmp": 0.0},
     ]
 
@@ -267,7 +439,9 @@ def test_dashboard_ipo_directory_and_details(monkeypatch):
             "fresh_pct": 39.7,
             "ofs_pct": 60.3,
             "promoter_exit_flag": True,
-            "objects_of_issue": [{"title": "Corporate Development", "amount_cr": 1500.0, "desc": "Expansion"}],
+            "objects_of_issue": [
+                {"title": "Corporate Development", "amount_cr": 1500.0, "desc": "Expansion"}
+            ],
             "qoq_financials": [{"metric": "Revenue", "q1_fy25": "1200 Cr"}],
             "peers": [{"company": "Zomato", "pe": "85.0x"}],
         },
@@ -282,14 +456,22 @@ def test_dashboard_ipo_directory_and_details(monkeypatch):
             "ofs_cr": 0.0,
             "fresh_pct": 100.0,
             "action_verdict": "FLIP ONLY",
-            "objects_of_issue": [{"title": "Repayment of borrowings", "amount_cr": 125.0, "desc": "Debt repayment"}],
+            "objects_of_issue": [
+                {"title": "Repayment of borrowings", "amount_cr": 125.0, "desc": "Debt repayment"}
+            ],
             "qoq_financials": [],
             "peers": [{"company": "BMW Industries", "pe": "14.98x"}],
         },
     }
 
     monkeypatch.setattr(ipo_mod, "get_active_ipos", lambda: mock_ipos)
-    monkeypatch.setattr(ipo_mod, "get_ipo_details", lambda sym: mock_details_map.get(sym, {"symbol": sym, "found": False, "is_listed": False, "error": "Not found"}))
+    monkeypatch.setattr(
+        ipo_mod,
+        "get_ipo_details",
+        lambda sym: mock_details_map.get(
+            sym, {"symbol": sym, "found": False, "is_listed": False, "error": "Not found"}
+        ),
+    )
 
     # 1. Test /api/ipo/directory
     dir_handler = DummyHandler("GET", "/api/ipo/directory")

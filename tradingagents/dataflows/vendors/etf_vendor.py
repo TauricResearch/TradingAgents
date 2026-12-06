@@ -13,6 +13,7 @@ from typing import Any
 import yfinance as yf
 
 from tradingagents.dataflows.errors import NoMarketDataError, VendorUnavailableError
+from tradingagents.dataflows.provenance import observation, observation_text
 from tradingagents.dataflows.symbols import normalize_symbol
 
 logger = logging.getLogger(__name__)
@@ -187,53 +188,9 @@ def get_etf_cluster(symbol: str, asset_text: str = "") -> str:
     return meaningful[0] if meaningful else "general"
 
 
-def get_etf_ter_and_load(cluster: str, ticker: str = "") -> dict[str, str]:
-    """Return standard Total Expense Ratio (TER) and Exit Load policy for an Indian ETF."""
-    s = ticker.upper().replace(".NS", "").replace(".BO", "").strip()
-    known_ters = {
-        "NIFTYBEES": "0.04% p.a.",
-        "NIFTYIETF": "0.04% p.a.",
-        "SBINIFTY50": "0.04% p.a.",
-        "NIFTYETF": "0.05% p.a.",
-        "NIFTYAXIS": "0.05% p.a.",
-        "NIFTY1": "0.05% p.a.",
-        "HDFCNIFTY": "0.05% p.a.",
-        "BSLNIFTY": "0.05% p.a.",
-        "BANKBEES": "0.16% p.a.",
-        "ITBEES": "0.22% p.a.",
-        "GOLDBEES": "0.53% p.a.",
-        "GOLDIETF": "0.50% p.a.",
-        "SBIGOLD": "0.50% p.a.",
-        "TATAGOLD": "0.45% p.a.",
-        "SILVERBEES": "0.52% p.a.",
-        "MON100": "0.50% p.a.",
-        "CPSEETF": "0.05% p.a.",
-    }
-    if s in known_ters:
-        ter = known_ters[s]
-    else:
-        cluster_ters = {
-            "nifty_50": "~0.04% - 0.08% p.a.",
-            "sensex": "~0.05% - 0.10% p.a.",
-            "nifty_next_50": "~0.15% - 0.25% p.a.",
-            "midcap": "~0.20% - 0.35% p.a.",
-            "smallcap": "~0.25% - 0.40% p.a.",
-            "banking": "~0.15% - 0.25% p.a.",
-            "it": "~0.20% - 0.25% p.a.",
-            "auto": "~0.20% - 0.25% p.a.",
-            "pharma": "~0.20% - 0.25% p.a.",
-            "gold": "~0.45% - 0.55% p.a.",
-            "silver": "~0.45% - 0.55% p.a.",
-            "international": "~0.45% - 0.65% p.a.",
-            "debt_liquid": "~0.15% - 0.25% p.a.",
-            "psu_cpse": "~0.05% - 0.10% p.a.",
-        }
-        ter = cluster_ters.get(cluster, "~0.10% - 0.50% p.a.")
-
-    return {
-        "expense_ratio": ter,
-        "exit_load": "Nil (0.00%) - Traded directly on NSE/BSE secondary market",
-    }
+def get_etf_ter_and_load(cluster: str, ticker: str = "") -> dict[str, str | None]:
+    """Return ETF fee fields as unavailable until a dated source is connected."""
+    return {"expense_ratio": None, "exit_load": None}
 
 
 def find_dynamic_etf_peers(ticker: str, limit: int = 5) -> list[dict[str, Any]]:
@@ -290,7 +247,7 @@ def find_dynamic_etf_peers(ticker: str, limit: int = 5) -> list[dict[str, Any]]:
                 "price_to_nav_ratio": ratio,
                 "nav_premium_discount_pct": prem_disc,
                 "expense_ratio": ter_info["expense_ratio"],
-                "exit_load": "Nil (0.00%)",
+                "exit_load": ter_info["exit_load"],
                 "turnover_cr": round(trd_val / 10_000_000.0, 2),
                 "day_change_pct": round(per, 2),
             })
@@ -314,9 +271,15 @@ def get_etf_details(ticker: str) -> dict[str, Any]:
             raise NoMarketDataError(ticker, f"No market data found for ETF {ticker}")
 
         name = info.get("longName") or info.get("shortName") or clean
-        current_price = (
-            info.get("regularMarketPrice") or info.get("currentPrice") or info.get("previousClose")
-        )
+        current_price = info.get("regularMarketPrice") or info.get("currentPrice")
+        price_source = f"Yahoo Finance ({canonical})"
+        price_date = info.get("regularMarketTime")
+        if current_price is None and info.get("previousClose"):
+            current_price = info["previousClose"]
+            price_source += " previous close"
+            price_date = None
+        if current_price is not None and not 0 < current_price < float("inf"):
+            current_price = None
         high52 = info.get("fiftyTwoWeekHigh")
         low52 = info.get("fiftyTwoWeekLow")
         volume = info.get("volume") or info.get("regularMarketVolume")
@@ -358,12 +321,14 @@ def get_etf_details(ticker: str) -> dict[str, Any]:
         if target_item and target_item.get("nav"):
             try:
                 nav = float(target_item["nav"])
+                if not 0 < nav < float("inf"):
+                    nav = None
             except (ValueError, TypeError):
                 nav = None
 
         price_to_nav_ratio = None
         nav_premium_discount_pct = None
-        nav_status = "Fair Value (~NAV)"
+        nav_status = "Price or NAV unavailable"
         if current_price and nav and nav > 0:
             price_to_nav_ratio = round(current_price / nav, 4)
             nav_premium_discount_pct = round(((current_price - nav) / nav) * 100.0, 2)
@@ -421,7 +386,7 @@ def get_etf_details(ticker: str) -> dict[str, Any]:
                 trend_signal = "Bearish / Correction Phase (Below 200 DMA)"
 
         # 52-Week range percentage
-        range_pct = 50.0
+        range_pct = None
         if high52 and low52 and current_price and high52 > low52:
             range_pct = round(((current_price - low52) / (high52 - low52)) * 100.0, 1)
 
@@ -486,6 +451,15 @@ def get_etf_details(ticker: str) -> dict[str, Any]:
             "name": name,
             "current_price": current_price,
             "nav": nav,
+            "provenance": {
+                "current_price": observation(price_source, current_price, price_date, check_age=True),
+                "nav": observation(
+                    "NSE India ETF directory",
+                    nav,
+                    (target_item or {}).get("navDate"),
+                    check_age=True,
+                ),
+            },
             "price_to_nav_ratio": price_to_nav_ratio,
             "nav_premium_discount_pct": nav_premium_discount_pct,
             "nav_status": nav_status,
@@ -523,7 +497,10 @@ def get_etf_details(ticker: str) -> dict[str, Any]:
 
 def get_etf_report(ticker: str) -> str:
     """Formatted report for LangGraph analyst agents."""
-    details = get_etf_details(ticker)
+    return format_etf_report(get_etf_details(ticker))
+
+
+def format_etf_report(details: dict[str, Any]) -> str:
 
     price_str = f"₹{details['current_price']:,.2f}" if details["current_price"] else "N/A"
     change_str = (
@@ -572,6 +549,11 @@ def get_etf_report(ticker: str) -> str:
         f"- **6-Month:** {rets.get('6M', 'N/A')}%" if rets.get("6M") is not None else "- **6-Month:** N/A",
         f"- **1-Year:** {rets.get('1Y', 'N/A')}%" if rets.get("1Y") is not None else "- **1-Year:** N/A",
     ]
+
+    if provenance := details.get("provenance"):
+        lines.extend(["", "### Data sources and availability"])
+        for metric, label in (("current_price", "Market price"), ("nav", "NAV")):
+            lines.append(f"- **{label}:** {observation_text(provenance[metric])}")
 
     peers = details.get("peers", [])
     if peers:

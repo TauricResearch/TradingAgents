@@ -16,6 +16,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
+from tradingagents.dataflows.provenance import Observation, observation, observation_text
+from tradingagents.dataflows.vendors.indian_equities import equity_quote, indian_listing
 from tradingagents.dataflows.vendors.indian_news import evaluate_stock_sentiment, fetch_indian_news
 from tradingagents.dataflows.vendors.screener_in.fundamentals import get_fundamentals_dict
 
@@ -78,6 +80,10 @@ class HoldingItem:
     news_risks: list[str] = field(default_factory=list)
     recommendation: str = "HOLD"
     decision_reason: str = ""
+    price_observation: Observation = field(
+        default_factory=lambda: observation("Screener.in / Yahoo Finance", None)
+    )
+    quote: dict[str, Any] | None = None
 
 
 class PortfolioAnalyzer:
@@ -99,23 +105,28 @@ class PortfolioAnalyzer:
     def analyze_holding(self, item: dict[str, Any]) -> HoldingItem:
         raw_ticker = item.get("ticker", "")
         clean_ticker = self._normalize_ticker(raw_ticker)
+        listing = indian_listing(raw_ticker)
         qty = float(item.get("quantity", 0))
         buy_price = float(item.get("buy_price", item.get("average_price", 0)))
 
         holding = HoldingItem(
-            ticker=clean_ticker,
+            ticker=listing[0] if listing else clean_ticker,
             quantity=qty,
             buy_price=buy_price,
             invested_value=qty * buy_price,
+            current_price=buy_price,
         )
 
         # 1. Fetch Fundamentals via Screener.in
         try:
             fund_data = get_fundamentals_dict(clean_ticker)
             holding.company_name = fund_data.get("company_name", clean_ticker)
-            price = float(fund_data.get("current_price", 0.0))
-            if price > 0:
+            price = float(fund_data.get("current_price") or 0.0) if listing is None else 0.0
+            if 0 < price < float("inf"):
                 holding.current_price = price
+                holding.price_observation = fund_data.get(
+                    "price_observation", observation("Screener.in", price)
+                )
             else:
                 holding.current_price = buy_price
 
@@ -135,6 +146,17 @@ class PortfolioAnalyzer:
             logger.warning("Could not fetch screener fundamentals for %s: %s", clean_ticker, exc)
             holding.company_name = clean_ticker
             holding.current_price = buy_price
+
+        if listing:
+            holding.quote = equity_quote(listing[0])
+            quote = holding.quote
+            holding.price_observation = {
+                "source": quote["source"],
+                "observed_on": quote["observed_on"],
+                "status": quote["status"],
+            }
+            if quote["price"] is not None:
+                holding.current_price = quote["price"]
 
         # 2. Derive Industry P/E & Relative Valuation
         holding.industry_pe = self._get_benchmark_industry_pe(holding.sector)
@@ -302,6 +324,12 @@ class PortfolioAnalyzer:
                 "cash_available": self.cash,
                 "total_portfolio_wealth": round(total_current_value + self.cash, 2),
                 "holdings_count": len(analyzed_holdings),
+                "cost_basis_estimates": sum(
+                    h.price_observation["status"] == "missing" for h in analyzed_holdings
+                ),
+                "stale_quotes": sum(
+                    h.price_observation["status"] == "stale" for h in analyzed_holdings
+                ),
                 "hhi_index": round(hhi, 1),
                 "skew_status": skew_status,
                 "skew_risk": skew_risk,
@@ -325,7 +353,9 @@ class PortfolioAnalyzer:
             "",
             "## 1. Portfolio Financial Overview",
             f"- **Invested Capital:** ₹{s['total_invested']:,.2f}",
-            f"- **Current Market Value:** ₹{s['total_current_value']:,.2f}",
+            f"- **Estimated Portfolio Value:** ₹{s['total_current_value']:,.2f}",
+            f"- **Quote coverage:** {s.get('cost_basis_estimates', 0)} at purchase price due to missing quotes, "
+            f"{s.get('stale_quotes', 0)} using stale quotes.",
             f"- **Unrealized P&L:** ₹{s['total_unrealized_pnl']:,.2f} ({'+' if s['total_pnl_percent'] >= 0 else ''}{s['total_pnl_percent']}%)",
             f"- **Free Cash:** ₹{s['cash_available']:,.2f}",
             f"- **Total Wealth:** ₹{s['total_portfolio_wealth']:,.2f}",
@@ -354,8 +384,8 @@ class PortfolioAnalyzer:
                 "---",
                 "## 3. Stock-by-Stock Fundamentals & Sentiment Matrix",
                 "",
-                "| Stock | Weight | P&L % | Current Price | Stock P/E | Industry P/E | ROCE | EBITDA (Cr) | Sentiment |",
-                "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
+                "| Stock | Weight | P&L % | Valuation Price | Quote Source and Availability | Stock P/E | Industry P/E | ROCE | EBITDA (Cr) | Sentiment |",
+                "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
             ]
         )
 
@@ -365,8 +395,17 @@ class PortfolioAnalyzer:
             roce_str = f"{h.roce:.1f}%" if h.roce else "N/A"
             ebitda_str = f"₹{h.ebitda_cr:,.0f}" if h.ebitda_cr else "N/A"
             pnl_sign = "+" if h.pnl_percent >= 0 else ""
+            quote = observation_text(h.price_observation)
+            if h.quote and h.quote.get("observed_at"):
+                quote += f" · {h.quote['observed_at']}"
+                if h.quote["fallback"]:
+                    quote += " · fallback"
+            price_text = f"₹{h.current_price:,.2f}"
+            if h.price_observation["status"] == "missing":
+                quote += " (purchase price used)"
+                price_text = "Unavailable"
             lines.append(
-                f"| **{h.ticker}** | {h.portfolio_weight:.1f}% | {pnl_sign}{h.pnl_percent:.1f}% | ₹{h.current_price:,.2f} | {pe_str} | {ind_pe_str} | {roce_str} | {ebitda_str} | {h.sentiment_label} ({h.sentiment_score}/10) |"
+                f"| **{h.ticker}** | {h.portfolio_weight:.1f}% | {pnl_sign}{h.pnl_percent:.1f}% | {price_text} | {quote} | {pe_str} | {ind_pe_str} | {roce_str} | {ebitda_str} | {h.sentiment_label} ({h.sentiment_score}/10) |"
             )
 
         lines.extend(

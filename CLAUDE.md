@@ -96,7 +96,7 @@ flowchart TD
     subgraph PRESENTATION["4. Presentation Layer"]
         CLI["Typer & Rich CLI (tradingagents run)"]
         WEB["Institutional Web UI (cli/web_app.py - http://localhost:8080)"]
-        API["FastAPI REST & SSE Server (/api/...)"]
+        API["Threaded HTTP API and status polling (/api/...)"]
     end
 
     INGESTION --> LLM_TIERS
@@ -112,7 +112,7 @@ flowchart TD
 tradex-agent/
 ├── cli/                                # CLI & Web Application layer
 │   ├── main.py                         # Typer CLI entrypoint (`tradingagents run`, `ui`)
-│   ├── web_app.py                      # FastAPI server & Web UI terminal (Tailwind CSS, zero-node JS)
+│   ├── web_app.py                      # Threaded HTTP server & Web UI terminal (Tailwind CSS, zero-node JS)
 │   ├── prefs.py                        # Persistent CLI user preferences
 │   └── display.py                      # Rich terminal console formatting
 ├── tradingagents/                      # Core Multi-Agent Trading Framework
@@ -155,24 +155,7 @@ tradex-agent/
 
 ## 🌐 Complete Backend REST API Reference
 
-The Web UI server in [`cli/web_app.py`](file:///c:/Users/Naman/tradex-agent/cli/web_app.py) runs on port `8080` and exposes the following production endpoints:
-
-| Endpoint | Method | Parameters / Body | Description |
-| :--- | :---: | :--- | :--- |
-| `/` | `GET` | None | Serves the full single-page institutional terminal HTML/CSS/JS. |
-| `/api/config` | `GET` | None | Returns current LLM host mode (`colab` vs `local`), tunnel URL, and active models. |
-| `/api/config` | `POST` | `{"host_mode": "colab"\|"local"}` | Switches active LLM host mode at runtime without restarting server. |
-| `/api/analyze` | `GET` | `ticker`, `date`, `analysts`, `depth` | **Server-Sent Events (SSE)** streaming live 12-agent thought logs and final report. |
-| `/api/mf/search` | `GET` | `q` (search query, min 2 chars) | Searches 2,000+ Indian mutual funds by scheme name or AMC. |
-| `/api/mf/details` | `GET` | `code` (AMFI scheme code, e.g. `122639`) | Returns real-time NAV, 1M–5Y CAGR returns, TER, exit load, and peer alternatives. |
-| `/api/etf` | `GET` | None | Returns all active NSE ETFs ranked by live orderflow turnover (`trdVal`). |
-| `/api/etf/details` | `GET` | `ticker` (e.g. `NIFTYBEES`) | Returns live turnover, CMP vs. NAV premium/discount %, 50/200 DMA, RSI, and peers. |
-| `/api/ipo/directory` | `GET` | None | Returns live auto-discovered Indian IPOs (Mainboard & SME) with GMP & status. |
-| `/api/ipo/details` | `GET` | `symbol` or `company_name` | Deep-parses prospectus tables (implied cap, objects, financials, peers, listing check). |
-| `/api/ipo/analyze` | `POST` | `{"symbol": "..."}` | Runs the 3-Agent IPO Investment Committee with streaming SSE progress logs. |
-| `/api/portfolio/analyze` | `POST` | `{"holdings": [{"ticker": "...", "shares": ..., "buy_price": ...}]}` | Computes live market valuation, P&L, HHI concentration index, and rebalancing plan. |
-| `/api/reports/view` | `GET` | `path` | Renders a generated HTML report securely inside the dashboard viewer. |
-| `/api/reports/download`| `GET` | `path`, `format` (`html` or `md`) | Triggers instant browser file download of analysis report. |
+The dashboard runs on a threaded HTTP server at `127.0.0.1:8080` by default. It starts analysis with `POST /api/run` or `POST /api/ipo/analyze` and polls `GET /api/status` for progress. See the [dashboard API reference](README.md#complete-backend-rest-api-reference) for the full route and parameter list.
 
 ---
 

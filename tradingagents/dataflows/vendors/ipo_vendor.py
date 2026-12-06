@@ -14,8 +14,10 @@ import json
 import logging
 import re
 import time
+from html import escape
 from typing import Any
 
+from tradingagents.dataflows.provenance import observation, observation_text
 from tradingagents.default_config import DEFAULT_CONFIG
 
 logger = logging.getLogger(__name__)
@@ -94,7 +96,7 @@ def fetch_live_ipo_feed(force_refresh: bool = False) -> list[dict[str, Any]]:
                         with contextlib.suppress(Exception):
                             gmp_val = float(raw_gmp)
 
-                    price_val = 100.0
+                    price_val = None
                     if c4:
                         raw_price = c4.text.strip().replace("₹", "").replace(",", "")
                         with contextlib.suppress(Exception):
@@ -140,7 +142,7 @@ def fetch_live_ipo_feed(force_refresh: bool = False) -> list[dict[str, Any]]:
                         "ofs_pct": None,
                         "subscription_total": "Active Live Book",
                         "detail_url": detail_url,
-                        "source": "Live IPO Feed",
+                        "source": "IPOWatch IPO directory",
                     }
                     feed_items.append(item)
 
@@ -392,6 +394,12 @@ def fetch_ipo_detail_page(url: str) -> dict[str, Any] | None:
         res["pros"] = pros
         res["cons"] = cons
 
+        res["provenance"] = {
+            metric: observation(url, res[metric])
+            for metric in ("cut_off_price", "lot_size", "issue_size_cr", "fresh_issue_cr", "ofs_cr",
+                           "objects_of_issue", "qoq_financials")
+            if res.get(metric) is not None and res[metric] != []
+        }
         return res
 
     except Exception as exc:
@@ -456,6 +464,9 @@ def check_exchange_listing_status(symbol_or_query: str) -> dict[str, Any]:
                         "currency": info.get("currency", "INR"),
                         "day_change": info.get("regularMarketChange"),
                         "day_change_percent": info.get("regularMarketChangePercent"),
+                        "listing_observation": observation(
+                            f"Yahoo Finance ({cand})", p, info.get("regularMarketTime"), check_age=True
+                        ),
                     }
             except Exception:
                 continue
@@ -468,12 +479,32 @@ def check_exchange_listing_status(symbol_or_query: str) -> dict[str, Any]:
 def compute_ipo_metrics(ipo_data: dict[str, Any]) -> dict[str, Any]:
     """Calculate derived quantitative ratios, listing gain expectations, and OFS dilution."""
     data = dict(ipo_data)
+    provenance = dict(data.get("provenance") or {})
+    is_listed = bool(data.get("is_listed", False))
+    provenance.setdefault(
+        "listing",
+        observation("Yahoo Finance listing check", None, absent="unverified"),
+    )
+    for metric in (
+        "cut_off_price", "lot_size", "issue_size_cr", "fresh_issue_cr", "ofs_cr",
+        "objects_of_issue", "qoq_financials",
+    ):
+        if not is_listed:
+            value = data.get(metric)
+            provenance.setdefault(
+                metric,
+                observation(
+                    data.get("source") or "IPO disclosure",
+                    None if value == [] else value,
+                    absent="undisclosed",
+                ),
+            )
+    data["provenance"] = provenance
 
     min_p = float(data.get("min_price") or 0.0)
     cut_off = float(data.get("cut_off_price") or 0.0)
     lot = data.get("lot_size")
     gmp = float(data.get("gmp") or 0.0)
-    is_listed = bool(data.get("is_listed", False))
 
     # Pricing & Gain
     data["min_investment"] = round(cut_off * int(lot), 2) if lot and cut_off > 0 else None
@@ -500,9 +531,9 @@ def compute_ipo_metrics(ipo_data: dict[str, Any]) -> dict[str, Any]:
     fresh_cr = data.get("fresh_issue_cr")
     ofs_cr = data.get("ofs_cr")
 
-    if total_size is not None and float(total_size) > 0:
+    if total_size is not None and float(total_size) > 0 and (fresh_cr is not None or ofs_cr is not None):
         total_val = float(total_size)
-        f_val = float(fresh_cr) if fresh_cr is not None else total_val
+        f_val = float(fresh_cr) if fresh_cr is not None else max(0.0, total_val - float(ofs_cr))
         o_val = float(ofs_cr) if ofs_cr is not None else max(0.0, round(total_val - f_val, 2))
         fresh_pct = round((f_val / total_val) * 100.0, 1)
         ofs_pct = round((o_val / total_val) * 100.0, 1)
@@ -610,8 +641,10 @@ def discover_live_ipo_via_web(symbol_or_query: str) -> dict[str, Any] | None:
         )
 
         query = f"{clean} IPO price band GMP lot size subscription"
+        source = "DuckDuckGo search snippets"
         results = search_duckduckgo(query, limit=5)
         if not results:
+            source = "Google News RSS snippets"
             results = search_google_news_rss(f"{clean} IPO", limit=5)
         if not results:
             return None
@@ -664,7 +697,7 @@ def discover_live_ipo_via_web(symbol_or_query: str) -> dict[str, Any] | None:
                 gmp = float(gmp_match.group(1))
 
         # 3. Lot Size Extraction
-        lot_size = 50
+        lot_size = None
         lot_match = re.search(
             r"\b(?:lot\s+size|lot)\s*[:\-=]*\s*(\d+)",
             combined_text,
@@ -710,8 +743,8 @@ def discover_live_ipo_via_web(symbol_or_query: str) -> dict[str, Any] | None:
         if not any(company_name.lower().endswith(s) for s in ("limited", "ltd", "corp")):
             company_name = f"{company_name} Limited"
 
-        fresh_cr = issue_size_cr
-        ofs_cr = 0.0 if issue_size_cr is not None else None
+        fresh_cr = None
+        ofs_cr = None
         ofs_match = re.search(
             r"(?:OFS|offer for sale).*?₹?\s*([\d,]+(?:\.\d+)?)\s*(?:Cr|crore)",
             combined_text,
@@ -770,7 +803,7 @@ def discover_live_ipo_via_web(symbol_or_query: str) -> dict[str, Any] | None:
                 "Market Sentiment Dependency: Listing pop sensitive to broad equity index trends on debut morning.",
             ],
             "peers": [],
-            "source": "Live Web Discovery",
+            "source": source,
         }
     except Exception as exc:
         logger.warning("Dynamic live IPO web discovery failed for '%s': %s", symbol_or_query, exc)
@@ -807,17 +840,20 @@ def get_ipo_details(symbol_or_query: str) -> dict[str, Any]:
             "is_listed": True,
             "listed_ticker": ticker,
             "cmp": cmp_val,
+            "provenance": {
+                "listing": live_listing.get("listing_observation")
+                or observation(f"Yahoo Finance ({ticker})", cmp_val),
+            },
             "status": "Already Listed on NSE/BSE",
             "status_class": "bg-blue-500/20 text-blue-300 border-blue-500/30",
             "dates_summary": f"Actively trading on secondary market (Symbol: {ticker})",
-            "min_price": cmp_val,
-            "cut_off_price": cmp_val,
-            "issue_price": cmp_val,
-            "lot_size": 1,
-            "min_investment": cmp_val,
-            "issue_size_cr": round(float(live_listing.get("market_cap") or 0.0) / 1e7, 2),
-            "fresh_issue_cr": 0.0,
-            "ofs_cr": 0.0,
+            "min_price": None,
+            "cut_off_price": None,
+            "issue_price": None,
+            "lot_size": None,
+            "issue_size_cr": None,
+            "fresh_issue_cr": None,
+            "ofs_cr": None,
             "gmp": 0.0,
             "final_gmp": 0.0,
             "gmp_trend": "Closed (Trading on Secondary Market)",
@@ -952,6 +988,10 @@ def get_ipo_details(symbol_or_query: str) -> dict[str, Any]:
         "name": symbol_or_query.title(),
         "found": False,
         "is_listed": False,
+        "provenance": {
+            "listing": observation("Yahoo Finance listing check", None, absent="unverified"),
+            "prospectus": observation("IPO directory and web discovery", None),
+        },
         "error": f"No active DRHP prospectus or IPO filing found for '{symbol_or_query}'. If this company is already listed on the stock exchange, please analyze it using 'Ticker Analysis'.",
         "action_verdict": "NO ACTIVE IPO FOUND",
         "verdict_badge_class": "bg-slate-800 text-slate-400 border-slate-700",
@@ -1046,13 +1086,12 @@ def _agent_prospectus_auditor(dossier: dict[str, Any], llm: Any | None = None) -
 
     # Deterministic high-quality memo fallback
     if is_listed:
+        price = dossier.get("cmp")
+        cmp_text = f"₹{price:,.2f}" if price is not None else "unavailable"
         return (
             f"### Post-Listing Valuation Audit Memo: {dossier.get('name')}\n\n"
-            f"- **Exchange Listing Verification:** This instrument completed its IPO on {dossier.get('listing_date', 'Exchange')} "
-            f"and is actively trading on NSE/BSE under symbol **{dossier.get('listed_ticker') or dossier.get('symbol')}**.\n"
-            f"- **Issue Price vs. Listing Debut:** IPO Issue Price was ₹{dossier.get('issue_price', dossier.get('cut_off_price'))} "
-            f"and debuted at ₹{dossier.get('listing_price', dossier.get('cut_off_price'))} delivering a {dossier.get('listing_gain_pct')}% listing pop.\n"
-            f"- **Current Secondary Market Position:** Current Market Price (CMP) is ₹{dossier.get('cmp', dossier.get('cut_off_price')):,.2f}. "
+            f"- **Exchange Listing Verification:** A secondary-market quote was found for **{dossier.get('listed_ticker') or dossier.get('symbol')}**.\n"
+            f"- **Current Secondary Market Position:** Market price: {cmp_text}. "
             f"Pre-IPO ASBA bidding is officially closed. Recommend switching to the **Stock Analysis** pipeline for live 50/200 DMA, "
             f"volume liquidity, and quarterly earnings trend analysis."
         )
@@ -1171,7 +1210,7 @@ def _agent_lead_pm(
             "verdict": "ALREADY LISTED — SWITCH TO STOCK ANALYSIS",
             "verdict_badge_class": "bg-blue-500/20 text-blue-300 border-blue-500/40",
             "bidding_rule": f"IPO Bidding Closed • Stock actively trades on NSE/BSE under symbol {dossier.get('listed_ticker', dossier.get('symbol'))}",
-            "exit_rule": f"Listed on {dossier.get('listing_date', 'Exchange')} • Realized Listing Day Debut: ₹{dossier.get('listing_price', dossier.get('cut_off_price')):,.2f}",
+            "exit_rule": "Use the secondary-market analysis for trade and exit levels.",
             "longterm_reasoning": "Analyze company fundamentals, quarterly earnings, and 50/200 DMA via the Stock Analysis pipeline.",
             "auditor_memo": auditor_memo,
             "debate_memo": debate_memo,
@@ -1358,6 +1397,31 @@ def run_fast_ipo_committee(
     _notify("LEAD PM", f"Final Verdict Rendered: {pm_result['verdict']}", "success")
 
     # Generate Markdown and HTML report
+    source_lines = [
+        f"{metric.replace('_', ' ').capitalize()} — {observation_text(entry)}"
+        for metric, entry in dossier.get("provenance", {}).items()
+    ]
+    source_md = "\n".join(f"- {line}" for line in source_lines)
+    source_html = "".join(f"<li>{escape(line)}</li>" for line in source_lines)
+    if is_listed:
+        price = dossier.get("cmp")
+        issue_summary = "- **Secondary-market price:** " + (
+            f"₹{price:,.2f}" if price is not None else "Unavailable"
+        )
+    else:
+        issue_lines = [
+            f"- **Price Band / Issue Price:** {dossier.get('price_band_str', 'Undisclosed')}",
+            f"- **Lot Size:** {dossier.get('lot_size') or 'Undisclosed'}",
+            f"- **Grey Market Status:** {dossier.get('gmp_status', 'Unavailable')}",
+        ]
+        for key, label in (
+            ("issue_size_cr", "Total Issue"),
+            ("fresh_issue_cr", "Fresh Issue"),
+            ("ofs_cr", "Offer for Sale"),
+        ):
+            value = dossier.get(key)
+            issue_lines.append(f"- **{label}:** " + (f"₹{value:,.2f} Cr" if value is not None else "Undisclosed"))
+        issue_summary = "\n".join(issue_lines)
     report_md = f"""# IPO Intelligence & Valuation Memo: {dossier.get("name")} ({dossier.get("symbol")})
 
 ## Primary Action Verdict: **{pm_result["verdict"]}**
@@ -1372,10 +1436,10 @@ def run_fast_ipo_committee(
 ### 2. Key Indicators
 - **Exchange Listing Status:** {"Already Listed on NSE/BSE" if is_listed else "Active / Upcoming IPO"}
 - **Trading Ticker:** {dossier.get("listed_ticker") or dossier.get("symbol")}
-- **Price Band / Issue Price:** {dossier.get("price_band_str")} (Cut-Off: ₹{dossier.get("cut_off_price")})
-- **Lot Size:** {dossier.get("lot_size")} shares
-- **Grey Market Status:** {dossier.get("gmp_status", "Active")}
-- **Capital Flow:** ₹{dossier.get("issue_size_cr"):,} Cr (Fresh: ₹{dossier.get("fresh_issue_cr"):,} Cr [{dossier.get("fresh_pct")}%], OFS: ₹{dossier.get("ofs_cr"):,} Cr [{dossier.get("ofs_pct")}%])
+{issue_summary}
+
+#### Data sources and availability
+{source_md}
 
 ---
 
@@ -1412,6 +1476,10 @@ def run_fast_ipo_committee(
     </div>
   </div>
 
+  <div class="p-5 rounded-2xl bg-slate-900/90 border border-slate-800">
+    <h4 class="text-xs font-bold text-teal-400 uppercase tracking-wider">Data sources and availability</h4>
+    <ul class="mt-2 text-xs text-slate-300">{source_html}</ul>
+  </div>
   <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
     <div class="p-5 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-3">
       <h4 class="text-xs font-bold text-teal-400 uppercase tracking-wider">Prospectus Auditor Memo</h4>

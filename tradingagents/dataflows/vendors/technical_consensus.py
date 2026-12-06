@@ -9,6 +9,7 @@ import pandas as pd
 from stockstats import wrap
 
 from tradingagents.dataflows.symbols import normalize_symbol
+from tradingagents.dataflows.vendors.indian_equities import indian_listing
 from tradingagents.dataflows.vendors.yahoo.ohlcv import load_ohlcv
 
 logger = logging.getLogger(__name__)
@@ -134,6 +135,11 @@ def compute_technical_consensus(symbol: str, curr_date: str = "") -> str:
 
     lines = [
         f"### Technical Consensus Matrix for {canonical} (Latest Close: {c:,.2f}):",
+        *(
+            [f"- Source: {df.attrs.get('source', 'Yahoo Finance')} ({df.attrs.get('price_basis', 'adjusted')})"]
+            if indian_listing(canonical)
+            else []
+        ),
         f"- **Overall Consensus Verdict**: **{verdict}** ({buys} Buy, {neutrals} Neutral, {sells} Sell out of {total} indicators)",
         f"- **Moving Averages Summary**: {ma_buys} Buy vs {ma_sells} Sell",
         f"- **Oscillators Summary**: {osc_buys} Buy, {osc_neutrals} Neutral, {osc_sells} Sell",

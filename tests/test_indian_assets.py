@@ -129,23 +129,29 @@ class TestAmfiMutualFundDataflow:
         assert details["scheme_type"] == "Open Ended Schemes"
         assert details["isin_growth"] == "INF879O01027"
         assert details["plan_type"] == "Direct Plan"
-        assert details["expense_ratio"] == "0.65% - 0.90% p.a."
-        assert "1.00%" in details["exit_load"]
+        assert details["expense_ratio"] is None
+        assert details["exit_load"] is None
         assert "Years" in details["track_record_years"]
         assert details["history_bars_available"] == 5
+        assert len(details["nav_series"]) == 5
+        assert details["nav_series"][0]["date"] == "21-10-2026"
+        assert details["nav_series"][-1]["date"] == "27-10-2026"
+        assert details["provenance"]["latest_nav"]["source"].endswith("/122639")
+        assert details["provenance"]["latest_nav"]["observed_on"] == "2026-10-27"
+        assert details["provenance"]["return_5Y"]["status"] == "missing"
 
     def test_mf_terms_and_load_variations(self):
         direct_eq = get_mf_terms_and_load("Equity Scheme - Flexi Cap", "Parag Parikh Direct Growth", 2500)
         assert direct_eq["plan_type"] == "Direct Plan"
-        assert direct_eq["expense_ratio"] == "0.65% - 0.90% p.a."
+        assert direct_eq["expense_ratio"] is None
         assert "10.0 Years" in direct_eq["track_record_years"]
 
         reg_eq = get_mf_terms_and_load("Equity Scheme - Small Cap", "SBI Small Cap Regular Growth", 1250)
         assert reg_eq["plan_type"] == "Regular Plan"
-        assert reg_eq["expense_ratio"] == "1.50% - 1.95% p.a."
+        assert reg_eq["expense_ratio"] is None
 
         liquid = get_mf_terms_and_load("Debt Scheme - Liquid Fund", "HDFC Liquid Fund Direct Plan", 500)
-        assert "Graded up to Day 7" in liquid["exit_load"]
+        assert liquid["exit_load"] is None
 
 
 class TestEtfDetails:
@@ -174,9 +180,24 @@ class TestEtfDetails:
         assert details["price_to_nav_ratio"] == round(252.40 / 251.00, 4)
         assert details["nav_premium_discount_pct"] == round(((252.40 - 251.00) / 251.00) * 100.0, 2)
         assert "+0.56% Premium" in details["nav_status"]
-        assert details["expense_ratio"] == "0.04% p.a."
-        assert "Nil (0.00%)" in details["exit_load"]
+        assert details["expense_ratio"] is None
+        assert details["exit_load"] is None
         assert "Nifty 50" in details["underlying_benchmark"]
+        assert details["provenance"]["current_price"] == {
+            "source": "Yahoo Finance (NIFTYBEES.NS)",
+            "observed_on": None,
+            "status": "available",
+        }
+        assert details["provenance"]["nav"]["source"] == "NSE India ETF directory"
+
+        mock_fetch.return_value = [{"symbol": "NIFTYBEES", "nav": 0}]
+        mock_inst.info = {"longName": "Nippon India ETF Nifty 50 BeES"}
+        unavailable = get_etf_details("NIFTYBEES")
+        assert unavailable["current_price"] is None
+        assert unavailable["nav"] is None
+        assert unavailable["price_to_nav_ratio"] is None
+        assert unavailable["provenance"]["current_price"]["status"] == "missing"
+        assert unavailable["provenance"]["nav"]["status"] == "missing"
 
 
 class TestDynamicEtfPeers:
@@ -198,16 +219,15 @@ class TestDynamicEtfPeers:
 
     def test_get_etf_ter_and_load(self):
         nifty = get_etf_ter_and_load("nifty_50", "NIFTYBEES")
-        assert nifty["expense_ratio"] == "0.04% p.a."
-        assert "Nil (0.00%)" in nifty["exit_load"]
+        assert nifty["expense_ratio"] is None
+        assert nifty["exit_load"] is None
 
         gold = get_etf_ter_and_load("gold", "GOLDBEES")
-        assert gold["expense_ratio"] == "0.53% p.a."
-        assert "Nil (0.00%)" in gold["exit_load"]
+        assert gold["expense_ratio"] is None
+        assert gold["exit_load"] is None
 
-        # Cluster fallback
         fallback = get_etf_ter_and_load("debt_liquid", "UNKNOWN_LIQUID")
-        assert "~0.15% - 0.25% p.a." in fallback["expense_ratio"]
+        assert fallback["expense_ratio"] is None
 
     @patch("tradingagents.dataflows.vendors.etf_vendor.fetch_nse_etf_directory")
     def test_find_dynamic_etf_peers_ranks_by_live_turnover(self, mock_fetch):
@@ -228,8 +248,8 @@ class TestDynamicEtfPeers:
         assert peers[0]["turnover_cr"] == 60.0
         assert peers[0]["nav"] == 117.0
         assert peers[0]["price_to_nav_ratio"] == round(118.0 / 117.0, 4)
-        assert peers[0]["expense_ratio"] is not None
-        assert peers[0]["exit_load"] == "Nil (0.00%)"
+        assert peers[0]["expense_ratio"] is None
+        assert peers[0]["exit_load"] is None
         assert peers[1]["ticker"] == "MEDVOLGOLD"
         assert peers[1]["turnover_cr"] == 15.0
         assert peers[2]["ticker"] == "LOWVOLGOLD"

@@ -13,6 +13,7 @@ from tradingagents.dataflows.errors import (
     VendorUnavailableError,
 )
 from tradingagents.dataflows.symbols import normalize_symbol
+from tradingagents.dataflows.vendors.indian_equities import indian_listing, preferred_history
 from tradingagents.dataflows.vendors.yahoo.common import raise_for_empty, yf_retry
 from tradingagents.dataflows.vendors.yahoo.ohlcv import _assert_ohlcv_not_stale, load_ohlcv
 
@@ -30,6 +31,15 @@ def get_YFin_data_online(
 
     # Resolve broker/forex symbols to Yahoo's convention (XAUUSD+ -> GC=F).
     canonical = normalize_symbol(symbol)
+
+    exchange_data = preferred_history(symbol, start_date, end_date)
+    if exchange_data is not None:
+        return (
+            f"# Stock data for {canonical} from {start_date} to {end_date}\n"
+            f"# Source: {exchange_data.attrs['source']} ({exchange_data.attrs['price_basis']})\n"
+            f"# Total records: {len(exchange_data)}\n\n"
+            + exchange_data.to_csv(index=False)
+        )
 
     if canonical.isdigit() and len(canonical) >= 5:
         from tradingagents.dataflows.vendors.amfi_mf import get_mutual_fund_stock_data_csv
@@ -111,6 +121,8 @@ def get_YFin_data_online(
     # instrument was priced.
     label = canonical if canonical == symbol.upper() else f"{canonical} (from {symbol})"
     header = f"# Stock data for {label} from {start_date} to {end_date}\n"
+    if indian_listing(canonical):
+        header += "# Source: Yahoo Finance\n"
     header += f"# Total records: {len(data)}\n\n"
 
     return header + csv_string

@@ -52,7 +52,7 @@ def create_news_analyst(llm):
             f"Specifically evaluate:\n"
             f"- Realization prices for key commodities (e.g. Silver drop of -18.3%, Gold, Base Metals) as revenue and margin headwinds/tailwinds.\n"
             f"- Input energy costs (e.g. Brent Crude rise of +13.6%) as operating smelting/processing cost pressures.\n"
-            f"- Global liquidity and currency dynamics (US Dollar Index DXY, US 10-Year Treasury Yields at 4.93%) driving FII equity flows and broad market risk sentiment.\n"
+            f"- Global liquidity and currency dynamics (US Dollar Index DXY and dated US Treasury yields from the snapshot) driving FII equity flows and broad market risk sentiment.\n"
         ) if macro_snapshot else ""
 
         system_message = (

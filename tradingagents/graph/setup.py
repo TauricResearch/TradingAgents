@@ -2,7 +2,7 @@ import logging
 from collections import Counter
 from typing import Any, TypedDict
 
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import HumanMessage, ToolMessage
 from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import ToolNode
 
@@ -22,6 +22,7 @@ from tradingagents.agents import (
 )
 from tradingagents.agents.analysts.turn import WRAP_UP
 from tradingagents.agents.state import AgentState
+from tradingagents.agents.tools import MARKET_OBSERVATION_TOOLS
 
 from .analyst_execution import build_analyst_execution_plan
 from .conditional_logic import ConditionalLogic
@@ -53,13 +54,17 @@ def _tools_or_done(state) -> str:
 def _analyst_graph(spec, agent, max_tool_rounds: int):
     """One analyst as a graph of its own: the model and its tools, on a private message history.
 
-    It returns only its report, so analysts running side by side never write the
-    same key, and its tool calls never reach the other analysts' messages. After
+    It returns its report and any market observations, while tool calls stay
+    inside the analyst's message history. After
     ``max_tool_rounds`` rounds of tool calls it is told to write its report, and
     that turn ends it whatever it answers, so a model that keeps calling tools
     cannot run the graph into its recursion limit (#1420).
     """
-    output = TypedDict(f"{spec.key.capitalize()}Report", {spec.report_key: str})
+    tracks_observations = any(tool.name in MARKET_OBSERVATION_TOOLS for tool in spec.tools)
+    output_fields: dict[str, Any] = {spec.report_key: str}
+    if tracks_observations:
+        output_fields["market_observations"] = list[str]
+    output = TypedDict(f"{spec.key.capitalize()}Report", output_fields)
     graph = StateGraph(AgentState, output_schema=output)
     graph.add_node("agent", agent)
     graph.add_edge(START, "agent")
@@ -84,9 +89,27 @@ def _analyst_graph(spec, agent, max_tool_rounds: int):
 
     graph.add_node("tools", ToolNode(list(spec.tools)))
     graph.add_node("wrap_up", wrap_up)
-    graph.add_conditional_edges("agent", _tools_or_done, ["tools", END])
+    if tracks_observations:
+        def collect_market_observations(state):
+            return {
+                "market_observations": [
+                    line
+                    for message in state["messages"]
+                    if isinstance(message, ToolMessage)
+                    and message.name in MARKET_OBSERVATION_TOOLS
+                    and message.artifact
+                    for line in message.artifact
+                ]
+            }
+
+        graph.add_node("market_observations", collect_market_observations)
+        graph.add_edge("market_observations", END)
+        finish = "market_observations"
+    else:
+        finish = END
+    graph.add_conditional_edges("agent", _tools_or_done, {"tools": "tools", END: finish})
     graph.add_conditional_edges("tools", more_or_wrap_up, ["agent", "wrap_up"])
-    graph.add_edge("wrap_up", END)
+    graph.add_edge("wrap_up", finish)
     return graph.compile()
 
 

@@ -9,8 +9,9 @@ from typing import Annotated
 from langchain_core.tools import tool
 from langgraph.prebuilt import InjectedState
 
-from tradingagents.dataflows.date_window import as_of, as_of_window
+from tradingagents.dataflows.date_window import as_of, as_of_window, is_historical
 from tradingagents.dataflows.errors import NoMarketDataError, VendorUnavailableError
+from tradingagents.dataflows.provenance import Observation, observation, observation_text
 from tradingagents.dataflows.router import no_data_available, route_to_vendor, vendor_unavailable
 from tradingagents.dataflows.vendors.yahoo.snapshot import build_verified_market_snapshot
 
@@ -321,10 +322,11 @@ def get_prediction_markets(
     return route_to_vendor("get_prediction_markets", topic, limit, trade_date or None)
 
 
-@tool
+@tool(response_format="content_and_artifact")
 def get_mutual_fund_info(
     scheme: Annotated[str, InjectedState("company_of_interest")],
-) -> str:
+    trade_date: Annotated[str, InjectedState("trade_date")] = "",
+) -> tuple[str, list[str]]:
     """Retrieve detailed Net Asset Value (NAV), trailing historical returns (1M, 6M, 1Y, 3Y, 5Y),
     fund house (AMC), and category classification for an Indian Mutual Fund scheme from AMFI.
 
@@ -333,18 +335,37 @@ def get_mutual_fund_info(
     Returns:
         str: A formatted markdown report containing mutual fund performance and metadata.
     """
-    from tradingagents.dataflows.vendors.amfi_mf import get_mutual_fund_report
+    if is_historical(trade_date):
+        return (
+            f"Current fund NAV and trailing returns for {scheme} are withheld for {trade_date}. Use dated NAV history.",
+            [],
+        )
+
+    from tradingagents.dataflows.vendors.amfi_mf import (
+        format_mutual_fund_report,
+        get_mutual_fund_details,
+    )
 
     try:
-        return get_mutual_fund_report(scheme)
+        details = get_mutual_fund_details(scheme)
+        values = {
+            "latest_nav": details.get("latest_nav"),
+            **{f"return_{period}": value for period, value in details["returns_cagr"].items()},
+        }
+        return format_mutual_fund_report(details), _observation_lines(
+            details.get("provenance", {}), values
+        )
     except Exception as exc:
-        return f"Error fetching mutual fund data for {scheme}: {exc}"
+        return f"Error fetching mutual fund data for {scheme}: {exc}", _observation_lines(
+            {"latest_nav": observation("MFAPI AMFI NAV history", None)}, {}
+        )
 
 
-@tool
+@tool(response_format="content_and_artifact")
 def get_etf_info(
     ticker: Annotated[str, InjectedState("company_of_interest")],
-) -> str:
+    trade_date: Annotated[str, InjectedState("trade_date")] = "",
+) -> tuple[str, list[str]]:
     """Retrieve key metrics for an Indian exchange-traded fund (ETF): underlying benchmark index,
     current market price, 52-week range, trading volume, and liquidity.
 
@@ -353,12 +374,37 @@ def get_etf_info(
     Returns:
         str: A formatted markdown report containing ETF metrics.
     """
-    from tradingagents.dataflows.vendors.etf_vendor import get_etf_report
+    if is_historical(trade_date):
+        return (
+            f"Current ETF price, NAV and profile for {ticker} are withheld for {trade_date}. Use dated OHLCV data.",
+            [],
+        )
+
+    from tradingagents.dataflows.vendors.etf_vendor import format_etf_report, get_etf_details
 
     try:
-        return get_etf_report(ticker)
+        details = get_etf_details(ticker)
+        return format_etf_report(details), _observation_lines(details.get("provenance", {}), details)
     except Exception as exc:
-        return f"Error fetching ETF data for {ticker}: {exc}"
+        return f"Error fetching ETF data for {ticker}: {exc}", _observation_lines(
+            {
+                "current_price": observation("Yahoo Finance", None),
+                "nav": observation("NSE India ETF directory", None),
+            },
+            {},
+        )
+
+
+MARKET_OBSERVATION_TOOLS = {get_mutual_fund_info.name, get_etf_info.name}
+
+
+def _observation_lines(entries: dict[str, Observation], values: dict) -> list[str]:
+    lines = []
+    for metric, entry in entries.items():
+        value = values.get(metric)
+        shown = f" {value:g}{'%' if metric.startswith('return_') else ' INR'}" if value is not None else ""
+        lines.append(f"- **{metric.replace('_', ' ').capitalize()}**{shown} — {observation_text(entry)}")
+    return lines
 
 
 @tool
@@ -409,6 +455,7 @@ def get_technical_consensus(
 @tool
 def get_institutional_flow(
     symbol: Annotated[str, InjectedState("company_of_interest")],
+    trade_date: Annotated[str, InjectedState("trade_date")] = "",
 ) -> str:
     """Retrieve institutional flow, FII/DII multi-quarter shareholding trends, and large NSE bulk/block deal disclosures.
 
@@ -417,7 +464,7 @@ def get_institutional_flow(
     Returns:
         str: A report detailing FII/DII accumulation or dumping, major institutional holders, and recent single-day bulk/block deals.
     """
-    return route_to_vendor("get_institutional_flow", symbol)
+    return route_to_vendor("get_institutional_flow", symbol, trade_date or None)
 
 
 @tool
