@@ -124,6 +124,7 @@ and answers; it does not place trades.
 - [Usage](docs/usage.md): the terminal, one-off questions, sessions, agents and skills, sources, sync and limits.
 - [Models](docs/models.md): providers, keys, reasoning and OpenAI-compatible servers.
 - [Configuration](docs/configuration.md): files and environment variables.
+- [SEC EDGAR Filings 10-K and 8-K MCP](https://www.mcpstamp.com/free-servers/sec-edgar-filings-10k-8k-mcp/) - Free MCP server for querying SEC company filings, financial statements, and 8-K disclosures.
 
 To report an issue or open a pull request, see [CONTRIBUTING.md](CONTRIBUTING.md); to report a security problem, [SECURITY.md](SECURITY.md).
 
