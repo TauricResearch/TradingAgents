@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /** The model a run uses when none is chosen. */
 
-import { PROVIDER_IDS, type ProviderId, type ReasoningLevel } from "../contracts/index.js";
+import { CLI_PROVIDERS, PROVIDER_IDS, type ProviderId, type ReasoningLevel } from "../contracts/index.js";
 import {
   CATALOG,
   CATALOG_PROVIDERS,
@@ -53,6 +53,7 @@ export type ModelOption = {
 /** The models the catalog lists for `provider`, each with its role; OpenRouter's grouped by family. */
 export function modelsOf(provider: ProviderId): ModelOption[] {
   if (!(CATALOG_PROVIDERS as readonly string[]).includes(provider)) return [];
+  const isCli = (CLI_PROVIDERS as readonly string[]).includes(provider);
   const options = CATALOG[provider as CatalogProvider].map(({ id, role }): ModelOption => {
     const info = modelInfo(provider as CatalogProvider, id);
     const family = provider === "openrouter" ? id.slice(0, id.indexOf("/")) : undefined;
@@ -62,7 +63,7 @@ export function modelsOf(provider: ProviderId): ModelOption[] {
       role,
       ...(family ? { family } : {}),
       ...(info?.context ? { context: info.context } : {}),
-      ...(info?.cost ? { cost: info.cost } : {}),
+      ...(!isCli && info?.cost ? { cost: info.cost } : {}),
       reasoning: offeredLevels(provider, id),
     };
   });

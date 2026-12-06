@@ -4,6 +4,12 @@
 export { BUILT_IN, type Catalog, loadCatalog } from "../agents/catalog.js";
 export { offeredLevels } from "../models/catalog.js";
 export {
+  cliInstallHint,
+  cliLoginHint,
+  detectCliReady,
+  resolveCliCommand,
+} from "../models/cli-detect.js";
+export {
   defaultModel,
   defaultOf,
   type ModelOption,

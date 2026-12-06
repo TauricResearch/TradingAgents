@@ -81,20 +81,27 @@ export const HOSTED_PROVIDERS = [
 ] as const;
 export type HostedProvider = (typeof HOSTED_PROVIDERS)[number];
 
+/** Providers backed by a locally installed subscription CLI. */
+export const CLI_PROVIDERS = ["claude-cli", "google-cli"] as const;
+export type CliProvider = (typeof CLI_PROVIDERS)[number];
+
 /**
- * Who serves the model: a hosted API, a ChatGPT plan signed in to, or an OpenAI-compatible server. In the
- * order they are offered: Tauric first, then the hosted ones, then a server of one's own.
+ * Who serves the model: a hosted API, a ChatGPT plan signed in to, a local subscription CLI, or an
+ * OpenAI-compatible server. In the order they are offered: Tauric first, then plan/CLI options, then
+ * hosted APIs, then a server of one's own.
  */
 export const PROVIDER_IDS = [
   "tauric",
   "chatgpt",
+  "claude-cli",
+  "google-cli",
   "openai",
   "anthropic",
   "google",
   "deepseek",
   "openrouter",
   "openai-compatible",
-] as const satisfies readonly (HostedProvider | "chatgpt" | "openai-compatible")[];
+] as const satisfies readonly (HostedProvider | CliProvider | "chatgpt" | "openai-compatible")[];
 export type ProviderId = (typeof PROVIDER_IDS)[number];
 
 /** How much a model reasons, least first; `provider-default` leaves it to the provider. */
@@ -133,6 +140,14 @@ export type ModelRoute =
       /** How much it reasons when it thinks; the provider's default when unset. */
       reasoning?: ReasoningLevel;
       /** The context window to use, when set: else the plan's report, else a fallback. */
+      contextWindow?: number;
+    }
+  | {
+      provider: CliProvider;
+      model: string;
+      /** Custom executable name or path (defaults to "claude" for claude-cli, "agy" or "gemini" for google-cli). */
+      command?: string;
+      reasoning?: ReasoningLevel;
       contextWindow?: number;
     }
   | {

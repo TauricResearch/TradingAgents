@@ -6,16 +6,18 @@ The first session in a terminal with no model set walks through the choice. Late
 
 ## Providers
 
-| Provider                 | How to connect                                              | Key in the environment                                               |
-| ------------------------ | ----------------------------------------------------------- | -------------------------------------------------------------------- |
-| Tauric                   | a Tauric API key, the same key that serves the data         | `TAURIC_API_KEY`                                                     |
-| ChatGPT plan             | `tradingagents login chatgpt`, or the first session's setup |                                                                      |
-| OpenAI                   | an API key                                                  | `OPENAI_API_KEY`                                                     |
-| Anthropic                | an API key                                                  | `ANTHROPIC_API_KEY`                                                  |
-| Google                   | an API key from AI Studio                                   | `GEMINI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY` or `GOOGLE_API_KEY` |
-| DeepSeek                 | an API key                                                  | `DEEPSEEK_API_KEY`                                                   |
-| OpenRouter               | an API key                                                  | `OPENROUTER_API_KEY`                                                 |
-| OpenAI-compatible server | its address and model, and a key if it needs one            | `TRADINGAGENTS_MODEL_API_KEY`                                        |
+| Provider                  | How to connect                                              | Key in the environment                                               |
+| ------------------------- | ----------------------------------------------------------- | -------------------------------------------------------------------- |
+| Tauric                    | a Tauric API key, the same key that serves the data         | `TAURIC_API_KEY`                                                     |
+| ChatGPT plan              | `tradingagents login chatgpt`, or the first session's setup |                                                                      |
+| Claude CLI (`claude-cli`) | sign in locally with `claude auth login`                    |                                                                      |
+| Google CLI (`google-cli`) | sign in locally with `agy` or `gemini`                      |                                                                      |
+| OpenAI                    | an API key                                                  | `OPENAI_API_KEY`                                                     |
+| Anthropic                 | an API key                                                  | `ANTHROPIC_API_KEY`                                                  |
+| Google                    | an API key from AI Studio                                   | `GEMINI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY` or `GOOGLE_API_KEY` |
+| DeepSeek                  | an API key                                                  | `DEEPSEEK_API_KEY`                                                   |
+| OpenRouter                | an API key                                                  | `OPENROUTER_API_KEY`                                                 |
+| OpenAI-compatible server  | its address and model, and a key if it needs one            | `TRADINGAGENTS_MODEL_API_KEY`                                        |
 
 A key in the environment is used over a stored one. `tradingagents key <provider>` stores a provider's key, `tradingagents key tauric` the Tauric API key, and `tradingagents key model` an OpenAI-compatible server's: type it at the hidden prompt, or pipe it in. Keys are stored in `credentials.json`, readable only by you, and are never sent anywhere but their own provider. Nothing is checked when a key is stored; a key that does not work says so on first use, with where to fix it.
 
@@ -32,6 +34,21 @@ tradingagents --model anthropic/claude-opus-5-5 --reasoning high
 A model is named `provider/id`. `--reasoning` takes `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`; a level the model does not offer becomes the nearest one above it. Without a setting, each provider's default applies. `TRADINGAGENTS_MODEL` names the model in the environment, between the flag and the config file.
 
 With no model named and exactly one provider connected, its default model is used.
+
+## Local CLI providers
+
+`claude-cli` wraps your locally installed Claude Code CLI (`claude`) and `google-cli` wraps your locally installed Antigravity (`agy`) or Gemini (`gemini`) CLI in headless `stream-json` mode, with the outer CLI's own tools disabled so TradingAgents runs its tools as usual. (For ChatGPT plans, use the native `chatgpt` provider via `tradingagents login chatgpt`.)
+
+```bash
+tradingagents --model claude-cli/claude-sonnet-5-5
+tradingagents --model google-cli/gemini-4-carbon
+```
+
+TradingAgents never reads, stores, or forwards subscription tokens or keychain entries itself, and strips API key environment variables (`ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `TAURIC_API_KEY`, etc.) from the spawned CLI process so calls do not unexpectedly bill an API key.
+
+If a binary is not on `PATH` under its default name, override it in `config.json` (`providers["claude-cli"].command` or `providers["google-cli"].command`) or via `TRADINGAGENTS_CLAUDE_CLI` / `TRADINGAGENTS_GOOGLE_CLI`.
+
+Caveats: intended for opt-in use on a trusted local machine; each model step spawns the local CLI (adding startup and framing overhead compared to direct APIs), and requests remain subject to your subscription's usage limits and vendor terms.
 
 ## An OpenAI-compatible server
 

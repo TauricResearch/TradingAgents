@@ -17,6 +17,8 @@ export const ENV = {
   baseURL: envName("BASE_URL"),
   model: envName("MODEL"),
   modelKey: envName("MODEL_API_KEY"),
+  claudeCli: envName("CLAUDE_CLI"),
+  googleCli: envName("GOOGLE_CLI"),
   tauricKey: "TAURIC_API_KEY",
   sync: envName("SYNC"),
   /** Set to anything: no check for a newer release. */

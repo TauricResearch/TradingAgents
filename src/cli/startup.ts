@@ -9,14 +9,24 @@
  * change (a flag, the environment), stops and says why.
  */
 import { CONFIG_FILE, ENV, type Settings } from "../config/index.js";
-import { APP_NAME, HOSTED_PROVIDERS, message, type ProviderId, type RouteName } from "../contracts/index.js";
-import { defaultModel, defaultOf } from "../engine/index.js";
+import {
+  APP_NAME,
+  type CliProvider,
+  HOSTED_PROVIDERS,
+  message,
+  PROVIDER_LABELS,
+  type ProviderId,
+  type RouteName,
+} from "../contracts/index.js";
+import { cliInstallHint, defaultModel, defaultOf } from "../engine/index.js";
 
 export type StartupDeps = {
   /** The settings with this model and reasoning, as a flag would give them. */
   load(flags: { model?: string; reasoning?: string }): Promise<Settings>;
   /** Whether the ChatGPT sign-in is there and may use the plan (a local read). */
   signedIn(): Promise<boolean>;
+  /** Whether a local CLI provider's executable is available on PATH or configured path. */
+  cliAvailable?: (provider: CliProvider, command?: string) => Promise<boolean>;
   /** The route the session being resumed last ran on, if any. */
   savedRoute(): Promise<RouteName | undefined>;
 };
@@ -43,6 +53,17 @@ export async function resolveStartup(
       );
     if (model.provider === "chatgpt" && !(await deps.signedIn()))
       return message("session.signedOut", { app: APP_NAME });
+    if (
+      (model.provider === "claude-cli" || model.provider === "google-cli") &&
+      deps.cliAvailable &&
+      !(await deps.cliAvailable(model.provider, model.command))
+    ) {
+      return message("session.cliMissing", {
+        provider: PROVIDER_LABELS[model.provider],
+        command: model.command ?? (model.provider === "claude-cli" ? "claude" : "agy/gemini"),
+        install: cliInstallHint(model.provider),
+      });
+    }
     return undefined;
   };
   const stop = (settings: Settings, reason: string, notices: string[] = []): Startup => ({

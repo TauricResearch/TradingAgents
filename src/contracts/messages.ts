@@ -120,6 +120,7 @@ const catalog = {
   Tauric's AI and data          ${app} key tauric
                                 ${getOne()}
   Your ChatGPT plan             ${app} login chatgpt
+  Your Claude or Google CLI     --model claude-cli/claude-sonnet-5-5 or --model google-cli/gemini-4-carbon
   An API key                    ${app} key ${providers.join("|")},
                                 or its variable in the environment, such as OPENAI_API_KEY
   An OpenAI-compatible server   set ${baseUrlVar} and ${modelVar} (the model as the server names it),
@@ -247,6 +248,8 @@ event odds from Polymarket; the rest is not available.
   "setup.chooseModel": () => "Which model?",
   "setup.chooseReasoning": () => "How hard should it reason?",
   "setup.about.chatgpt": () => "sign in with your ChatGPT account and use your plan",
+  "setup.about.claude-cli": () => "local claude CLI using your Claude subscription",
+  "setup.about.google-cli": () => "local agy or gemini CLI using your Google plan",
   "setup.about.openai": () => "an API key from platform.openai.com",
   "setup.about.anthropic": () => "an API key from console.anthropic.com",
   "setup.about.google": () => "an API key from aistudio.google.com",
@@ -293,6 +296,10 @@ event odds from Polymarket; the rest is not available.
   "setup.tauricSaved": () =>
     "Connected Tauric. Its data is used from the next question; /model switches to its model.",
   "setup.signInElsewhere": ({ app }: { app: string }) => `Sign in from a terminal with: ${app} login chatgpt`,
+  "setup.cliMissing": ({ provider, install }: { provider: string; install: string }) =>
+    `${provider} was not found on PATH. ${install}`,
+  "setup.cliReady": ({ provider, login }: { provider: string; login: string }) =>
+    `${provider} is installed. Make sure you are signed in (${login}), then use /model to pick a model.`,
   "setup.modelNamedElsewhere": ({ where }: { where: string }) =>
     `${where} names the model for new sessions while it is set.`,
   "setup.modelSaved": ({ model }: { model: string }) =>
@@ -646,6 +653,15 @@ event odds from Polymarket; the rest is not available.
   "session.routeUnusable": ({ was, reason, now }: { was: string; reason: string; now?: string }) =>
     `the session ran on ${was}, which cannot be used now${reason ? ` (${reason})` : ""}${now ? `; it continues on ${now}` : ""}`,
   "session.signedOut": ({ app }: { app: string }) => `not signed in to ChatGPT: ${app} login chatgpt`,
+  "session.cliMissing": ({
+    provider,
+    command,
+    install,
+  }: {
+    provider: string;
+    command: string;
+    install: string;
+  }) => `${provider} (${command}) was not found on PATH. ${install}`,
   "session.changedWhileOpening": () => "the session changed while it was being opened; open it again",
   "config.noKey": ({ provider, vars, app }: { provider: string; vars: string; app: string }) =>
     `the ${keyLabel(provider)} model needs an API key: set ${vars}, or store one with ${app} key ${provider}`,
@@ -875,6 +891,8 @@ export function message<K extends MessageKey>(key: K, ...params: Params<K>): str
 export const PROVIDER_LABELS = {
   tauric: "Tauric",
   chatgpt: "ChatGPT plan",
+  "claude-cli": "Claude CLI",
+  "google-cli": "Google CLI",
   openai: "OpenAI",
   anthropic: "Anthropic",
   google: "Google",

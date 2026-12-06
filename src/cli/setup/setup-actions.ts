@@ -10,16 +10,22 @@ import {
   saveModel,
   saveServer,
 } from "../../config/index.js";
-import { errorText, message, type RouteName } from "../../contracts/index.js";
+import { type CliProvider, errorText, message, type RouteName } from "../../contracts/index.js";
 import { chatgptAuth } from "../../engine/index.js";
 import { homePath } from "../output.js";
 import { hiddenLines } from "../secret.js";
 import type { SetupActions, SetupFacts } from "./setup-flows.js";
 
-/** What a setup knows from the settings, and whether the ChatGPT sign-in is there. */
-export function setupFacts(settings: Settings, signedIn: boolean, current?: RouteName): SetupFacts {
+/** What a setup knows from the settings, and whether the ChatGPT sign-in or local CLIs are ready. */
+export function setupFacts(
+  settings: Settings,
+  signedIn: boolean,
+  current?: RouteName,
+  cliReady?: Partial<Record<CliProvider, boolean>>,
+): SetupFacts {
   return {
     signedIn,
+    ...(cliReady ? { cliReady } : {}),
     keyFrom: settings.keyFrom,
     connected: settings.connected,
     ...(settings.choice?.provider === "openai-compatible" ? { serverModel: settings.choice.model } : {}),

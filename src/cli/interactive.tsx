@@ -20,6 +20,7 @@ import {
   BUILT_IN,
   type Catalog,
   deleteSession,
+  detectCliReady,
   download,
   type EngineBuilder,
   isHere,
@@ -155,9 +156,11 @@ export async function openChat(wiring: ChatWiring): Promise<OpenChat> {
         history={history}
         setup={{
           // Read again each time: a key or model saved earlier in the session counts.
-          facts: async () =>
-            setupFacts(
-              await loadSettings(process.env, { limits: wiring.limits, paths }),
+          facts: async () => {
+            const loaded = await loadSettings(process.env, { limits: wiring.limits, paths });
+            const cliReady = await detectCliReady(loaded.cliCommands, process.env);
+            return setupFacts(
+              loaded,
               await wiring.signedIn(),
               {
                 provider: runsOnNow.provider,
@@ -166,7 +169,9 @@ export async function openChat(wiring: ChatWiring): Promise<OpenChat> {
                   ? { reasoning: runsOnNow.reasoning }
                   : {}),
               },
-            ),
+              cliReady,
+            );
+          },
           actions: (say, shown) =>
             switchingActions(setupActions({ paths, say, added: (key) => wiring.liveKeys.push(key) }), {
               choose: wiring.chooseRoute,

@@ -11,6 +11,8 @@
 import { type CredentialName, checkEndpoint } from "../../config/index.js";
 import {
   APP_NAME,
+  CLI_PROVIDERS,
+  type CliProvider,
   HOSTED_PROVIDERS,
   type HostedProvider,
   message,
@@ -20,7 +22,14 @@ import {
   type ReasoningLevel,
   type RouteName,
 } from "../../contracts/index.js";
-import { type ModelOption, modelsOf, offeredLevels, RECOMMENDED } from "../../engine/index.js";
+import {
+  cliInstallHint,
+  cliLoginHint,
+  type ModelOption,
+  modelsOf,
+  offeredLevels,
+  RECOMMENDED,
+} from "../../engine/index.js";
 import type { FieldBuffer } from "../form/field-state.js";
 import { BACK, FlowCancelledError, type FormUI } from "../form/form-ui.js";
 import type { PickerOption } from "../form/picker-state.js";
@@ -29,6 +38,8 @@ import type { PickerOption } from "../form/picker-state.js";
 export type SetupFacts = {
   /** Whether a ChatGPT sign-in that may use the plan is there. */
   signedIn: boolean;
+  /** Whether each local CLI provider binary is installed and executable. */
+  cliReady?: Partial<Record<CliProvider, boolean>>;
   /** Where each key already found came from: its environment variable, or "stored". */
   keyFrom: Partial<Record<HostedProvider, string>>;
   /** The providers that can be used now (a key found, or a server with its model). */
@@ -84,11 +95,15 @@ const FAMILY: Record<string, string> = {
 const isHosted = (provider: string): provider is HostedProvider =>
   (HOSTED_PROVIDERS as readonly string[]).includes(provider);
 
-/** Whether `provider` can be used now: the session's, signed in, a key found, or a server with its model. */
+const isCli = (provider: string): provider is CliProvider =>
+  (CLI_PROVIDERS as readonly string[]).includes(provider);
+
+/** Whether `provider` can be used now: the session's, signed in, CLI installed, a key found, or a server with its model. */
 function isReady(facts: SetupFacts, provider: ProviderId): boolean {
   // The session runs on it, whatever named it.
   if (facts.current?.provider === provider) return true;
   if (provider === "chatgpt") return facts.signedIn;
+  if (isCli(provider)) return Boolean(facts.cliReady?.[provider]);
   if (isHosted(provider)) return facts.keyFrom[provider] !== undefined;
   return facts.connected.includes(provider) && facts.serverModel !== undefined;
 }
@@ -336,6 +351,17 @@ export function firstRun(ui: FormUI, facts: SetupFacts, actions: SetupActions): 
         const signedIn = (await actions.signIn?.()) ?? false;
         return signedIn ? { skip: models } : BACK;
       }
+      if (isCli(provider)) {
+        if (facts.cliReady?.[provider]) return { skip: models };
+        return {
+          done: [
+            message("setup.cliMissing", {
+              provider: PROVIDER_LABELS[provider],
+              install: cliInstallHint(provider),
+            }),
+          ],
+        };
+      }
       if (provider === "openai-compatible") return { skip: serverSteps(ui, actions, () => tauric) };
       if (!isHosted(provider)) return BACK;
       const enter: Step = async () => {
@@ -391,6 +417,21 @@ export function loginFlow(ui: FormUI, facts: SetupFacts, actions: SetupActions):
         ? { done: [message("setup.connected", { provider: PROVIDER_LABELS.chatgpt })] }
         : provider;
     }
+    if (isCli(chosen)) {
+      return {
+        done: [
+          facts.cliReady?.[chosen]
+            ? message("setup.cliReady", {
+                provider: PROVIDER_LABELS[chosen],
+                login: cliLoginHint(chosen),
+              })
+            : message("setup.cliMissing", {
+                provider: PROVIDER_LABELS[chosen],
+                install: cliInstallHint(chosen),
+              }),
+        ],
+      };
+    }
     if (chosen === "openai-compatible") {
       return {
         skip: serverSteps(ui, actions, (model) => async () => ({
@@ -436,6 +477,16 @@ export function modelFlow(ui: FormUI, facts: SetupFacts, actions: SetupActions):
       if (provider === "chatgpt") {
         if (!actions.signIn) return { done: [message("setup.signInElsewhere", { app: APP_NAME })] };
         return (await actions.signIn()) ? { skip: models } : BACK;
+      }
+      if (isCli(provider)) {
+        return {
+          done: [
+            message("setup.cliMissing", {
+              provider: PROVIDER_LABELS[provider],
+              install: cliInstallHint(provider),
+            }),
+          ],
+        };
       }
       // A server's model is the one given with its address, saved with it.
       if (provider === "openai-compatible") return { skip: serverSteps(ui, actions, saved) };

@@ -13,6 +13,8 @@ import { promises as fs } from "node:fs";
 import { z } from "zod";
 import {
   APP_NAME,
+  CLI_PROVIDERS,
+  type CliProvider,
   endpointOf,
   HOSTED_PROVIDERS,
   type HostedProvider,
@@ -56,10 +58,19 @@ const serverFields = {
 };
 type ServerFields = { [K in keyof typeof serverFields]?: z.infer<(typeof serverFields)[K]> };
 
-/** The settings a provider block may hold: a server's for the compatible provider, a window for any. */
+/** A local CLI provider's settings: optional binary override and context window. */
+const cliFields = {
+  command: z.string().min(1),
+  contextWindow,
+};
+type CliFields = { [K in keyof typeof cliFields]?: z.infer<(typeof cliFields)[K]> };
+
+/** The settings a provider block may hold: a server's for the compatible provider, a command for CLIs, a window for any. */
 const providerFields: Record<ProviderId, Record<string, z.ZodType>> = {
   tauric: { contextWindow },
   chatgpt: { contextWindow },
+  "claude-cli": cliFields,
+  "google-cli": cliFields,
   "openai-compatible": serverFields,
   openai: { contextWindow },
   anthropic: { contextWindow },
@@ -67,8 +78,12 @@ const providerFields: Record<ProviderId, Record<string, z.ZodType>> = {
   deepseek: { contextWindow },
   openrouter: { contextWindow },
 };
-type ProviderBlocks = { "openai-compatible"?: ServerFields } & {
-  [P in Exclude<ProviderId, "openai-compatible">]?: { contextWindow?: number };
+type ProviderBlocks = {
+  "openai-compatible"?: ServerFields;
+  "claude-cli"?: CliFields;
+  "google-cli"?: CliFields;
+} & {
+  [P in Exclude<ProviderId, "openai-compatible" | CliProvider>]?: { contextWindow?: number };
 };
 
 export type Settings = {
@@ -95,6 +110,8 @@ export type Settings = {
   keys: string[];
   /** Where each key used was found: its environment variable, or "stored" (no values). */
   keyFrom: Partial<Record<HostedProvider, string>>;
+  /** Configured executable overrides for local CLI providers, from env or config.json. */
+  cliCommands: Partial<Record<CliProvider, string>>;
   /** What a question and its agents may use: config.json `limits`, then any given on the command line. */
   limits: Limits;
   /** What could not be used and why, without values; the CLI shows these. */
@@ -201,6 +218,12 @@ export async function loadSettings(
     );
   } else choice = file.model;
 
+  const cliCommands: Partial<Record<CliProvider, string>> = {};
+  const claudeCliCmd = fromEnv(ENV.claudeCli) ?? file.providers?.["claude-cli"]?.command;
+  if (claudeCliCmd) cliCommands["claude-cli"] = claudeCliCmd;
+  const googleCliCmd = fromEnv(ENV.googleCli) ?? file.providers?.["google-cli"]?.command;
+  if (googleCliCmd) cliCommands["google-cli"] = googleCliCmd;
+
   let model: ModelRoute | undefined;
   const levels = reasoning ? { reasoning } : {};
   if (choice?.provider === "chatgpt") {
@@ -209,6 +232,17 @@ export async function loadSettings(
       provider: "chatgpt",
       model: choice.model,
       ...levels,
+      ...(window ? { contextWindow: window } : {}),
+    };
+  } else if (choice && (CLI_PROVIDERS as readonly string[]).includes(choice.provider)) {
+    const provider = choice.provider as CliProvider;
+    const command = cliCommands[provider];
+    const window = file.providers?.[provider]?.contextWindow;
+    model = {
+      provider,
+      model: choice.model,
+      ...levels,
+      ...(command ? { command } : {}),
       ...(window ? { contextWindow: window } : {}),
     };
   } else if (choice && (HOSTED_PROVIDERS as readonly string[]).includes(choice.provider)) {
@@ -305,6 +339,7 @@ export async function loadSettings(
     syncAsked,
     keys,
     keyFrom,
+    cliCommands,
     limits: resolved.limits,
     problems,
   };

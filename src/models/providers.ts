@@ -5,11 +5,12 @@
  * finds a model's context window and samples. Everything else asks the registry for a route's
  * provider.
  */
-import type { ModelClient, ModelRoute, SamplingSettings } from "../contracts/index.js";
+import type { CliProvider, ModelClient, ModelRoute, SamplingSettings } from "../contracts/index.js";
 import { REQUEST_MS } from "../contracts/limits.js";
 import { type CatalogProvider, modelInfo } from "./catalog.js";
 import { chatgptClient, chatgptReplayKey } from "./chatgpt.js";
 import { ChatGPTAuth } from "./chatgpt-auth.js";
+import { cliClient, cliReplayKey } from "./cli.js";
 import { hostedClient, hostedReplayKey } from "./hosted.js";
 import { compatibleReplayKey, openAICompatibleClient, serverContextWindow } from "./openai-compatible.js";
 import { scrubbingSecrets } from "./scrub.js";
@@ -99,6 +100,22 @@ const openAICompatible: ProviderDefinition<Extract<ModelRoute, { provider: "open
   limits: () => ({}),
 };
 
+const cliProvider: ProviderDefinition<Extract<ModelRoute, { provider: CliProvider }>> = {
+  client: (route, deps) =>
+    cliClient({
+      provider: route.provider,
+      model: route.model,
+      ...(route.command ? { command: route.command } : {}),
+      ...(route.reasoning ? { reasoning: route.reasoning } : {}),
+      ...(deps.stallMs !== undefined ? { stallMs: deps.stallMs } : {}),
+    }),
+  replayKey: (route) => cliReplayKey(route.provider, route.model),
+  reportedWindow: async (route) => modelInfo(route.provider, route.model)?.context,
+  windowFromPlan: false,
+  sampling: () => ({ thinking: {}, plain: {}, canSkipThinking: true }),
+  limits: (route) => catalogLimits(route.provider, route.model),
+};
+
 const hosted: ProviderDefinition<Extract<ModelRoute, { apiKey: string; provider: HostedProviderId }>> = {
   client: (route, deps) =>
     hostedClient(route, {
@@ -113,7 +130,7 @@ const hosted: ProviderDefinition<Extract<ModelRoute, { apiKey: string; provider:
   sampling: () => ({ thinking: {}, plain: {}, canSkipThinking: true }),
   limits: (route) => catalogLimits(route.provider, route.model),
 };
-type HostedProviderId = Exclude<ModelRoute["provider"], "chatgpt" | "openai-compatible">;
+type HostedProviderId = Exclude<ModelRoute["provider"], "chatgpt" | "openai-compatible" | CliProvider>;
 
 /** The provider serving one route, its operations bound to that route. */
 type Provider = {
@@ -133,6 +150,9 @@ export function providerOf(route: ModelRoute): Provider {
   switch (route.provider) {
     case "chatgpt":
       return bound(chatgpt, route);
+    case "claude-cli":
+    case "google-cli":
+      return bound(cliProvider, route);
     case "openai-compatible":
       return bound(openAICompatible, route);
     default:

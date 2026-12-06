@@ -28,12 +28,14 @@ import {
   chatgptAuth,
   createEngine,
   dataToolNames,
+  detectCliReady,
   download,
   type EngineBuilder,
   isHere,
   listSessions,
   loadCatalog,
   modelReplayKey,
+  resolveCliCommand,
   resolveContextWindow,
   Session,
   SessionError,
@@ -156,6 +158,7 @@ async function main(argv: string[]): Promise<number> {
       chatgptAuth(paths.chatgptAuth)
         .canUsePlan()
         .catch(() => false),
+    cliAvailable: (provider, command) => resolveCliCommand(provider, command, process.env).then(Boolean),
     savedRoute: async () =>
       resuming !== undefined && values.model === undefined ? savedRoute(paths.home, resuming) : undefined,
   };
@@ -439,11 +442,13 @@ async function firstRunSetup(settings: Settings, deps: StartupDeps, paths: Paths
   toOut(`${fitted(message("setup.intro", { title: APP_TITLE }), columns)}\n\n`);
   const say = (line: string) => toOut(`${fitted(line, columns, 2)}\n`);
   try {
-    await firstRun(
+    const cliReady = await detectCliReady(settings.cliCommands, process.env);
+    const lines = await firstRun(
       ui,
-      setupFacts(settings, await deps.signedIn()),
+      setupFacts(settings, await deps.signedIn(), undefined, cliReady),
       setupActions({ paths, say, terminal: { stdin: process.stdin, stdout: process.stdout } }),
     );
+    for (const line of lines) say(line);
     return true;
   } catch (error) {
     if (!(error instanceof FlowCancelledError)) throw error;
