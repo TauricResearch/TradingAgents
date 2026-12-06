@@ -5,7 +5,7 @@ Research/alerts only; never places orders.
 
 Every run sends ntfy messages:
   - market closed  -> skip notice (no model is called)
-  - pre-notice     -> 4-minute ready alert before execution
+  - pre-notice     -> 4-minute ready alert before execution (only for open assets)
   - model run      -> run_signal.py
   - final report   -> success/failure + cost snapshot (NORMAL/VIP)
   - group          -> one summary notice at the end
@@ -21,9 +21,9 @@ GROUPS = {
     'ALL_LIST': ['GOLD', 'XAUT', 'GBPUSD', 'EURUSD', 'NASDAQ', 'DOW',
                  'BTC', 'ETH', 'SOL', 'TRX', 'XRP', 'DOGE', 'ADA'],
     'ALL_CRYPTO': ['BTC', 'ETH', 'SOL', 'TRX', 'XRP', 'DOGE', 'ADA'],
-    'ALL_FOREX': ['GOLD', 'GBPUSD', 'EURUSD', 'NASDAQ', 'DOW'],
+    'ALL_FOREX': ['GOLD', 'XAUT', 'GBPUSD', 'EURUSD', 'NASDAQ', 'DOW'],
 }
-FOREX_ASSETS = {'GOLD', 'GBPUSD', 'EURUSD'}
+FOREX_ASSETS = {'GOLD', 'XAUT', 'GBPUSD', 'EURUSD'}
 INDEX_ASSETS = {'NASDAQ', 'DOW'}
 PRE_NOTICE_SECONDS = int(os.getenv('TA_PRE_NOTICE_SECONDS', '240'))  # 4 minutes
 NO_MODEL_NOTE = 'تحلیل اجرا نشد و هیچ مدلی صدا زده نشد؛ توکنی مصرف نشد.'
@@ -146,14 +146,43 @@ def main():
             raise SystemExit(0)
         raise SystemExit(run_one(asset))
 
+    members = GROUPS[asset]
+    status = {m: session_open(m) for m in members}
+    open_members = [m for m, (is_open, _) in status.items() if is_open]
+    closed_members = [m for m, (is_open, _) in status.items() if not is_open]
+
+    # Fast-stop for pure forex/index basket on weekends/off-hours.
+    if asset == 'ALL_FOREX' and not open_members:
+        closed_lines = [f'• {m}: {status[m][1]}' for m in closed_members]
+        notify_ntfy(
+            '⏸ لیست ALL_FOREX فعلاً قابل اجرا نیست',
+            'در این بازه، همهٔ نمادهای فارکس/طلا/شاخص بسته‌اند.\n'
+            'هیچ تحلیل و هیچ فراخوانی مدل انجام نشد؛ هزینه صفر.\n\n'
+            + '\n'.join(closed_lines),
+            'default',
+            'hourglass',
+        )
+        print('ALL_FOREX skipped: all members closed.', flush=True)
+        raise SystemExit(0)
+
+    # Inform mixed baskets quickly (e.g., ALL_LIST on weekend: crypto open, forex/index closed).
+    if closed_members and open_members:
+        notify_ntfy(
+            f'ℹ️ فیلتر بازار فعال شد | {asset}',
+            'بخشی از لیست بسته است و اجرا نمی‌شود؛ فقط نمادهای باز تحلیل می‌شوند.\n\n'
+            + '✅ باز: ' + ', '.join(open_members) + '\n'
+            + '⏸ بسته: ' + ', '.join(closed_members),
+            'default', 'information_source',
+        )
+
     codes, lines = {}, []
-    for member in GROUPS[asset]:
-        is_open, msg = session_open(member)
-        if not is_open:
-            print(f'SKIP {member}: {msg}', flush=True)
-            codes[member] = 'skipped'
-            lines.append(f'⏸ {member}: {msg}')
-            continue
+
+    for member in closed_members:
+        print(f'SKIP {member}: {status[member][1]}', flush=True)
+        codes[member] = 'skipped'
+        lines.append(f'⏸ {member}: {status[member][1]}')
+
+    for member in open_members:
         print(f'=== {member} ===', flush=True)
         codes[member] = run_one(member)
         lines.append(
