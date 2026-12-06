@@ -5,7 +5,7 @@ Research/alerts only; never places orders.
 
 Every run sends ntfy messages:
   - market closed  -> skip notice (no model is called)
-  - pre-notice     -> 4-minute ready alert before execution (only for open assets)
+  - pre-notice     -> optional 4-minute ready alert before execution
   - model run      -> run_signal.py
   - final report   -> success/failure + cost snapshot (NORMAL/VIP)
   - group          -> one summary notice at the end
@@ -26,14 +26,18 @@ GROUPS = {
 FOREX_ASSETS = {'GOLD', 'XAUT', 'GBPUSD', 'EURUSD'}
 INDEX_ASSETS = {'NASDAQ', 'DOW'}
 PRE_NOTICE_SECONDS = int(os.getenv('TA_PRE_NOTICE_SECONDS', '240'))  # 4 minutes
+PRE_NOTICE_ENABLED = (os.getenv('TA_ENABLE_PRE_NOTICE', '0') or '0').strip().lower() in ('1', 'true', 'yes')
 NO_MODEL_NOTE = 'تحلیل اجرا نشد و هیچ مدلی صدا زده نشد؛ توکنی مصرف نشد.'
 
 # Cost/budget defaults are estimates and can be overridden from repository vars/secrets.
+# Target requested by user:
+# - NORMAL around <= 50k toman per run
+# - VIP around <= 150k toman per run
 USD_TO_TOMAN = float(os.getenv('TA_USD_TO_TOMAN', '85000'))
-NORMAL_MIN_USD = float(os.getenv('TA_COST_NORMAL_MIN_USD', '0.03'))
-NORMAL_MAX_USD = float(os.getenv('TA_COST_NORMAL_MAX_USD', '0.18'))
-VIP_MIN_USD = float(os.getenv('TA_COST_VIP_MIN_USD', '0.20'))
-VIP_MAX_USD = float(os.getenv('TA_COST_VIP_MAX_USD', '1.20'))
+NORMAL_MIN_USD = float(os.getenv('TA_COST_NORMAL_MIN_USD', '0.20'))
+NORMAL_MAX_USD = float(os.getenv('TA_COST_NORMAL_MAX_USD', '0.59'))
+VIP_MIN_USD = float(os.getenv('TA_COST_VIP_MIN_USD', '0.70'))
+VIP_MAX_USD = float(os.getenv('TA_COST_VIP_MAX_USD', '1.76'))
 
 
 def session_open(asset):
@@ -82,7 +86,7 @@ def budget_report(plan, elapsed_sec, minutes):
         f'📦 بودجه NORMAL هر اجرا: {money_line(NORMAL_MIN_USD)} تا {money_line(NORMAL_MAX_USD)}\n'
         f'🏆 بودجه VIP هر اجرا: {money_line(VIP_MIN_USD)} تا {money_line(VIP_MAX_USD)}\n'
         f'📊 اختلاف میانگین NORMAL↔VIP: {money_line(diff_mid)}\n'
-        f'✅ صرفه‌جویی تقریبی با NORMAL نسبت به VIP: {money_line(diff_mid)}'
+        f'🎯 سقف هدف NORMAL: حدود ۵۰٬۰۰۰ تومان | سقف هدف VIP: حدود ۱۵۰٬۰۰۰ تومان'
     )
 
 
@@ -102,11 +106,15 @@ def pre_notice(asset):
 
 
 def run_one(asset):
-    """Runs one asset through run_signal.py with pre-notice and final cost report."""
-    pre_notice(asset)
-    time.sleep(PRE_NOTICE_SECONDS)
-
+    """Runs one asset through run_signal.py with optional pre-notice and final cost report."""
     child_env = dict(os.environ, TA_ASSET=asset)
+
+    if PRE_NOTICE_ENABLED and PRE_NOTICE_SECONDS > 0:
+        pre_notice(asset)
+        # If run_signal.py supports this flag, it suppresses its own start notice to avoid duplicates.
+        child_env['TA_SUPPRESS_START_NOTIFY'] = '1'
+        time.sleep(PRE_NOTICE_SECONDS)
+
     plan = (child_env.get('TA_PLAN') or 'NORMAL').strip().upper()
     minutes = int(child_env.get('TA_SIGNAL_WINDOW_MINUTES', '30') or '30')
 
