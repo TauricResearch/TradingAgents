@@ -50,9 +50,11 @@ or with `TRADINGAGENTS_BASE_URL` and `TRADINGAGENTS_MODEL` (the model as the ser
 
 The context window is read from the server when it reports one; to set it, add `"contextWindow": 131072` to the provider's block.
 
+For a server that supports the Responses API, set `"api": "responses"` in that block, or set `TRADINGAGENTS_OPENAI_COMPATIBLE_USE_RESPONSES_API=true`. Chat Completions remains the default.
+
 ### Thinking models on a server
 
-`thinking` says how the server switches the model's thinking on and off. The default, `"none"`, sends no switch. For a model whose chat template takes `enable_thinking` (Qwen and similar models served by vLLM), set `"chat-template"`: TradingAgents then thinks while researching, and answers without thinking when a time limit leaves little time to write. `sampling` holds the model card's sampling for each mode:
+`thinking` says how the server switches the model's thinking on and off. The default, `"none"`, sends no switch. For a Chat Completions model whose chat template takes `enable_thinking` (Qwen and similar models served by vLLM), set `"chat-template"`: TradingAgents then thinks while researching, and answers without thinking when a time limit leaves little time to write. The Responses API does not send this switch. `sampling` holds the model card's sampling for each mode:
 
 ```json
 {

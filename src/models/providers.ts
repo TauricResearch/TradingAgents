@@ -81,6 +81,7 @@ const openAICompatible: ProviderDefinition<Extract<ModelRoute, { provider: "open
       baseURL: route.baseURL,
       model: route.model,
       thinkingSwitch: route.thinking,
+      ...(route.api ? { api: route.api } : {}),
       ...(deps.stallMs !== undefined ? { stallMs: deps.stallMs } : {}),
       ...(route.apiKey ? { apiKey: route.apiKey } : {}),
       ...(deps.fetch ? { fetch: deps.fetch } : {}),
@@ -95,7 +96,10 @@ const openAICompatible: ProviderDefinition<Extract<ModelRoute, { provider: "open
     }),
   windowFromPlan: false,
   // A server's thinking can be switched off only through its chat template.
-  sampling: (route) => ({ ...route.sampling, canSkipThinking: route.thinking === "chat-template" }),
+  sampling: (route) => ({
+    ...route.sampling,
+    canSkipThinking: route.api !== "responses" && route.thinking === "chat-template",
+  }),
   limits: () => ({}),
 };
 

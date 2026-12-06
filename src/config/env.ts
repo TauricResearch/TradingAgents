@@ -17,6 +17,7 @@ export const ENV = {
   baseURL: envName("BASE_URL"),
   model: envName("MODEL"),
   modelKey: envName("MODEL_API_KEY"),
+  compatibleResponses: envName("OPENAI_COMPATIBLE_USE_RESPONSES_API"),
   tauricKey: "TAURIC_API_KEY",
   sync: envName("SYNC"),
   /** Set to anything: no check for a newer release. */
