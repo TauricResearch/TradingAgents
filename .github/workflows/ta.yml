@@ -9,10 +9,10 @@ on:
         default: run
         options: [run, ntfy_test, engines_test, list_models]
       asset:
-        description: "دارایی"
+        description: "دارایی (ALL = همهٔ دارایی‌ها یکی‌یکی؛ هزینه بالا)"
         type: choice
         default: GOLD
-        options: [GOLD, GBPUSD, EURUSD, NASDAQ, DOW, BTC, ETH, SOL]
+        options: [GOLD, XAUT, GBPUSD, EURUSD, NASDAQ, DOW, BTC, ETH, SOL, TRX, XRP, DOGE, ADA, ALL]
       timeframe:
         description: "تایم‌فریم"
         type: choice
@@ -33,7 +33,8 @@ permissions:
 jobs:
   signal:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # ALL runs up to 13 assets one after another; 60 minutes is not enough for that.
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6

@@ -13,7 +13,8 @@ import urllib.request
 # CFTC contract-market codes are written from memory; if one is wrong the source shows as unavailable.
 COT_CODES = {'GOLD': '088691', 'XAUT': '088691', 'BTC': '133741'}
 BINANCE = {'BTC': 'BTCUSDT', 'ETH': 'ETHUSDT', 'SOL': 'SOLUSDT', 'TRX': 'TRXUSDT',
-           'XRP': 'XRPUSDT', 'GOLD': 'XAUUSDT', 'XAUT': 'XAUTUSDT'}
+           'XRP': 'XRPUSDT', 'DOGE': 'DOGEUSDT', 'ADA': 'ADAUSDT',
+           'GOLD': 'XAUUSDT', 'XAUT': 'XAUTUSDT'}
 
 
 def _get(url, params=None):
