@@ -5,7 +5,7 @@ Research/alerts only; never places orders.
 
 Every run sends ntfy messages:
   - market closed  -> skip notice (no model is called)
-  - pre-notice     -> optional 4-minute ready alert before execution
+  - pre-notice     -> optional single ready alert before a multi-timeframe cycle
   - model run      -> run_signal.py
   - final report   -> success/failure + cost snapshot (NORMAL/VIP) + final live price refresh
   - group          -> one summary notice at the end
@@ -47,6 +47,7 @@ VIP_MAX_USD = float(os.getenv('TA_COST_VIP_MAX_USD', '1.76'))
 
 BIQUOTE = 'https://biquote.io/api'
 TEHRAN = ZoneInfo('Asia/Tehran')
+DEFAULT_TIMEFRAMES = ('5m', '30m', '1h', '4h', '1d')
 SYMBOL_CANDIDATES = {
     'GOLD': ('XAUUSD',),
     'XAUT': ('XAUTUSDT', 'XAUTUSD'),
@@ -71,6 +72,18 @@ def session_open(asset):
     if asset in INDEX_ASSETS:
         return index_session()
     return True, 'کریپتو ۲۴ ساعته است؛ بدون گیت بازار.'
+
+
+def parse_timeframes() -> list[str]:
+    raw = (os.getenv('TA_TIMEFRAMES') or '').strip()
+    if not raw:
+        return list(DEFAULT_TIMEFRAMES)
+    items = [x.strip().lower() for x in raw.replace('،', ',').split(',') if x.strip()]
+    out = []
+    for tf in items:
+        if tf not in out:
+            out.append(tf)
+    return out or list(DEFAULT_TIMEFRAMES)
 
 
 def notify_ntfy(title, body, priority='default', tag='bell'):
@@ -138,7 +151,7 @@ def budget_report(plan, elapsed_sec, minutes):
     diff_mid = max(0.0, v_mid - n_mid)
 
     return (
-        f'⏱ زمان اجرای همین ران: {elapsed_sec:.1f} ثانیه\n'
+        f'⏱ زمان اجرای همین سیکل: {elapsed_sec:.1f} ثانیه\n'
         f'⌛ پنجره انتظار سیگنال: {minutes} دقیقه\n'
         f'🧭 پلن انتخابی: {plan}\n'
         f'💸 هزینه تخمینی همین اجرا ({plan}): {money_line(selected_est)}\n'
@@ -149,59 +162,69 @@ def budget_report(plan, elapsed_sec, minutes):
     )
 
 
-def pre_notice(asset):
+def pre_notice(asset, tfs):
     minutes = int(os.getenv('TA_SIGNAL_WINDOW_MINUTES', '30') or '30')
     plan = (os.getenv('TA_PLAN') or 'NORMAL').strip().upper()
     wait_min = max(1, PRE_NOTICE_SECONDS // 60)
     body = (
-        '🚨 آماده‌باش سیگنال\n\n'
+        '🚨 آماده‌باش سیگنال چندتایم‌فریم\n\n'
         f'📌 دارایی: {asset}\n'
+        f'🧩 تایم‌فریم‌ها: {", ".join(tfs)}\n'
         f'⏳ حدود {wait_min} دقیقه تا شروع اجرای نهایی\n'
         f'⌛ انتظار دریافت سیگنال: {minutes} دقیقه\n'
         f'🧭 پلن: {plan}\n\n'
-        '📱 گوشی دستت باشه؛ پیام نهایی سیگنال به‌زودی می‌رسه.'
+        '📱 گوشی دستت باشه؛ خروجی نهایی به‌زودی می‌رسه.'
     )
-    notify_ntfy(f'🚀 آماده‌باش قبل از سیگنال | {asset}', body, 'high', 'rotating_light')
+    notify_ntfy(f'🚀 شروع سیکل چندتایم‌فریم | {asset}', body, 'high', 'rotating_light')
 
 
-def run_one(asset):
-    """Runs one asset through run_signal.py with optional pre-notice and final cost report."""
+def run_one_cycle(asset):
+    """Runs one asset through run_signal.py across all requested timeframes in one cycle."""
     child_env = dict(os.environ, TA_ASSET=asset)
+    plan = (child_env.get('TA_PLAN') or 'NORMAL').strip().upper()
+    minutes = int(child_env.get('TA_SIGNAL_WINDOW_MINUTES', '30') or '30')
+    tfs = parse_timeframes()
 
     if PRE_NOTICE_ENABLED and PRE_NOTICE_SECONDS > 0:
-        pre_notice(asset)
+        pre_notice(asset, tfs)
         # If run_signal.py supports this flag, it suppresses its own start notice to avoid duplicates.
         child_env['TA_SUPPRESS_START_NOTIFY'] = '1'
         time.sleep(PRE_NOTICE_SECONDS)
 
-    plan = (child_env.get('TA_PLAN') or 'NORMAL').strip().upper()
-    minutes = int(child_env.get('TA_SIGNAL_WINDOW_MINUTES', '30') or '30')
-
     t0 = time.monotonic()
-    code = subprocess.run([sys.executable, 'run_signal.py'], env=child_env).returncode
-    elapsed = time.monotonic() - t0
+    tf_lines = []
+    tf_failed = []
 
+    for tf in tfs:
+        env_tf = dict(child_env)
+        env_tf['TA_TIMEFRAME'] = tf
+        env_tf['TA_TIMEFRAMES_ACTIVE'] = ','.join(tfs)
+        print(f'=== {asset} @ {tf} ===', flush=True)
+        rc = subprocess.run([sys.executable, 'run_signal.py'], env=env_tf).returncode
+        if rc == 0:
+            tf_lines.append(f'✅ {tf}: ارسال شد')
+        else:
+            tf_lines.append(f'⚠️ {tf}: خطا/بدون‌خروجی')
+            tf_failed.append(tf)
+
+    elapsed = time.monotonic() - t0
     cost_text = budget_report(plan, elapsed, minutes)
     live_text = final_live_line(asset)
 
-    if code != 0:
-        notify_ntfy(
-            f'⚠️ گزارش نهایی اجرا | {asset}',
-            'تحلیل با خطا پایان یافت؛ لاگ GitHub Actions را بررسی کنید.\n\n'
-            + live_text + '\n\n' + cost_text,
-            'high',
-            'warning',
-        )
-    else:
-        notify_ntfy(
-            f'✅ گزارش نهایی اجرا | {asset}',
-            'سیگنال نهایی ارسال شد.\n'
-            '📨 پیام سیگنال را در نوتیف همین دارایی ببین.\n\n'
-            + live_text + '\n\n' + cost_text,
-            'default',
-            'money_with_wings',
-        )
-    return code
+    title = f'✅ گزارش نهایی سیکل | {asset}' if not tf_failed else f'⚠️ گزارش نهایی سیکل | {asset}'
+    head = (
+        'خروجی چندتایم‌فریم تکمیل شد.\n'
+        f'🧩 تایم‌فریم‌ها: {", ".join(tfs)}\n'
+        + '\n'.join(tf_lines)
+    )
+
+    notify_ntfy(
+        title,
+        head + '\n\n' + live_text + '\n\n' + cost_text,
+        'default' if not tf_failed else 'high',
+        'money_with_wings' if not tf_failed else 'warning',
+    )
+    return 1 if tf_failed else 0
 
 
 def main():
@@ -213,7 +236,7 @@ def main():
             print(f'SKIP {asset}: {msg} No model was called.', flush=True)
             notify_ntfy(f'⏸ بازار بسته است | {asset}', msg + '\n' + NO_MODEL_NOTE)
             raise SystemExit(0)
-        raise SystemExit(run_one(asset))
+        raise SystemExit(run_one_cycle(asset))
 
     members = GROUPS[asset]
     status = {m: session_open(m) for m in members}
@@ -253,10 +276,10 @@ def main():
 
     for member in open_members:
         print(f'=== {member} ===', flush=True)
-        codes[member] = run_one(member)
+        codes[member] = run_one_cycle(member)
         lines.append(
             f'{"✅" if codes[member] == 0 else "⚠️"} {member}: '
-            f'{"سیگنال ارسال شد" if codes[member] == 0 else "خطا در تحلیل"}'
+            f'{"سیکل چندتایم‌فریم کامل شد" if codes[member] == 0 else "خطا در تحلیل"}'
         )
 
     failed = [m for m, c in codes.items() if c not in ('skipped', 0)]
