@@ -27,6 +27,13 @@ INDEX_ASSETS = {'NASDAQ', 'DOW'}
 PRE_NOTICE_SECONDS = int(os.getenv('TA_PRE_NOTICE_SECONDS', '240'))  # 4 minutes
 NO_MODEL_NOTE = 'تحلیل اجرا نشد و هیچ مدلی صدا زده نشد؛ توکنی مصرف نشد.'
 
+# Cost/budget defaults are estimates and can be overridden from repository vars/secrets.
+USD_TO_TOMAN = float(os.getenv('TA_USD_TO_TOMAN', '85000'))
+NORMAL_MIN_USD = float(os.getenv('TA_COST_NORMAL_MIN_USD', '0.03'))
+NORMAL_MAX_USD = float(os.getenv('TA_COST_NORMAL_MAX_USD', '0.18'))
+VIP_MIN_USD = float(os.getenv('TA_COST_VIP_MIN_USD', '0.20'))
+VIP_MAX_USD = float(os.getenv('TA_COST_VIP_MAX_USD', '1.20'))
+
 
 def session_open(asset):
     """Returns (is_open, message) for one asset."""
@@ -42,16 +49,52 @@ def notify_ntfy(title, body, priority='default', tag='bell'):
     try:
         from run_signal import notify
         notify(title, body, priority, tag)
-    except Exception as exc:
-        print(f'ntfy notice failed: {type(exc).__name__}', flush=True)
+    except Exception:
+        print('ntfy notice failed', flush=True)
+
+
+def toman(usd):
+    return int(round(float(usd) * USD_TO_TOMAN))
+
+
+def money_line(usd):
+    return f'${usd:.3f} (~{toman(usd):,} تومان)'
+
+
+def budget_report(plan, elapsed_sec, minutes):
+    """Human-friendly per-run budget/cost snapshot for ntfy."""
+    n_mid = (NORMAL_MIN_USD + NORMAL_MAX_USD) / 2.0
+    v_mid = (VIP_MIN_USD + VIP_MAX_USD) / 2.0
+    selected_mid = n_mid if plan == 'NORMAL' else v_mid
+
+    # Optional tiny duration factor: if runtime is longer than 2 minutes,
+    # increase estimate by up to 15% (kept conservative).
+    extra = max(0.0, min(0.15, (elapsed_sec - 120.0) / 1200.0))
+    selected_est = selected_mid * (1.0 + extra)
+
+    save_vs_vip = max(0.0, v_mid - n_mid)
+    premium_vs_normal = max(0.0, v_mid - n_mid)
+
+    return (
+        f'⏱ زمان اجرای همین ران: {elapsed_sec:.1f} ثانیه\n'
+        f'⌛ پنجره انتظار سیگنال: {minutes} دقیقه\n'
+        f'🧭 پلن انتخابی: {plan}\n'
+        f'💸 هزینه تخمینی همین اجرا ({plan}): {money_line(selected_est)}\n'
+        f'📦 بودجه NORMAL هر اجرا: {money_line(NORMAL_MIN_USD)} تا {money_line(NORMAL_MAX_USD)}\n'
+        f'🏆 بودجه VIP هر اجرا: {money_line(VIP_MIN_USD)} تا {money_line(VIP_MAX_USD)}\n'
+        f'📊 اختلاف میانگین NORMAL↔VIP: {money_line(premium_vs_normal)}\n'
+        f'✅ صرفه‌جویی تقریبی با NORMAL نسبت به VIP: {money_line(save_vs_vip)}'
+    )
 
 
 def pre_notice(asset):
-    timeframe = os.getenv('TA_TIMEFRAME', '30m')
+    minutes = int(os.getenv('TA_SIGNAL_WINDOW_MINUTES', '30') or '30')
+    plan = (os.getenv('TA_PLAN') or 'NORMAL').strip().upper()
     notify_ntfy(
         f'🔔 سیگنال به‌زودی آماده و ارسال می‌شود | {asset}',
-        f'با احترام، تحلیل {asset} (تایم‌فریم {timeframe}) در حال انجام است.\n'
-        f'حدود {PRE_NOTICE_SECONDS // 60} تا ۵ دقیقهٔ دیگر سیگنال، نقاط ورود و خروج ارسال می‌شود.',
+        f'با احترام، تحلیل {asset} در حال انجام است.\n'
+        f'انتظار ارسال سیگنال: حدود {minutes} دقیقه.\n'
+        f'پلن اجرا: {plan}.',
     )
 
 
@@ -60,11 +103,21 @@ def run_one(asset):
     pre_notice(asset)
     time.sleep(PRE_NOTICE_SECONDS)
     child_env = dict(os.environ, TA_ASSET=asset)
+    plan = (child_env.get('TA_PLAN') or 'NORMAL').strip().upper()
+    minutes = int(child_env.get('TA_SIGNAL_WINDOW_MINUTES', '30') or '30')
+
+    t0 = time.monotonic()
     code = subprocess.run([sys.executable, 'run_signal.py'], env=child_env).returncode
+    elapsed = time.monotonic() - t0
+    cost_text = budget_report(plan, elapsed, minutes)
+
     if code != 0:
         notify_ntfy(f'⚠️ هیچ موتوری فعال نشد | {asset}',
-                    'تحلیل با خطا پایان یافت؛ لاگ GitHub Actions را بررسی کنید.',
+                    'تحلیل با خطا پایان یافت؛ لاگ GitHub Actions را بررسی کنید.\n\n' + cost_text,
                     'high', 'warning')
+    else:
+        # send right after signal run so it appears "next to" the signal notifications
+        notify_ntfy(f'💸 گزارش هزینه اجرا | {asset}', cost_text, 'default', 'money_with_wings')
     return code
 
 
