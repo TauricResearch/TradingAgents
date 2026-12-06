@@ -3,11 +3,12 @@
 """Runs run_signal.py for one asset, or for an asset group one member at a time.
 Research/alerts only; never places orders.
 
-Every run sends an ntfy message, whatever happens:
+Every run sends ntfy messages:
   - market closed  -> skip notice (no model is called)
-  - model run      -> "soon" notice, wait TA_PRE_NOTICE_SECONDS, then run_signal.py
-  - engine failure -> failure notice
-  - group          -> one summary notice at the end, always
+  - pre-notice     -> 4-minute ready alert before execution
+  - model run      -> run_signal.py
+  - final report   -> success/failure + cost snapshot (NORMAL/VIP)
+  - group          -> one summary notice at the end
 """
 import os
 import subprocess
@@ -49,8 +50,8 @@ def notify_ntfy(title, body, priority='default', tag='bell'):
     try:
         from run_signal import notify
         notify(title, body, priority, tag)
-    except Exception:
-        print('ntfy notice failed', flush=True)
+    except Exception as exc:
+        print(f'ntfy notice failed: {type(exc).__name__}', flush=True)
 
 
 def toman(usd):
@@ -67,13 +68,11 @@ def budget_report(plan, elapsed_sec, minutes):
     v_mid = (VIP_MIN_USD + VIP_MAX_USD) / 2.0
     selected_mid = n_mid if plan == 'NORMAL' else v_mid
 
-    # Optional tiny duration factor: if runtime is longer than 2 minutes,
-    # increase estimate by up to 15% (kept conservative).
+    # If runtime is longer than 2 minutes, increase estimate by up to 15%.
     extra = max(0.0, min(0.15, (elapsed_sec - 120.0) / 1200.0))
     selected_est = selected_mid * (1.0 + extra)
 
-    save_vs_vip = max(0.0, v_mid - n_mid)
-    premium_vs_normal = max(0.0, v_mid - n_mid)
+    diff_mid = max(0.0, v_mid - n_mid)
 
     return (
         f'⏱ زمان اجرای همین ران: {elapsed_sec:.1f} ثانیه\n'
@@ -82,26 +81,31 @@ def budget_report(plan, elapsed_sec, minutes):
         f'💸 هزینه تخمینی همین اجرا ({plan}): {money_line(selected_est)}\n'
         f'📦 بودجه NORMAL هر اجرا: {money_line(NORMAL_MIN_USD)} تا {money_line(NORMAL_MAX_USD)}\n'
         f'🏆 بودجه VIP هر اجرا: {money_line(VIP_MIN_USD)} تا {money_line(VIP_MAX_USD)}\n'
-        f'📊 اختلاف میانگین NORMAL↔VIP: {money_line(premium_vs_normal)}\n'
-        f'✅ صرفه‌جویی تقریبی با NORMAL نسبت به VIP: {money_line(save_vs_vip)}'
+        f'📊 اختلاف میانگین NORMAL↔VIP: {money_line(diff_mid)}\n'
+        f'✅ صرفه‌جویی تقریبی با NORMAL نسبت به VIP: {money_line(diff_mid)}'
     )
 
 
 def pre_notice(asset):
     minutes = int(os.getenv('TA_SIGNAL_WINDOW_MINUTES', '30') or '30')
     plan = (os.getenv('TA_PLAN') or 'NORMAL').strip().upper()
-    notify_ntfy(
-        f'🔔 سیگنال به‌زودی آماده و ارسال می‌شود | {asset}',
-        f'با احترام، تحلیل {asset} در حال انجام است.\n'
-        f'انتظار ارسال سیگنال: حدود {minutes} دقیقه.\n'
-        f'پلن اجرا: {plan}.',
+    wait_min = max(1, PRE_NOTICE_SECONDS // 60)
+    body = (
+        '🚨 آماده‌باش سیگنال\n\n'
+        f'📌 دارایی: {asset}\n'
+        f'⏳ حدود {wait_min} دقیقه تا شروع اجرای نهایی\n'
+        f'⌛ انتظار دریافت سیگنال: {minutes} دقیقه\n'
+        f'🧭 پلن: {plan}\n\n'
+        '📱 گوشی دستت باشه؛ پیام نهایی سیگنال به‌زودی می‌رسه.'
     )
+    notify_ntfy(f'🚀 آماده‌باش قبل از سیگنال | {asset}', body, 'high', 'rotating_light')
 
 
 def run_one(asset):
-    """Runs one asset through run_signal.py. Sends a notice first and a failure notice on error."""
+    """Runs one asset through run_signal.py with pre-notice and final cost report."""
     pre_notice(asset)
     time.sleep(PRE_NOTICE_SECONDS)
+
     child_env = dict(os.environ, TA_ASSET=asset)
     plan = (child_env.get('TA_PLAN') or 'NORMAL').strip().upper()
     minutes = int(child_env.get('TA_SIGNAL_WINDOW_MINUTES', '30') or '30')
@@ -109,15 +113,25 @@ def run_one(asset):
     t0 = time.monotonic()
     code = subprocess.run([sys.executable, 'run_signal.py'], env=child_env).returncode
     elapsed = time.monotonic() - t0
+
     cost_text = budget_report(plan, elapsed, minutes)
 
     if code != 0:
-        notify_ntfy(f'⚠️ هیچ موتوری فعال نشد | {asset}',
-                    'تحلیل با خطا پایان یافت؛ لاگ GitHub Actions را بررسی کنید.\n\n' + cost_text,
-                    'high', 'warning')
+        notify_ntfy(
+            f'⚠️ گزارش نهایی اجرا | {asset}',
+            'تحلیل با خطا پایان یافت؛ لاگ GitHub Actions را بررسی کنید.\n\n' + cost_text,
+            'high',
+            'warning',
+        )
     else:
-        # send right after signal run so it appears "next to" the signal notifications
-        notify_ntfy(f'💸 گزارش هزینه اجرا | {asset}', cost_text, 'default', 'money_with_wings')
+        notify_ntfy(
+            f'✅ گزارش نهایی اجرا | {asset}',
+            'سیگنال نهایی ارسال شد.\n'
+            '📨 پیام سیگنال را در نوتیف همین دارایی ببین.\n\n'
+            + cost_text,
+            'default',
+            'money_with_wings',
+        )
     return code
 
 
@@ -142,16 +156,23 @@ def main():
             continue
         print(f'=== {member} ===', flush=True)
         codes[member] = run_one(member)
-        lines.append(f'{"✅" if codes[member] == 0 else "⚠️"} {member}: '
-                     f'{"سیگنال ارسال شد" if codes[member] == 0 else "خطا در تحلیل"}')
+        lines.append(
+            f'{"✅" if codes[member] == 0 else "⚠️"} {member}: '
+            f'{"سیگنال ارسال شد" if codes[member] == 0 else "خطا در تحلیل"}'
+        )
 
     failed = [m for m, c in codes.items() if c not in ('skipped', 0)]
     skipped = [m for m, c in codes.items() if c == 'skipped']
-    summary = (f'اجرا شدند: {len(codes) - len(skipped) - len(failed)} | '
-               f'خطا: {len(failed)} | رد شدند: {len(skipped)} از {len(codes)}')
-    notify_ntfy(f'📋 خلاصهٔ اجرا | {asset}',
-                '\n'.join(lines) + '\n' + summary + ('' if not skipped else '\n' + NO_MODEL_NOTE),
-                'high' if failed else 'default', 'clipboard')
+    summary = (
+        f'اجرا شدند: {len(codes) - len(skipped) - len(failed)} | '
+        f'خطا: {len(failed)} | رد شدند: {len(skipped)} از {len(codes)}'
+    )
+    notify_ntfy(
+        f'📋 خلاصهٔ اجرا | {asset}',
+        '\n'.join(lines) + '\n' + summary + ('' if not skipped else '\n' + NO_MODEL_NOTE),
+        'high' if failed else 'default',
+        'clipboard',
+    )
     print(f'{asset}: failed={len(failed)} skipped={len(skipped)} of {len(codes)}', flush=True)
     raise SystemExit(1 if failed else 0)
 
