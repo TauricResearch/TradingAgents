@@ -47,7 +47,16 @@ VIP_MAX_USD = float(os.getenv('TA_COST_VIP_MAX_USD', '1.76'))
 
 BIQUOTE = 'https://biquote.io/api'
 TEHRAN = ZoneInfo('Asia/Tehran')
+# User-facing defaults asked by user. Runner normalizes this set to what run_signal currently supports.
 DEFAULT_TIMEFRAMES = ('5m', '30m', '1h', '4h', '1d')
+# Current run_signal.py supports only these three canonical keys.
+SUPPORTED_TIMEFRAMES = ('15m', '30m', '60m')
+TIMEFRAME_ALIASES = {
+    '15m': '15m',
+    '30m': '30m',
+    '60m': '60m',
+    '1h': '60m',
+}
 SYMBOL_CANDIDATES = {
     'GOLD': ('XAUUSD',),
     'XAUT': ('XAUTUSDT', 'XAUTUSD'),
@@ -74,16 +83,30 @@ def session_open(asset):
     return True, 'کریپتو ۲۴ ساعته است؛ بدون گیت بازار.'
 
 
-def parse_timeframes() -> list[str]:
+def parse_timeframes() -> tuple[list[str], list[str], list[str]]:
+    """Return (requested, active_supported, unsupported).
+
+    requested: what user asked in TA_TIMEFRAMES (or defaults)
+    active_supported: normalized frames executable by current run_signal.py
+    unsupported: requested frames that are not supported yet (e.g., 5m/4h/1d currently)
+    """
     raw = (os.getenv('TA_TIMEFRAMES') or '').strip()
-    if not raw:
-        return list(DEFAULT_TIMEFRAMES)
-    items = [x.strip().lower() for x in raw.replace('،', ',').split(',') if x.strip()]
-    out = []
-    for tf in items:
-        if tf not in out:
-            out.append(tf)
-    return out or list(DEFAULT_TIMEFRAMES)
+    requested = [x.strip().lower() for x in (raw.replace('،', ',').split(',') if raw else DEFAULT_TIMEFRAMES) if x and x.strip()]
+
+    active = []
+    unsupported = []
+    for tf in requested:
+        canon = TIMEFRAME_ALIASES.get(tf)
+        if canon and canon in SUPPORTED_TIMEFRAMES:
+            if canon not in active:
+                active.append(canon)
+        else:
+            if tf not in unsupported:
+                unsupported.append(tf)
+
+    if not active:
+        active = list(SUPPORTED_TIMEFRAMES)
+    return requested, active, unsupported
 
 
 def notify_ntfy(title, body, priority='default', tag='bell'):
@@ -162,15 +185,17 @@ def budget_report(plan, elapsed_sec, minutes):
     )
 
 
-def pre_notice(asset, tfs):
+def pre_notice(asset, requested_tfs, active_tfs, unsupported_tfs):
     minutes = int(os.getenv('TA_SIGNAL_WINDOW_MINUTES', '30') or '30')
     plan = (os.getenv('TA_PLAN') or 'NORMAL').strip().upper()
     wait_min = max(1, PRE_NOTICE_SECONDS // 60)
     body = (
         '🚨 آماده‌باش سیگنال چندتایم‌فریم\n\n'
         f'📌 دارایی: {asset}\n'
-        f'🧩 تایم‌فریم‌ها: {", ".join(tfs)}\n'
-        f'⏳ حدود {wait_min} دقیقه تا شروع اجرای نهایی\n'
+        f'🧩 درخواست‌شده: {", ".join(requested_tfs)}\n'
+        f'✅ قابل‌اجرا فعلی: {", ".join(active_tfs)}\n'
+        + (f'⏸ فعلاً پشتیبانی‌نشده: {", ".join(unsupported_tfs)}\n' if unsupported_tfs else '')
+        + f'⏳ حدود {wait_min} دقیقه تا شروع اجرای نهایی\n'
         f'⌛ انتظار دریافت سیگنال: {minutes} دقیقه\n'
         f'🧭 پلن: {plan}\n\n'
         '📱 گوشی دستت باشه؛ خروجی نهایی به‌زودی می‌رسه.'
@@ -179,26 +204,36 @@ def pre_notice(asset, tfs):
 
 
 def run_one_cycle(asset):
-    """Runs one asset through run_signal.py across all requested timeframes in one cycle."""
+    """Runs one asset through run_signal.py across requested timeframes in one cycle."""
     child_env = dict(os.environ, TA_ASSET=asset)
     plan = (child_env.get('TA_PLAN') or 'NORMAL').strip().upper()
     minutes = int(child_env.get('TA_SIGNAL_WINDOW_MINUTES', '30') or '30')
-    tfs = parse_timeframes()
+    requested_tfs, active_tfs, unsupported_tfs = parse_timeframes()
 
     if PRE_NOTICE_ENABLED and PRE_NOTICE_SECONDS > 0:
-        pre_notice(asset, tfs)
+        pre_notice(asset, requested_tfs, active_tfs, unsupported_tfs)
         # If run_signal.py supports this flag, it suppresses its own start notice to avoid duplicates.
         child_env['TA_SUPPRESS_START_NOTIFY'] = '1'
         time.sleep(PRE_NOTICE_SECONDS)
+
+    if unsupported_tfs:
+        notify_ntfy(
+            f'ℹ️ محدودیت تایم‌فریم فعلی | {asset}',
+            'در نسخهٔ فعلی run_signal.py این تایم‌فریم‌ها پشتیبانی نمی‌شوند و اسکیپ شدند:\n'
+            + ', '.join(unsupported_tfs) + '\n\n'
+            + 'تایم‌فریم‌های اجراشده در این سیکل: ' + ', '.join(active_tfs),
+            'default',
+            'information_source',
+        )
 
     t0 = time.monotonic()
     tf_lines = []
     tf_failed = []
 
-    for tf in tfs:
+    for tf in active_tfs:
         env_tf = dict(child_env)
         env_tf['TA_TIMEFRAME'] = tf
-        env_tf['TA_TIMEFRAMES_ACTIVE'] = ','.join(tfs)
+        env_tf['TA_TIMEFRAMES_ACTIVE'] = ','.join(active_tfs)
         print(f'=== {asset} @ {tf} ===', flush=True)
         rc = subprocess.run([sys.executable, 'run_signal.py'], env=env_tf).returncode
         if rc == 0:
@@ -214,7 +249,9 @@ def run_one_cycle(asset):
     title = f'✅ گزارش نهایی سیکل | {asset}' if not tf_failed else f'⚠️ گزارش نهایی سیکل | {asset}'
     head = (
         'خروجی چندتایم‌فریم تکمیل شد.\n'
-        f'🧩 تایم‌فریم‌ها: {", ".join(tfs)}\n'
+        f'🧩 درخواست‌شده: {", ".join(requested_tfs)}\n'
+        f'✅ اجراشده: {", ".join(active_tfs)}\n'
+        + (f'⏸ اسکیپ‌شده: {", ".join(unsupported_tfs)}\n' if unsupported_tfs else '')
         + '\n'.join(tf_lines)
     )
 
