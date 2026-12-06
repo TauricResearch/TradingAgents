@@ -13,18 +13,19 @@ on:
         type: choice
         default: GOLD
         options: [GOLD, XAUT, GBPUSD, EURUSD, NASDAQ, DOW, BTC, ETH, SOL, TRX, XRP, DOGE, ADA, ALL, ALL_LIST, ALL_CRYPTO, ALL_FOREX]
-      timeframe:
-        description: "تایم‌فریم"
+      minutes:
+        description: "انتظار دریافت سیگنال (دقیقه)"
         type: choice
-        default: 30m
-        options: [15m, 30m, 60m]
-      run_all:
-        description: "اجرای همهٔ موتورها با رأی‌گیری (هزینهٔ چندبرابر)"
-        type: boolean
-        default: false
+        default: "30"
+        options: ["10", "20", "30", "40", "50", "60"]
+      plan:
+        description: "پلن اجرا (NORMAL = کم‌هزینه، VIP = دقیق‌تر/هزینه بیشتر)"
+        type: choice
+        default: NORMAL
+        options: [NORMAL, VIP]
 
 concurrency:
-  group: tradingagents-${{ github.event.inputs.asset || 'GOLD' }}-${{ github.event.inputs.timeframe || '30m' }}
+  group: tradingagents-${{ github.event.inputs.asset || 'GOLD' }}-${{ github.event.inputs.minutes || '30' }}-${{ github.event.inputs.plan || 'NORMAL' }}
   cancel-in-progress: false
 
 permissions:
@@ -33,7 +34,6 @@ permissions:
 jobs:
   signal:
     runs-on: ubuntu-latest
-    # ALL runs up to 13 assets one after another; 60 minutes is not enough for that.
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v5
@@ -97,13 +97,15 @@ jobs:
           TA_GEMINI_VIA_1XAI: ${{ vars.TA_GEMINI_VIA_1XAI }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           NTFY_SERVER: ${{ vars.NTFY_SERVER }}
-          TA_CLAUDE_MODEL: ${{ vars.TA_CLAUDE_MODEL || 'claude-sonnet-5' }}
-          TA_CLAUDE_QUICK_MODEL: ${{ vars.TA_CLAUDE_QUICK_MODEL || 'claude-haiku-4-5' }}
-          TA_GROK_MODEL: ${{ vars.TA_GROK_MODEL }}
-          TA_GEMINI_MODEL: ${{ vars.TA_GEMINI_MODEL || 'gemini-3-flash-preview-thinking' }}
-          TA_GEMINI_QUICK_MODEL: ${{ vars.TA_GEMINI_QUICK_MODEL || 'gemini-3-flash-preview' }}
-          TA_OPENAI_MODEL: ${{ vars.TA_OPENAI_MODEL }}
-          TA_OPENAI_QUICK_MODEL: ${{ vars.TA_OPENAI_QUICK_MODEL }}
+          TA_PLAN: ${{ github.event.inputs.plan || 'NORMAL' }}
+          TA_SIGNAL_WINDOW_MINUTES: ${{ github.event.inputs.minutes || '30' }}
+          TA_CLAUDE_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_CLAUDE_VIP_MODEL || vars.TA_CLAUDE_MODEL || 'claude-sonnet-5')) || (vars.TA_CLAUDE_NORMAL_MODEL || vars.TA_CLAUDE_QUICK_MODEL || 'claude-haiku-4-5') }}
+          TA_CLAUDE_QUICK_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_CLAUDE_VIP_QUICK_MODEL || vars.TA_CLAUDE_QUICK_MODEL || 'claude-haiku-4-5')) || (vars.TA_CLAUDE_NORMAL_QUICK_MODEL || vars.TA_CLAUDE_QUICK_MODEL || 'claude-haiku-4-5') }}
+          TA_GROK_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_GROK_VIP_MODEL || vars.TA_GROK_MODEL || 'grok-4')) || (vars.TA_GROK_NORMAL_MODEL || vars.TA_GROK_MODEL || 'grok-4') }}
+          TA_GEMINI_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_GEMINI_VIP_MODEL || vars.TA_GEMINI_MODEL || 'gemini-3-flash-preview-thinking')) || (vars.TA_GEMINI_NORMAL_MODEL || vars.TA_GEMINI_QUICK_MODEL || 'gemini-3-flash-preview') }}
+          TA_GEMINI_QUICK_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_GEMINI_VIP_QUICK_MODEL || vars.TA_GEMINI_QUICK_MODEL || 'gemini-3-flash-preview')) || (vars.TA_GEMINI_NORMAL_QUICK_MODEL || vars.TA_GEMINI_QUICK_MODEL || 'gemini-3-flash-preview') }}
+          TA_OPENAI_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_OPENAI_VIP_MODEL || vars.TA_OPENAI_MODEL || 'gpt-5')) || (vars.TA_OPENAI_NORMAL_MODEL || vars.TA_OPENAI_QUICK_MODEL || 'gpt-5-mini') }}
+          TA_OPENAI_QUICK_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_OPENAI_VIP_QUICK_MODEL || vars.TA_OPENAI_QUICK_MODEL || 'gpt-5-mini')) || (vars.TA_OPENAI_NORMAL_QUICK_MODEL || vars.TA_OPENAI_QUICK_MODEL || 'gpt-5-mini') }}
         run: python run_signal.py --test-engines
 
       - name: List and probe Gemini models on the gateway
@@ -125,36 +127,28 @@ jobs:
           XAI_API_KEY: ${{ secrets.ONE_XAI_API_KEY }}
           GOOGLE_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          # 1xAi gateway: OpenAI and Grok use the OpenAI-compatible route (https://1xai.ir/v1).
           ONE_XAI_BASE_URL: ${{ vars.ONE_XAI_BASE_URL }}
           OPENAI_BASE_URL: ${{ vars.ONE_XAI_BASE_URL }}
-          # Claude uses the NATIVE Anthropic route, which is a different URL: https://1xai.ir/anthropic.
-          # Set the repo variable ANTHROPIC_BASE_URL to override. If it is unset and the key is a
-          # 1xai-* key, the 1xAi route is used automatically; a real Anthropic key keeps api.anthropic.com.
           ANTHROPIC_BASE_URL: ${{ vars.ANTHROPIC_BASE_URL || (startsWith(secrets.ANTHROPIC_API_KEY, '1xai-') && 'https://1xai.ir/anthropic') || '' }}
-          # Gemini goes through the gateway when its key starts with 1xai- (or TA_GEMINI_VIA_1XAI=true).
           TA_GEMINI_VIA_1XAI: ${{ vars.TA_GEMINI_VIA_1XAI }}
-          # TradingAgents v0.7.1 reads macro data from FRED by default.
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           NTFY_SERVER: ${{ vars.NTFY_SERVER }}
           TA_ASSET: ${{ github.event.inputs.asset || 'GOLD' }}
-          TA_TIMEFRAME: ${{ github.event.inputs.timeframe || '30m' }}
-          # true = run every engine and vote (about 4x the cost). Manual input wins, then the repo variable.
-          TA_RUN_ALL: ${{ github.event.inputs.run_all || vars.TA_RUN_ALL || 'false' }}
-          # Model names must exist in the provider catalog (1xAi: claude-sonnet-5, claude-haiku-4-5).
-          TA_CLAUDE_MODEL: ${{ vars.TA_CLAUDE_MODEL || 'claude-sonnet-5' }}
-          TA_CLAUDE_QUICK_MODEL: ${{ vars.TA_CLAUDE_QUICK_MODEL || 'claude-haiku-4-5' }}
-          TA_GROK_MODEL: ${{ vars.TA_GROK_MODEL }}
-          # Gemini 2.5 is not served by the gateway (HTTP 404). The 3-flash-preview models answered 200 in the usage log.
-          TA_GEMINI_MODEL: ${{ vars.TA_GEMINI_MODEL || 'gemini-3-flash-preview-thinking' }}
-          TA_GEMINI_QUICK_MODEL: ${{ vars.TA_GEMINI_QUICK_MODEL || 'gemini-3-flash-preview' }}
-          TA_OPENAI_MODEL: ${{ vars.TA_OPENAI_MODEL }}
-          TA_OPENAI_QUICK_MODEL: ${{ vars.TA_OPENAI_QUICK_MODEL }}
+          # timeframe input removed from UI: strategy internals decide micro/meso checks; stable base stays 30m.
+          TA_TIMEFRAME: "30m"
+          TA_PLAN: ${{ github.event.inputs.plan || 'NORMAL' }}
+          TA_SIGNAL_WINDOW_MINUTES: ${{ github.event.inputs.minutes || '30' }}
+          TA_STATELESS: "1"
+          TA_CLAUDE_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_CLAUDE_VIP_MODEL || vars.TA_CLAUDE_MODEL || 'claude-sonnet-5')) || (vars.TA_CLAUDE_NORMAL_MODEL || vars.TA_CLAUDE_QUICK_MODEL || 'claude-haiku-4-5') }}
+          TA_CLAUDE_QUICK_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_CLAUDE_VIP_QUICK_MODEL || vars.TA_CLAUDE_QUICK_MODEL || 'claude-haiku-4-5')) || (vars.TA_CLAUDE_NORMAL_QUICK_MODEL || vars.TA_CLAUDE_QUICK_MODEL || 'claude-haiku-4-5') }}
+          TA_GROK_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_GROK_VIP_MODEL || vars.TA_GROK_MODEL || 'grok-4')) || (vars.TA_GROK_NORMAL_MODEL || vars.TA_GROK_MODEL || 'grok-4') }}
+          TA_GEMINI_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_GEMINI_VIP_MODEL || vars.TA_GEMINI_MODEL || 'gemini-3-flash-preview-thinking')) || (vars.TA_GEMINI_NORMAL_MODEL || vars.TA_GEMINI_QUICK_MODEL || 'gemini-3-flash-preview') }}
+          TA_GEMINI_QUICK_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_GEMINI_VIP_QUICK_MODEL || vars.TA_GEMINI_QUICK_MODEL || 'gemini-3-flash-preview')) || (vars.TA_GEMINI_NORMAL_QUICK_MODEL || vars.TA_GEMINI_QUICK_MODEL || 'gemini-3-flash-preview') }}
+          TA_OPENAI_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_OPENAI_VIP_MODEL || vars.TA_OPENAI_MODEL || 'gpt-5')) || (vars.TA_OPENAI_NORMAL_MODEL || vars.TA_OPENAI_QUICK_MODEL || 'gpt-5-mini') }}
+          TA_OPENAI_QUICK_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_OPENAI_VIP_QUICK_MODEL || vars.TA_OPENAI_QUICK_MODEL || 'gpt-5-mini')) || (vars.TA_OPENAI_NORMAL_QUICK_MODEL || vars.TA_OPENAI_QUICK_MODEL || 'gpt-5-mini') }}
           TA_DEBATE_ROUNDS: "1"
           TA_RISK_ROUNDS: "1"
           TRADINGAGENTS_OUTPUT_LANGUAGE: Persian
           TRADINGAGENTS_NO_UPDATE_CHECK: "1"
-        # asset_runner.py runs run_signal.py once for a single asset (unchanged behaviour)
-        # and once per member for ALL_LIST, ALL_CRYPTO and ALL_FOREX, each with its own session gate.
         run: python asset_runner.py
