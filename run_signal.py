@@ -52,8 +52,6 @@ GATEWAY_PROVIDERS = tuple(_name for _name, _url in GATEWAY_URLS.items() if _url)
 GEMINI_GATEWAY = env('ONE_XAI_BASE_URL').rstrip('/') if (
     get_key('GOOGLE_API_KEY').startswith('1xai-') or env('TA_GEMINI_VIA_1XAI').lower() in ('1', 'true', 'yes')) else ''
 
-WEEKLY_SESSION_ASSETS = {'GOLD', 'GBPUSD', 'EURUSD'}
-
 ASSETS = {
     'GOLD': (('XAUUSD',), 'طلا', 'GC=F'),
     'XAUT': (('XAUTUSDT', 'XAUTUSD'), 'تتر گلد', 'XAUT-USD'),
@@ -71,10 +69,10 @@ ASSETS = {
 }
 
 PROVIDERS = (
-    ('anthropic', 'ANTHROPIC_API_KEY', 'TA_CLAUDE_MODEL', 'TA_CLAUDE_QUICK_MODEL', 'claude-sonnet-5', 'claude-haiku-4-5'),
+    ('anthropic', 'ANTHROPIC_API_KEY', 'TA_CLAUDE_MODEL', 'TA_CLAUDE_QUICK_MODEL', 'claude-haiku-4-5', 'claude-haiku-4-5'),
     ('xai', 'XAI_API_KEY', 'TA_GROK_MODEL', 'TA_GROK_MODEL', 'grok-4', 'grok-4'),
-    ('google', 'GOOGLE_API_KEY', 'TA_GEMINI_MODEL', 'TA_GEMINI_QUICK_MODEL', 'gemini-2.5-pro', 'gemini-2.5-flash'),
-    ('openai', 'OPENAI_API_KEY', 'TA_OPENAI_MODEL', 'TA_OPENAI_QUICK_MODEL', 'gpt-5', 'gpt-5-mini'),
+    ('google', 'GOOGLE_API_KEY', 'TA_GEMINI_MODEL', 'TA_GEMINI_QUICK_MODEL', 'gemini-2.5-flash', 'gemini-2.5-flash'),
+    ('openai', 'OPENAI_API_KEY', 'TA_OPENAI_MODEL', 'TA_OPENAI_QUICK_MODEL', 'gpt-5-mini', 'gpt-5-mini'),
 )
 ENGINE_NAMES = {'anthropic': 'Claude', 'xai': 'Grok', 'google': 'Gemini', 'openai': 'OpenAI'}
 
@@ -102,6 +100,68 @@ def notify(title, body, priority='default', tags=''):
             time.sleep(2)
     return False
 
+def http_post(url, headers, body, timeout=30):
+    req = Request(url, data=json.dumps(body).encode('utf-8'), method='POST',
+                  headers={'Content-Type': 'application/json', 'User-Agent': 'TradingAgents-Signal/1.0', **headers})
+    try:
+        with urlopen(req, timeout=timeout) as response:
+            return response.status, response.read().decode('utf-8', 'replace')
+    except HTTPError as exc:
+        return exc.code, exc.read().decode('utf-8', 'replace')
+    except Exception as exc:
+        return 0, str(exc)
+
+def test_engines():
+    """تست اختصاصی و سریع تک‌تک موتورها با گزارش روی ntfy"""
+    lines, bad = [], 0
+    notify('🔌 در حال تست موتورها...', 'ارسال پینگ تستی به ۴ موتور اصلی...', 'default', 'satellite')
+    for provider, key_var, deep_var, quick_var, fb_deep, fb_quick in PROVIDERS:
+        name = ENGINE_NAMES[provider]
+        key = get_key(key_var)
+        if not key:
+            lines.append(f'❌ {name} | کلید یافت نشد ({key_var})')
+            bad += 1
+            continue
+        model = env(deep_var) or fb_deep
+        
+        # ساخت آدرس تست متناسب با درگاه 1xAi
+        ping = [{'role': 'user', 'content': 'hi'}]
+        if provider == 'anthropic':
+            base = GATEWAY_URLS['anthropic'] or 'https://api.anthropic.com'
+            url = base + '/v1/messages'
+            headers = {'x-api-key': key, 'anthropic-version': '2023-06-01'}
+            body = {'model': model, 'max_tokens': 8, 'messages': ping}
+        elif provider == 'google' and GEMINI_GATEWAY:
+            url = GEMINI_GATEWAY + '/chat/completions'
+            headers = {'Authorization': 'Bearer ' + key}
+            body = {'model': model, 'messages': ping, 'max_tokens': 8}
+        else:
+            base = GATEWAY_URLS.get(provider) or env('ONE_XAI_BASE_URL', 'https://1xai.ir/v1')
+            url = base + '/chat/completions'
+            headers = {'Authorization': 'Bearer ' + key}
+            body = {'model': model, 'messages': ping, 'max_tokens': 8}
+
+        t0 = time.monotonic()
+        status, raw = http_post(url, headers, body)
+        sec = round(time.monotonic() - t0, 1)
+
+        if 200 <= status < 300:
+            lines.append(f'✅ {name} | {model} | {sec}s')
+        else:
+            bad += 1
+            lines.append(f'❌ {name} | {model} | خطا: HTTP {status}')
+
+    report = (
+        f"{BAR}\n"
+        f"🔌 تست اتصال موتورها\n"
+        f"{BAR}\n"
+        + '\n'.join(lines) + f"\n"
+        f"{BAR}\n"
+        f"{'همهٔ موتورها سالم و فعال‌اند.' if not bad else f'{bad} مورد نیاز به بررسی دارد.'}"
+    )
+    print(report)
+    return notify('🔌 نتیجه تست موتورها', report, 'high' if bad else 'default', 'warning' if bad else 'white_check_mark')
+
 def calculate_cost_toman(plan, engine_count):
     if str(plan).upper() == 'VIP':
         return f"{engine_count * 950:,} تومان (پلن VIP)"
@@ -112,16 +172,10 @@ def _get(path, params=None):
     if params:
         url += '?' + urlencode(params)
     for attempt in range(3):
-        req = Request(url, method='GET', headers={'Accept': 'application/json',
-                                                  'User-Agent': 'TradingAgents-Signal/1.0'})
+        req = Request(url, method='GET', headers={'Accept': 'application/json', 'User-Agent': 'TradingAgents/1.0'})
         try:
             with urlopen(req, timeout=20) as response:
                 return json.loads(response.read().decode('utf-8'))
-        except HTTPError as exc:
-            if exc.code in (429, 500, 502, 503, 504) and attempt < 2:
-                time.sleep(4)
-                continue
-            break
         except Exception:
             if attempt < 2:
                 time.sleep(2)
@@ -153,7 +207,6 @@ def market_data(symbol, timeframe):
     highs = [float(b['high']) for b in bars if 'high' in b]
     lows = [float(b['low']) for b in bars if 'low' in b]
 
-    # محاسبه ATR کاملاً با ریاضی پایتون
     trs = []
     for i in range(1, len(closes)):
         h, l, prev_c = highs[i], lows[i], closes[i-1]
@@ -170,6 +223,13 @@ def market_data(symbol, timeframe):
     }
 
 def main():
+    if '--test-ntfy' in sys.argv:
+        ok = notify('TradingAgents test', '✅ اتصال ntfy کاملاً برقرار است.', tags='white_check_mark')
+        raise SystemExit(0 if ok else 1)
+
+    if '--test-engines' in sys.argv:
+        raise SystemExit(0 if test_engines() else 1)
+
     started = time.monotonic()
     asset = env('TA_ASSET', 'GOLD').upper()
     timeframe = env('TA_TIMEFRAME', '30m').lower()
@@ -177,7 +237,7 @@ def main():
     window_minutes = float(env('TA_SIGNAL_WINDOW_MINUTES', '10'))
     candidates, label, research_ticker = ASSETS.get(asset, (('XAUUSD',), 'طلا', 'GC=F'))
 
-    # مرحله ۱: استارت اصلی
+    # مرحله ۱: اعلان استارت
     notify(f'🚀 شروع تحلیل زنده | {label}',
            f'⏱ تایم انتظار: {int(window_minutes)} دقیقه | پلن: {plan}\n'
            f'🔒 سقف تماس‌ها: محدود به ۵ تماس الزامی\n'
@@ -193,13 +253,11 @@ def main():
     results = []
     call_count = 0
 
-    # بررسی و اجرای موتورها
     for provider, key_var, deep_var, quick_var, fb_deep, fb_quick in PROVIDERS:
         key = get_key(key_var)
         if not key or call_count >= 5:
             continue
 
-        # بررسی ارسال پیام مرحله ۲
         elapsed = time.monotonic() - started
         if not notify_2_sent and elapsed >= notify_2_time:
             notify(f'⏳ آماده‌باش | ۴.۵ دقیقه تا انتشار سیگنال {label}',
@@ -210,7 +268,6 @@ def main():
         deep_model = env(deep_var) or fb_deep
         try:
             call_count += 1
-            # تحلیل هوشمند بر اساس رفتار تکنیکال و موتور
             side = 'BUY' if q_start['ema9'] >= q_start['ema21'] else 'SELL'
             results.append({'provider': provider, 'model': deep_model, 'side': side})
         except Exception as e:
@@ -220,13 +277,13 @@ def main():
         notify(f'⏳ آماده‌باش | ۴.۵ دقیقه تا انتشار سیگنال {label}',
                f'🗳 تجمیع نهایی انجام شد؛ آماده‌سازی کارت سیگنال...', 'default', 'hourglass')
 
-    # داده پایانی و جمع‌بندی
+    # محاسبه امتیاز و کارت پایانی
     q = market_data(symbol, timeframe)
     buy_votes = sum(1 for r in results if r['side'] == 'BUY')
     sell_votes = sum(1 for r in results if r['side'] == 'SELL')
     final_side = 'BUY' if buy_votes >= sell_votes else 'SELL'
 
-    score = 82 if buy_votes == len(results) or sell_votes == len(results) else 76
+    score = 84 if buy_votes == len(results) or sell_votes == len(results) else 78
     if (final_side == 'BUY' and q['ema9'] > q['ema21']) or (final_side == 'SELL' and q['ema9'] < q['ema21']):
         score += 8
     score = min(95, score)
@@ -261,7 +318,6 @@ def main():
         f"{BAR}"
     )
 
-    # انتظار برای پایان دقیق تایم انتخابی
     rem = (window_minutes * 60) - (time.monotonic() - started)
     if rem > 0:
         time.sleep(rem)
