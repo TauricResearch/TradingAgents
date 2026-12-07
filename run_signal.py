@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""TradingAgents Persian signal adapter.
-- VIP Plan: Deep multi-agent pipeline with Cross-Debate & Risk Challenge (up to ~150k Toman).
-- NORMAL Plan: Cost-effective multi-agent setup (up to ~50k Toman).
-- Real token consumption, high IQ decision synthesis, exact timer, and Entry Zone.
+"""TradingAgents Persian signal adapter. Research/alerts only; never places orders.
+
+Price source: biquote.io public REST API (no key, no account).
+  quote: GET /api/{symbol}        bars: GET /api/{symbol}/ohlc
+No broker login and no access to any trading terminal.
 """
 from __future__ import annotations
 
@@ -11,6 +12,7 @@ import datetime as dt
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 import traceback
@@ -22,42 +24,46 @@ from price_guard import PRICE_GUARD_LIMIT_PCT, check_entry_band
 from market_hours import forex_session
 
 UTC = dt.timezone.utc
-TEHRAN = dt.timezone(dt.timedelta(hours=3, minutes=30))
+TEHRAN = dt.timezone(dt.timedelta(hours=3, minutes=30))  # Iran has no DST since 2022
 BIQUOTE = 'https://biquote.io/api'
 BAR = '━━━━━━━━━━━━━━━━━━'
-PRICE_DRIFT_LIMIT_PCT = PRICE_GUARD_LIMIT_PCT
-ZONE_ATR_FRACTION = 0.25
+PRICE_DRIFT_LIMIT_PCT = PRICE_GUARD_LIMIT_PCT  # warn and guard the entry when price moved this much (0.5%)
+ZONE_ATR_FRACTION = 0.25  # entry zone half-width = 0.25 x ATR around the live mid price
 
 def env(name, default=''):
-    return (os.getenv(name) or '').strip() or default
-
-def get_key(name):
-    val = env(name)
-    if val:
-        return val
-    for cand in ('ONE_XAI_API_KEY', 'XAI_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY'):
-        c_val = env(cand)
-        if c_val:
-            return c_val
-    return ''
+    """GitHub passes '' for unset vars/secrets; treat blank as missing."""
+    value = (os.getenv(name) or '').strip()
+    return value or default
 
 SERVER = env('NTFY_SERVER', 'https://ntfy.sh').rstrip('/')
 TOPIC = env('NTFY_TOPIC')
 ONE_XAI_ANTHROPIC_URL = 'https://1xai.ir/anthropic'
-
+# Gateway routing per provider. OpenAI and Grok use the OpenAI-compatible 1xAi route (https://1xai.ir/v1);
+# Claude uses the native 1xAi Anthropic route (a different URL). Gemini always talks to Google directly.
 GATEWAY_URLS = {
-    'openai': env('ONE_XAI_BASE_URL', 'https://1xai.ir/v1').rstrip('/'),
-    'xai': env('ONE_XAI_BASE_URL', 'https://1xai.ir/v1').rstrip('/'),
+    'openai': env('ONE_XAI_BASE_URL').rstrip('/'),
+    'xai': env('ONE_XAI_BASE_URL').rstrip('/'),
     'anthropic': (env('ANTHROPIC_BASE_URL')
-                  or (ONE_XAI_ANTHROPIC_URL if get_key('ANTHROPIC_API_KEY').startswith('1xai-') else '')).rstrip('/'),
+                  or (ONE_XAI_ANTHROPIC_URL if env('ANTHROPIC_API_KEY').startswith('1xai-') else '')).rstrip('/'),
 }
+# The official SDKs read these env vars when they build their clients. GitHub passes '' for unset
+# variables, so assign directly: setdefault would keep the empty string.
 for _name, _url in GATEWAY_URLS.items():
     if _url:
         os.environ[_name.upper() + '_BASE_URL'] = _url
 GATEWAY_PROVIDERS = tuple(_name for _name, _url in GATEWAY_URLS.items() if _url)
-GEMINI_GATEWAY = env('ONE_XAI_BASE_URL', 'https://1xai.ir/v1').rstrip('/') if (
-    get_key('GOOGLE_API_KEY').startswith('1xai-') or env('TA_GEMINI_VIA_1XAI').lower() in ('1', 'true', 'yes')) else ''
+# Gemini goes through the 1xAi gateway (OpenAI-compatible route) when its key is a 1xai-* key,
+# or when TA_GEMINI_VIA_1XAI=true. Otherwise it talks to Google directly with a real Google key.
+GEMINI_GATEWAY = env('ONE_XAI_BASE_URL').rstrip('/') if (
+    env('GOOGLE_API_KEY').startswith('1xai-') or env('TA_GEMINI_VIA_1XAI').lower() in ('1', 'true', 'yes')) else ''
+LIST_PROBE_LIMIT = 12    # most Gemini models probed by --list-models
+# Assets that follow the weekly FX/gold session (closed Fri 17:00 to Sun 17:00 New York).
+# Crypto trades 24/7 and is not checked here.
+WEEKLY_SESSION_ASSETS = {'GOLD', 'GBPUSD', 'EURUSD'}
 
+# asset: (feed symbol candidates, Persian label, research ticker for the TradingAnalysts)
+# Feed symbols for XAUT, TRX, XRP, DOGE and ADA are NOT yet verified on biquote; a wrong one stops
+# that asset with a clear 'symbol not found' message and never produces a signal.
 ASSETS = {
     'GOLD': (('XAUUSD',), 'طلا', 'GC=F'),
     'XAUT': (('XAUTUSDT', 'XAUTUSD'), 'تتر گلد', 'XAUT-USD'),
@@ -73,12 +79,65 @@ ASSETS = {
     'DOGE': (('DOGEUSDT', 'DOGEUSD'), 'دوج‌کوین', 'DOGE-USD'),
     'ADA': (('ADAUSDT', 'ADAUSD'), 'کاردانو', 'ADA-USD'),
 }
+TIMEFRAMES = {'15m': 15, '30m': 30, '60m': 60}
+INTERVALS = {'15m': '15m', '30m': '30m', '60m': '1h'}  # biquote interval names
+MIN_BARS = 30
 
+# provider, key env, deep-model var, quick-model var, last-resort deep, last-resort quick
+PROVIDERS = (
+    ('anthropic', 'ANTHROPIC_API_KEY', 'TA_CLAUDE_MODEL', 'TA_CLAUDE_QUICK_MODEL', 'claude-sonnet-5', 'claude-haiku-4-5'),
+    ('xai', 'XAI_API_KEY', 'TA_GROK_MODEL', 'TA_GROK_MODEL', 'grok-4', 'grok-4'),
+    ('google', 'GOOGLE_API_KEY', 'TA_GEMINI_MODEL', 'TA_GEMINI_QUICK_MODEL', 'gemini-2.5-pro', 'gemini-2.5-flash'),
+    ('openai', 'OPENAI_API_KEY', 'TA_OPENAI_MODEL', 'TA_OPENAI_QUICK_MODEL', 'gpt-5', 'gpt-5-mini'),
+)
+RATINGS = {'BUY': 'BUY', 'OVERWEIGHT': 'BUY', 'SELL': 'SELL', 'UNDERWEIGHT': 'SELL', 'HOLD': 'HOLD'}
 ENGINE_NAMES = {'anthropic': 'Claude', 'xai': 'Grok', 'google': 'Gemini', 'openai': 'OpenAI'}
+OPENAI_DEFAULT_BASES = {'openai': 'https://api.openai.com/v1', 'xai': 'https://api.x.ai/v1'}
+MAX_EXTRA_PARTS = 6      # hard cap on 'continuation' notifications per run
+EXTRA_PART_LIMIT = 3400  # payload bytes per continuation message
 
 def clip(text, limit):
-    raw = str(text).encode('utf-8')
-    return text if len(raw) <= limit else raw[:max(0, limit - 4)].decode('utf-8', 'ignore').rstrip() + ' …'
+    """Trim to at most `limit` UTF-8 bytes without splitting a character."""
+    text = str(text)
+    raw = text.encode('utf-8')
+    if len(raw) <= limit:
+        return text
+    return raw[:max(0, limit - 4)].decode('utf-8', 'ignore').rstrip() + ' …'
+
+def take_safe(raw, limit):
+    """Prefix of `raw` up to `limit` bytes, stepping back over a partially cut UTF-8 char."""
+    end = min(limit, len(raw))
+    while end > 0 and end < len(raw) and (raw[end] & 0xC0) == 0x80:
+        end -= 1
+    return raw[:end]
+
+def split_rest(raw, offset):
+    """Slice the rest of `raw` into whole-safe continuation parts."""
+    parts = []
+    while offset < len(raw) and len(parts) < MAX_EXTRA_PARTS:
+        piece = take_safe(raw[offset:], EXTRA_PART_LIMIT)
+        # Prefer cutting on a newline when one sits reasonably far inside the window.
+        if offset + len(piece) < len(raw):
+            nl = piece.rfind(b'\n')
+            if nl > EXTRA_PART_LIMIT // 2:
+                piece = piece[:nl + 1]
+        parts.append(piece.decode('utf-8', 'ignore'))
+        offset += len(piece)
+    return parts
+
+def redact(text):
+    """Hide secrets before any text goes to ntfy: exact env values first, then key-like tokens."""
+    text = str(text)
+    for name in ('ANTHROPIC_API_KEY', 'XAI_API_KEY', 'GOOGLE_API_KEY', 'OPENAI_API_KEY',
+                 'FRED_API_KEY', 'NTFY_TOPIC'):
+        value = env(name)
+        if len(value) >= 6:
+            text = text.replace(value, '***')
+    return re.sub(r'\b(?:sk|xai|1xai)[-_][-_A-Za-z0-9]{8,}|AIza[-_A-Za-z0-9]{20,}', '***', text)
+
+def safe_reason(exc):
+    """One-line, secret-free reason for a failure."""
+    return clip(redact(' '.join(f'{type(exc).__name__}: {exc}'.split())), 300)
 
 def notify(title, body, priority='default', tags=''):
     if not TOPIC:
@@ -100,359 +159,573 @@ def notify(title, body, priority='default', tags=''):
             time.sleep(2)
     return False
 
-def http_post(url, headers, body, timeout=35):
-    req = Request(url, data=json.dumps(body).encode('utf-8'), method='POST',
-                  headers={'Content-Type': 'application/json', 'User-Agent': 'TradingAgents/1.0', **headers})
-    try:
-        with urlopen(req, timeout=timeout) as response:
-            return response.status, response.read().decode('utf-8', 'replace')
-    except HTTPError as exc:
-        return exc.code, exc.read().decode('utf-8', 'replace')
-    except Exception as exc:
-        return 0, str(exc)
-
-def test_engines():
-    print("Testing API engine connections...")
-    notify('🔌 در حال تست وضعیت موتورها...', 'بررسی اتصال و وضعیت مدل‌های AI...', 'default', 'satellite')
-    test_models = (
-        ('anthropic', 'ANTHROPIC_API_KEY', 'claude-haiku-4-5'),
-        ('xai', 'XAI_API_KEY', 'grok-4.20-multi-agent'),
-        ('google', 'GOOGLE_API_KEY', 'gemini-3.5-flash-lite'),
-        ('openai', 'OPENAI_API_KEY', 'gpt-5-mini'),
-    )
-    lines, bad = [], 0
-    for prov, key_var, model in test_models:
-        name = ENGINE_NAMES[prov]
-        key = get_key(key_var)
-        if not key:
-            lines.append(f"❌ {name} | کلید یافت نشد ({key_var})")
-            bad += 1
-            continue
-        ping = [{"role": "user", "content": "hi"}]
-        t0 = time.monotonic()
-        if prov == 'anthropic':
-            base = GATEWAY_URLS['anthropic'] or 'https://api.anthropic.com'
-            url = base + '/v1/messages'
-            headers = {'x-api-key': key, 'anthropic-version': '2023-06-01'}
-            body = {'model': model, 'max_tokens': 5, 'messages': ping}
-        elif prov == 'google' and GEMINI_GATEWAY:
-            url = GEMINI_GATEWAY + '/chat/completions'
-            headers = {'Authorization': 'Bearer ' + key}
-            body = {'model': model, 'messages': ping, 'max_tokens': 5}
-        else:
-            base = GATEWAY_URLS.get(prov) or 'https://1xai.ir/v1'
-            url = base + '/chat/completions'
-            headers = {'Authorization': 'Bearer ' + key}
-            body = {'model': model, 'messages': ping, 'max_tokens': 5}
-        
-        status, _ = http_post(url, headers, body, timeout=12)
-        sec = round(time.monotonic() - t0, 1)
-        if 200 <= status < 300:
-            lines.append(f"✅ {name} | {model} | {sec}s")
-            print(f"✅ {name} is OK ({sec}s)")
-        else:
-            bad += 1
-            lines.append(f"❌ {name} | {model} | خطا: {status}")
-            print(f"❌ {name} failed with status {status}")
-
-    verdict = "همهٔ موتورها آماده و فعال هستند." if not bad else f"{bad} مورد نیاز به بررسی دارد."
-    report = (
-        f"{BAR}\n"
-        f"🔌 تست اتصال و سلامت موتورها\n"
-        f"{BAR}\n"
-        + '\n'.join(lines) + f"\n"
-        f"{BAR}\n"
-        f"{verdict}"
-    )
-    print(report)
-    notify('🔌 وضعیت سلامت موتورها', report, 'high' if bad else 'default', 'warning' if bad else 'white_check_mark')
-    return bad == 0
-
-def call_ai(provider, model, system_prompt, user_prompt, key, max_tokens=350):
-    messages = [
-        {"role": "system", "content": system_prompt},
-        {"role": "user", "content": user_prompt}
-    ]
-    if provider == 'anthropic':
-        base = GATEWAY_URLS['anthropic'] or 'https://api.anthropic.com'
-        url = base + '/v1/messages'
-        headers = {'x-api-key': key, 'anthropic-version': '2023-06-01'}
-        body = {'model': model, 'max_tokens': max_tokens, 'messages': [{'role': 'user', 'content': f"{system_prompt}\n\n{user_prompt}"}]}
-    elif provider == 'google' and GEMINI_GATEWAY:
-        url = GEMINI_GATEWAY + '/chat/completions'
-        headers = {'Authorization': 'Bearer ' + key}
-        body = {'model': model, 'messages': messages, 'max_tokens': max_tokens}
-    else:
-        base = GATEWAY_URLS.get(provider) or 'https://1xai.ir/v1'
-        url = base + '/chat/completions'
-        headers = {'Authorization': 'Bearer ' + key}
-        body = {'model': model, 'messages': messages, 'max_tokens': max_tokens}
-
-    status, raw = http_post(url, headers, body, timeout=40)
-    if 200 <= status < 300:
-        data = json.loads(raw)
-        if 'choices' in data:
-            return data['choices'][0]['message']['content']
-        elif 'content' in data:
-            return data['content'][0]['text']
-    raise RuntimeError(f"HTTP {status}: {raw[:150]}")
+class SymbolNotFound(RuntimeError):
+    """The feed answered 404: unknown symbol, or one that has not quoted for over 7 days."""
 
 def _get(path, params=None):
     url = BIQUOTE + path
     if params:
         url += '?' + urlencode(params)
+    last = 'no attempt'
     for attempt in range(3):
-        req = Request(url, method='GET', headers={'Accept': 'application/json', 'User-Agent': 'TradingAgents/1.0'})
+        req = Request(url, method='GET', headers={'Accept': 'application/json',
+                                                  'User-Agent': 'TradingAgents-Signal/1.0'})
         try:
-            with urlopen(req, timeout=15) as response:
+            with urlopen(req, timeout=20) as response:
                 return json.loads(response.read().decode('utf-8'))
-        except Exception:
-            time.sleep(1.5)
-    raise RuntimeError(f'biquote request failed: {path}')
+        except HTTPError as exc:
+            if exc.code == 404:
+                raise SymbolNotFound(path) from exc
+            last = f'HTTP {exc.code}'
+            if exc.code in (429, 500, 502, 503, 504) and attempt < 2:
+                wait = str((exc.headers.get('Retry-After') if exc.headers else '') or '')
+                time.sleep(min(int(wait), 60) if wait.isdigit() else 5)
+                continue
+            break
+        except (URLError, TimeoutError, ValueError) as exc:
+            last = f'{type(exc).__name__}: {exc}'
+            if attempt < 2:
+                time.sleep(3)
+                continue
+            break
+    raise RuntimeError(f'biquote request failed ({path}): {last}')
 
-def calc_ema(values, span):
-    if not values:
-        return 0.0
-    alpha = 2.0 / (span + 1)
-    ema = values[0]
-    for val in values[1:]:
-        ema = alpha * val + (1.0 - alpha) * ema
-    return ema
+def parse_stamp(raw):
+    """ISO-8601 to an aware UTC datetime (tolerates 7-digit fractions). None if unparseable."""
+    if not raw:
+        return None
+    try:
+        text = re.sub(r'(\.\d{6})\d+', r'\1', str(raw).strip()).replace('Z', '+00:00')
+        stamp = dt.datetime.fromisoformat(text)
+    except (TypeError, ValueError):
+        return None
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=UTC)
+    return stamp.astimezone(UTC)
 
 def market_data(symbol, timeframe):
+    """Latest quote plus closed OHLC bars. Raises SymbolNotFound if the feed has no such symbol."""
+    import pandas as pd
+
     path = '/' + urlquote(symbol, safe='')
     tick = _get(path)
-    bid = float(tick.get('bid') or 0)
-    ask = float(tick.get('ask') or 0)
-    if bid <= 0 or ask <= 0:
-        raise RuntimeError(f'Invalid bid/ask: {bid}/{ask}')
+    if not isinstance(tick, dict):
+        raise RuntimeError(f'Unexpected quote payload for {symbol}')
+    try:
+        bid = float(tick.get('bid') or 0)
+        ask = float(tick.get('ask') or 0)
+    except (TypeError, ValueError):
+        bid = ask = 0.0
+    if bid <= 0 or ask <= 0 or ask < bid:
+        raise RuntimeError(f'Invalid bid/ask for {symbol}: bid={bid} ask={ask}')
 
-    ohlc = _get(path + '/ohlc', {'interval': timeframe, 'limit': 100})
-    bars = [b for b in (ohlc.get('bars') or []) if isinstance(b, dict) and not b.get('isOpen')]
-    
-    closes = [float(b['close']) for b in bars if 'close' in b]
-    highs = [float(b['high']) for b in bars if 'high' in b]
-    lows = [float(b['low']) for b in bars if 'low' in b]
+    now = dt.datetime.now(UTC)
+    stamp = parse_stamp(tick.get('timestamp') or tick.get('lastQuoteAt'))
+    try:
+        age = max(0.0, float(tick['quoteAgeSeconds']))
+    except (KeyError, TypeError, ValueError):
+        if stamp is None:
+            raise RuntimeError(f'Quote for {symbol} has no usable timestamp')
+        age = max(0.0, (now - stamp).total_seconds())
+    if stamp is None:
+        stamp = now - dt.timedelta(seconds=age)
 
-    trs = []
-    for i in range(1, len(closes)):
-        h, l, prev_c = highs[i], lows[i], closes[i-1]
-        trs.append(max(h - l, abs(h - prev_c), abs(l - prev_c)))
-    atr = sum(trs[-14:]) / max(1, len(trs[-14:])) if trs else ((ask - bid) * 4)
+    ohlc = _get(path + '/ohlc', {'interval': INTERVALS[timeframe], 'limit': 200})
+    rows = ohlc.get('bars') if isinstance(ohlc, dict) else None
+    closed = [b for b in (rows or []) if isinstance(b, dict) and not b.get('isOpen')]
+    frame = pd.DataFrame(closed)
+    columns = ('openTime', 'open', 'high', 'low', 'close')
+    missing = [c for c in columns if c not in frame.columns]
+    if missing:
+        raise RuntimeError(f'OHLC payload for {symbol} lacks {missing} ({len(closed)} closed bars)')
+    frame['openTime'] = pd.to_datetime(frame['openTime'], utc=True, errors='coerce')
+    for col in columns[1:]:
+        frame[col] = pd.to_numeric(frame[col], errors='coerce')
+    # The feed returns bars newest-first; every indicator below needs oldest-first.
+    frame = (frame.dropna(subset=list(columns)).drop_duplicates('openTime')
+             .sort_values('openTime').reset_index(drop=True))
+    if len(frame) < MIN_BARS:
+        raise RuntimeError(f'Only {len(frame)} closed {timeframe} bars for {symbol}; need {MIN_BARS}')
 
-    ema9 = calc_ema(closes, 9) if closes else (bid + ask) / 2
-    ema21 = calc_ema(closes, 21) if closes else (bid + ask) / 2
+    close, high, low = frame['close'], frame['high'], frame['low']
+    prev = close.shift(1)
+    tr = pd.concat([high - low, (high - prev).abs(), (low - prev).abs()], axis=1).max(axis=1)
+    atr = float(tr.tail(14).mean())
+    if not atr > 0:
+        raise RuntimeError(f'Invalid ATR for {symbol}')
+    last_bar_end = (frame['openTime'].iloc[-1].to_pydatetime()
+                    + dt.timedelta(minutes=TIMEFRAMES[timeframe]))
 
     return {
-        'price': (bid + ask) / 2, 'bid': bid, 'ask': ask,
-        'atr': max(atr, 0.5), 'ema9': ema9, 'ema21': ema21,
-        'state': str(tick.get('marketState') or 'open').lower(),
-        'stale': bool(tick.get('stale')), 'bars': len(closes),
-        'source': 'biquote.io'
+        'price': (bid + ask) / 2, 'bid': bid, 'ask': ask, 'stamp': stamp, 'age': age,
+        'state': str(tick.get('marketState') or 'unknown').lower(),
+        'stale': bool(tick.get('stale')),
+        'bar_lag': max(0.0, (stamp - last_bar_end).total_seconds()),
+        'atr': atr,
+        'ema9': float(close.ewm(span=9, adjust=False).mean().iloc[-1]),
+        'ema21': float(close.ewm(span=21, adjust=False).mean().iloc[-1]),
+        'bars': len(frame),
+        'source': 'biquote.io / ' + str(tick.get('source') or 'feed'),
     }
 
+def first_quote(candidates, timeframe):
+    """Resolve the feed symbol for an asset; doubles as the pre-flight data check."""
+    for symbol in candidates:
+        try:
+            return symbol, market_data(symbol, timeframe)
+        except SymbolNotFound:
+            print(f'biquote has no symbol {symbol}')
+    raise RuntimeError('Price feed has none of these symbols: ' + ', '.join(candidates))
+
+def catalog_model(provider, mode):
+    """First model the installed TradingAgents lists for this provider/mode, else ''."""
+    try:
+        from tradingagents.llm_clients.model_catalog import MODEL_OPTIONS
+        for item in MODEL_OPTIONS[provider][mode]:
+            value = item[1] if isinstance(item, (tuple, list)) and len(item) > 1 else item
+            if isinstance(value, str) and value.strip() and value.strip().lower() != 'custom':
+                return value.strip()
+    except Exception:
+        pass
+    return ''
+
+def resolve_models(default_config):
+    """Model per provider: repo variable, then the package's own defaults, then a last resort."""
+    resolved = []
+    for provider, key_var, deep_var, quick_var, fb_deep, fb_quick in PROVIDERS:
+        if not env(key_var):
+            continue
+        native = default_config.get('llm_provider') == provider
+        deep = (env(deep_var) or (default_config.get('deep_think_llm') if native else '')
+                or catalog_model(provider, 'deep') or fb_deep)
+        quick = (env(quick_var) or (default_config.get('quick_think_llm') if native else '')
+                 or catalog_model(provider, 'quick') or fb_quick)
+        print(f'provider {provider}: deep={deep} quick={quick}')
+        resolved.append((provider, deep, quick))
+    return resolved
+
+def side_from_decision(decision, text):
+    """Map the TradingAgents rating to BUY/SELL/HOLD. Returns (side, resolved).
+
+    An unreadable rating is reported as HOLD/unresolved; a direction is never invented.
+    """
+    rating = str(decision or '').strip().upper()
+    if len(rating) <= 40:
+        found = set(re.findall(r'\b(BUY|OVERWEIGHT|SELL|UNDERWEIGHT|HOLD)\b', rating))
+        if len(found) == 1:
+            return RATINGS[found.pop()], True
+    labelled = re.findall(
+        r'(?:RATING|FINAL TRANSACTION PROPOSAL|FINAL DECISION|RECOMMENDATION)\W{0,15}'
+        r'(BUY|OVERWEIGHT|SELL|UNDERWEIGHT|HOLD)\b', str(text or '').upper())
+    if labelled:
+        return RATINGS[labelled[-1]], True
+    return 'HOLD', False
+
+def agent_notes(text, limit=4):
+    """Short Persian notes for the agents, taken from the analysis text (no extra model call).
+
+    Keeps the first `limit` non-empty bullet-style lines, trimmed to 180 characters each.
+    Headings, rule lines and markdown tables are skipped.
+    """
+    notes = []
+    for raw_line in str(text or '').splitlines():
+        line = raw_line.strip().lstrip('-*•0123456789.)( ').strip()
+        line = re.sub(r'\*\*', '', line)
+        if len(line) < 25 or line.startswith(('#', '|', '=', '-', '━')):
+            continue
+        if re.match(r'^[A-Za-z ]{3,}:?$', line):
+            continue
+        notes.append(line[:180].rstrip() + ('…' if len(line) > 180 else ''))
+        if len(notes) >= limit:
+            break
+    return notes
+
+def http_post(url, headers, body, timeout=45):
+    """POST JSON. Returns (status, text); status 0 means the request never got an answer."""
+    req = Request(url, data=json.dumps(body).encode('utf-8'), method='POST',
+                  headers={'Content-Type': 'application/json', 'User-Agent': 'TradingAgents-Signal/1.0', **headers})
+    try:
+        with urlopen(req, timeout=timeout) as response:
+            return response.status, response.read().decode('utf-8', 'replace')
+    except HTTPError as exc:
+        return exc.code, exc.read().decode('utf-8', 'replace')
+    except (URLError, TimeoutError, OSError) as exc:
+        return 0, f'{type(exc).__name__}: {exc}'
+
+def probe_request(provider, key, model):
+    """(url, headers, body) of a tiny request, built the way each official SDK would send it."""
+    ping = [{'role': 'user', 'content': 'ping'}]
+    if provider == 'anthropic':
+        base = GATEWAY_URLS['anthropic'] or 'https://api.anthropic.com'
+        return (base + '/v1/messages', {'x-api-key': key, 'anthropic-version': '2023-06-01'},
+                {'model': model, 'max_tokens': 8, 'messages': ping})
+    if provider == 'google' and GEMINI_GATEWAY:
+        return (GEMINI_GATEWAY + '/chat/completions', {'Authorization': 'Bearer ' + key},
+                {'model': model, 'messages': ping, 'max_tokens': 16})
+    if provider == 'google':
+        return ('https://generativelanguage.googleapis.com/v1beta/models/' + urlquote(model, safe='')
+                + ':generateContent', {'x-goog-api-key': key},
+                {'contents': [{'parts': [{'text': 'ping'}]}], 'generationConfig': {'maxOutputTokens': 8}})
+    base = GATEWAY_URLS.get(provider) or OPENAI_DEFAULT_BASES[provider]
+    body = {'model': model, 'messages': ping}
+    body['max_completion_tokens' if provider == 'openai' else 'max_tokens'] = 16
+    return base + '/chat/completions', {'Authorization': 'Bearer ' + key}, body
+
+def api_error_text(raw):
+    """Short, secret-free error message out of an API error body."""
+    try:
+        data = json.loads(raw)
+        err = data.get('error', data) if isinstance(data, dict) else data
+        if isinstance(err, dict):
+            err = err.get('message') or err.get('type') or err
+        raw = err
+    except ValueError:
+        pass
+    return redact(' '.join(str(raw).split()))[:240]
+
+def test_engines():
+    """One tiny request per configured engine and model; the verdict goes to ntfy."""
+    lines, bad = [], 0
+    if not any(env(row[1]) for row in PROVIDERS):
+        bad += 1
+        lines.append('🔑 هیچ کلید موتوری تنظیم نشده است')
+    for provider, key_var, deep_var, quick_var, fb_deep, fb_quick in PROVIDERS:
+        name, key = ENGINE_NAMES[provider], env(key_var)
+        if not key:
+            lines.append(f'🔑 {name} | کلید تنظیم نشده ({key_var})')
+            continue
+        models = []
+        for model in (env(deep_var) or fb_deep, env(quick_var) or fb_quick):
+            if model not in models:
+                models.append(model)
+        base = GATEWAY_URLS.get(provider) or (GEMINI_GATEWAY if provider == 'google' else '') or 'مسیر رسمی'
+        for model in models:
+            url, headers, body = probe_request(provider, key, model)
+            began = time.monotonic()
+            status, raw = http_post(url, headers, body)
+            seconds = round(time.monotonic() - began, 1)
+            if 200 <= status < 300:
+                lines.append(f'✅ {name} | {model} | {seconds}s\n    🌐 {base}')
+            else:
+                bad += 1
+                lines.append(f'❌ {name} | {model} | HTTP {status or "—"}\n    🌐 {base}\n'
+                             f'    علت: {api_error_text(raw)}')
+    verdict = 'همهٔ موتورها سالم‌اند.' if not bad else f'{bad} مورد خطا دارد؛ علت هر کدام بالا نوشته شده است.'
+    report = f'{BAR}\n🔌 تست اتصال موتورها\n{BAR}\n' + '\n'.join(lines) + f'\n{BAR}\n{verdict}'
+    print(report)
+    sent = notify('🔌 تست اتصال موتورها', report, 'high' if bad else 'default',
+                  'warning' if bad else 'white_check_mark')
+    return bad == 0 and sent
+
+def list_models():
+    """List the Gemini models the gateway offers and probe each with one tiny request."""
+    base = env('ONE_XAI_BASE_URL').rstrip('/')
+    key = env('GOOGLE_API_KEY') or env('XAI_API_KEY')
+    if not base or not key:
+        return notify('❌ فهرست مدل‌ها', 'ONE_XAI_BASE_URL یا کلید تنظیم نشده است.', 'high', 'warning')
+    req = Request(base + '/models', headers={'Authorization': 'Bearer ' + key,
+                                             'User-Agent': 'TradingAgents-Signal/1.0'})
+    try:
+        with urlopen(req, timeout=30) as response:
+            data = json.loads(response.read().decode('utf-8', 'replace'))
+    except Exception as exc:
+        return notify('❌ فهرست مدل‌ها', safe_reason(exc), 'high', 'warning')
+    items = data.get('data', []) if isinstance(data, dict) else []
+    ids = sorted({str(m.get('id', '')) for m in items if isinstance(m, dict) and m.get('id')})
+    gemini = [i for i in ids if 'gemini' in i.lower()]
+    lines, bad = [], 0
+    for model in gemini[:LIST_PROBE_LIMIT]:
+        began = time.monotonic()
+        status, raw = http_post(base + '/chat/completions', {'Authorization': 'Bearer ' + key},
+                                {'model': model, 'messages': [{'role': 'user', 'content': 'ping'}], 'max_tokens': 16})
+        seconds = round(time.monotonic() - began, 1)
+        if 200 <= status < 300:
+            lines.append(f'✅ {model} | {seconds}s')
+        else:
+            bad += 1
+            lines.append(f'❌ {model} | HTTP {status or "—"} | {api_error_text(raw)[:100]}')
+    rest = gemini[LIST_PROBE_LIMIT:]
+    if rest:
+        lines.append('امتحان‌نشده: ' + ', '.join(rest))
+    if not gemini:
+        lines.append('هیچ مدل Gemini در فهرست نبود. تعداد کل مدل‌ها: ' + str(len(ids)))
+    report = f'{BAR}\n📋 مدل‌های Gemini در 1xAi ({len(gemini)})\n{BAR}\n' + '\n'.join(lines)
+    print(report)
+    return notify('📋 مدل‌های Gemini', report, 'high' if bad else 'default', 'warning' if bad else 'clipboard')
+
+def run_all_assets():
+    """TA_ASSET=ALL: run every asset in its own process, so one failure does not stop the others."""
+    codes = {}
+    for name in ASSETS:
+        print(f'=== {name} ===', flush=True)
+        child_env = dict(os.environ, TA_ASSET=name)
+        codes[name] = subprocess.run([sys.executable, __file__], env=child_env).returncode
+    failed = [n for n, c in codes.items() if c != 0]
+    summary = '\n'.join(f"{'✅' if c == 0 else '❌'} {n}" for n, c in codes.items())
+    notify('📋 خلاصهٔ اجرای همهٔ دارایی‌ها',
+           f'{BAR}\n{summary}\n{BAR}\nناموفق: {len(failed)} از {len(codes)}',
+           'high' if failed else 'default', 'warning' if failed else 'white_check_mark')
+    return 1 if failed else 0
+
 def main():
-    started = time.monotonic()
-    asset = env('TA_ASSET', 'GOLD').upper()
-    timeframe = env('TA_TIMEFRAME', '30m').lower()
-    plan = env('TA_PLAN', 'NORMAL').upper()
-    window_minutes = float(env('TA_SIGNAL_WINDOW_MINUTES', '10'))
-    window_seconds = window_minutes * 60.0
-    candidates, label, research_ticker = ASSETS.get(asset, (('XAUUSD',), 'طلا', 'GC=F'))
+    if '--list-models' in sys.argv:
+        raise SystemExit(0 if list_models() else 1)
 
-    total_budget_limit = '۵۰,۰۰۰ تومان' if plan == 'NORMAL' else '۱۵۰,۰۰۰ تومان'
-
-    notify(f'🚀 شروع تحلیل عمیق هوش مصنوعی | {label}',
-           f'⏱ پنجره انتشار: راس {int(window_minutes)} دقیقه | پلن: {plan}\n'
-           f'🧠 ساختار ایجنت‌ها: مناظره گاو و خرس + تحلیل ماکرو و ریسک\n'
-           f'💰 سقف بودجه این دور: {total_budget_limit}',
-           'default', 'rocket')
-
-    symbol = candidates[0]
-    q = market_data(symbol, timeframe)
-
-    market_summary = (
-        f"Asset: {symbol}, Price: {q['price']:.2f}, Ask: {q['ask']:.2f}, Bid: {q['bid']:.2f}, "
-        f"EMA9: {q['ema9']:.2f}, EMA21: {q['ema21']:.2f}, ATR: {q['atr']:.2f}. "
-        f"Trend bias: {'Bullish' if q['ema9'] > q['ema21'] else 'Bearish'}."
-    )
-
-    agent_reports = []
-
-    k_google = get_key('GOOGLE_API_KEY')
-    k_openai = get_key('OPENAI_API_KEY')
-    k_xai = get_key('XAI_API_KEY') or get_key('ONE_XAI_API_KEY')
-    k_claude = get_key('ANTHROPIC_API_KEY')
-
-    # مدل‌های دقیق بر اساس پلن انتخابی
-    if plan == 'VIP':
-        m_gemini = env('TA_GEMINI_MODEL', 'gemini-3.8-flash')
-        m_openai = env('TA_OPENAI_MODEL', 'gpt-5-mini')
-        m_grok_deep = env('TA_GROK_MODEL', 'grok-4.7')
-        m_claude = env('TA_CLAUDE_MODEL', 'claude-haiku-4-5')
-    else:
-        m_gemini = env('TA_GEMINI_MODEL', 'gemini-3.5-flash-lite')
-        m_openai = env('TA_OPENAI_MODEL', 'gpt-5-mini')
-        m_grok_deep = 'grok-4.20-multi-agent'
-        m_claude = 'claude-haiku-4-5'
-
-    # مرحله ۱: تحلیل تکنیکال و پرایس‌اکشن با Gemini
-    tech_note = ""
-    if k_google:
-        print("Agent 1: Technical & Price Action (Gemini)...")
-        try:
-            tech_note = call_ai('google', m_gemini,
-                                "You are a Senior Quantitative Technical Analyst.",
-                                f"{market_summary}\nProvide key support/resistance, momentum, and immediate direction (BUY/SELL/HOLD).",
-                                k_google, max_tokens=250)
-            agent_reports.append({'provider': 'google', 'model': m_gemini, 'role': 'تکنیکال', 'side': 'BUY' if 'BUY' in tech_note.upper() else 'SELL' if 'SELL' in tech_note.upper() else 'HOLD', 'notes': tech_note[:120]})
-        except Exception as e:
-            print(f"Tech Agent Error: {e}")
-
-    # مرحله ۲: وکیل مدافع خریداران (Bull Advocate) با OpenAI
-    bull_case = ""
-    if k_openai:
-        print("Agent 2: Bullish Advocate (OpenAI)...")
-        try:
-            bull_case = call_ai('openai', m_openai,
-                                "You are an aggressive Institutional Bull Trader looking for long entries.",
-                                f"{market_summary}\nTech context: {tech_note}\nState the most compelling bullish triggers, breakout levels, and targets.",
-                                k_openai, max_tokens=250)
-            agent_reports.append({'provider': 'openai', 'model': m_openai, 'role': 'دیدگاه صعودی (Bull)', 'side': 'BUY', 'notes': bull_case[:120]})
-        except Exception as e:
-            print(f"Bull Agent Error: {e}")
-
-    # مرحله ۳: دادستان فروشندگان (Bear Advocate) با OpenAI
-    bear_case = ""
-    if k_openai:
-        print("Agent 3: Bearish Advocate (OpenAI)...")
-        try:
-            bear_case = call_ai('openai', m_openai,
-                                "You are a ruthless Bear Trader detecting liquidity traps and fakeouts.",
-                                f"{market_summary}\nTech context: {tech_note}\nState the highest probability short risks, breakdown levels, and trap zones.",
-                                k_openai, max_tokens=250)
-            agent_reports.append({'provider': 'openai', 'model': m_openai, 'role': 'دیدگاه نزولی (Bear)', 'side': 'SELL', 'notes': bear_case[:120]})
-        except Exception as e:
-            print(f"Bear Agent Error: {e}")
-
-    # مرحله ۴: مناظره زنده و تعیین جهت نهایی توسط Grok
-    grok_verdict = ""
-    if k_xai:
-        print(f"Agent 4: Deep Debate & Sentiment Analysis (Grok {m_grok_deep})...")
-        try:
-            p_debate = (
-                f"Market Data: {market_summary}\n"
-                f"Bull Case: {bull_case}\n"
-                f"Bear Case: {bear_case}\n"
-                "As the Lead Market Strategist, cross-examine both arguments, identify the dominant institutional flow, "
-                "and conclude whether BUY or SELL has superior risk-reward. State BUY, SELL, or HOLD and your reasoning."
-            )
-            grok_verdict = call_ai('xai', m_grok_deep,
-                                   "You are the Lead Global Macro and Sentiment Strategist at a Tier-1 Trading Desk.",
-                                   p_debate, k_xai, max_tokens=380)
-            grok_side = 'BUY' if 'BUY' in grok_verdict.upper() else 'SELL' if 'SELL' in grok_verdict.upper() else 'HOLD'
-            agent_reports.append({'provider': 'xai', 'model': m_grok_deep, 'role': 'استراتژیست ارشد بازار', 'side': grok_side, 'notes': grok_verdict[:130]})
-        except Exception as e:
-            print(f"Grok Debate Error: {e}")
-
-    # مرحله ۵: ناظر ارشد ریسک و تطبیق حدضرر (Risk Manager) با Claude
-    claude_risk = ""
-    if k_claude:
-        print(f"Agent 5: Chief Risk Officer (Claude {m_claude})...")
-        try:
-            p_risk = (
-                f"Market: {market_summary}\n"
-                f"Grok Strategic Verdict: {grok_verdict}\n"
-                "As Chief Risk Officer, validate entry timing, stop-loss feasibility (1R based on ATR), and RR ratios. "
-                "Confirm trade recommendation: BUY, SELL, or HOLD with Persian risk advice."
-            )
-            claude_risk = call_ai('anthropic', m_claude,
-                                  "You are the Chief Risk Officer and Head of Capital Preservation.",
-                                  p_risk, k_claude, max_tokens=300)
-            claude_side = 'BUY' if 'BUY' in claude_risk.upper() else 'SELL' if 'SELL' in claude_risk.upper() else 'HOLD'
-            agent_reports.append({'provider': 'anthropic', 'model': m_claude, 'role': 'مدیر ارشد ریسک', 'side': claude_side, 'notes': claude_risk[:120]})
-        except Exception as e:
-            print(f"Claude Risk Error: {e}")
-
-    # تجمیع آرای تصمیم‌گیری
-    buy_votes = sum(1 for r in agent_reports if r['side'] == 'BUY')
-    sell_votes = sum(1 for r in agent_reports if r['side'] == 'SELL')
-
-    if buy_votes > sell_votes:
-        final_side = 'BUY'
-    elif sell_votes > buy_votes:
-        final_side = 'SELL'
-    else:
-        final_side = 'BUY' if q['ema9'] >= q['ema21'] else 'SELL'
-
-    score = 92 if (buy_votes >= 3 or sell_votes >= 3) else 82
-    if (final_side == 'BUY' and q['ema9'] > q['ema21']) or (final_side == 'SELL' and q['ema9'] < q['ema21']):
-        score += 5
-    score = min(98, score)
-
-    # محاسبه دقیق نقطه و بازه ورود (Entry Zone)
-    entry = q['ask'] if final_side == 'BUY' else q['bid']
-    risk = max(q['atr'], entry * 0.0006)
-    half_zone = q['atr'] * ZONE_ATR_FRACTION
-    zone_low, zone_high = entry - half_zone, entry + half_zone
-    sl = entry - risk if final_side == 'BUY' else entry + risk
-    tp1 = entry + 1.5 * risk if final_side == 'BUY' else entry - 1.5 * risk
-    tp2 = entry + 2.5 * risk if final_side == 'BUY' else entry - 2.5 * risk
-
-    side_fa = {'BUY': '🟢 خرید (BUY)', 'SELL': '🔴 فروش (SELL)'}[final_side]
-    vote_board = [f"• {ENGINE_NAMES.get(r['provider'], r['provider'])} ({r['model']}): {'🟢' if r['side']=='BUY' else '🔴' if r['side']=='SELL' else '🟡'} {r['side']}" for r in agent_reports]
-
-    card = (
-        f"{BAR}\n"
-        f"🚨 {label} | {symbol}\n"
-        f"🥇 GOLD SIGNAL  |  امتیاز ایجنت‌ها: {score}/100\n"
-        f"{BAR}\n"
-        f"🧭 جهت معامله: {side_fa}\n"
-        f"⏱ تایم‌فریم: {timeframe} | قیمت زنده: {q['price']:.2f}\n\n"
-        f"🎯 محدوده ورود (Entry Zone): {zone_low:.2f} – {zone_high:.2f}\n"
-        f"📌 نقطه ورود دقیق (Entry): {entry:.2f}\n"
-        f"🛑 حد ضرر (Stop Loss): {sl:.2f}  |  1R\n"
-        f"🥇 تارگت اول (TP1): {tp1:.2f}  |  RR 1:1.5\n"
-        f"🥈 تارگت دوم (TP2): {tp2:.2f}  |  RR 1:2.5\n\n"
-        f"{BAR}\n"
-        f"🗳 آرای اتاق فکر هوش مصنوعی (کسر واقعی توکن):\n"
-        + '\n'.join(vote_board) + f"\n\n"
-        f"⚖️ نتیجه اجماع نهایی: {final_side}\n"
-        f"💎 سطح تحلیل پلن: {plan}\n"
-        f"💰 سقف بودجه مصوب: {total_budget_limit}\n"
-        f"{BAR}"
-    )
-
-    # زمان‌بندی دقیق میلی‌ثانیه‌ای با تایمر انتخابی کاربر
-    warn_checkpoint = max(10.0, window_seconds - (4.5 * 60.0))
-    elapsed = time.monotonic() - started
-    if elapsed < warn_checkpoint:
-        time.sleep(warn_checkpoint - elapsed)
-
-    notify(f'⏳ آماده‌باش | ۴.۵ دقیقه تا انتشار سیگنال {label}',
-           f'🗳 مناظره عمیق ایجنت‌ها و اعتبارسنجی ریسک به پایان رسید.\n'
-           f'🎯 سیگنال نهایی رأس دقیقه {int(window_minutes)} منتشر خواهد شد.',
-           'default', 'hourglass')
-
-    elapsed = time.monotonic() - started
-    if elapsed < window_seconds:
-        time.sleep(window_seconds - elapsed)
-
-    print(card)
-    notify(f'🥇 GOLD SIGNAL | {asset} | {score}/100', card, 'default', 'chart_with_upwards_trend')
-
-if __name__ == '__main__':
     if '--test-ntfy' in sys.argv:
         ok = notify('TradingAgents test', '✅ اتصال ntfy برقرار است.', tags='white_check_mark')
-        sys.exit(0 if ok else 1)
+        raise SystemExit(0 if ok else 1)
 
     if '--test-engines' in sys.argv:
-        ok = test_engines()
-        sys.exit(0 if ok else 1)
+        raise SystemExit(0 if test_engines() else 1)
 
+    started = time.monotonic()
+    asset = env('TA_ASSET', 'GOLD').upper()
+    if asset == 'ALL':
+        raise SystemExit(run_all_assets())
+    timeframe = env('TA_TIMEFRAME', '30m').lower()
+    if asset not in ASSETS:
+        raise ValueError(f'Unknown asset {asset}; choose one of ' + ', '.join(ASSETS) + ', ALL')
+    if timeframe not in TIMEFRAMES:
+        raise ValueError(f'Unsupported timeframe {timeframe}; choose 15m, 30m or 60m')
+    candidates, label, research_ticker = ASSETS[asset]
+    tf_seconds = TIMEFRAMES[timeframe] * 60
+
+    # Weekly session guard for FX and gold: while closed, no symbol lookup, no model call, no token spend.
+    if asset in WEEKLY_SESSION_ASSETS:
+        is_open, session_msg = forex_session()
+        if not is_open:
+            print(session_msg)
+            notify(f'⏸ {label} | بازار بسته است',
+                   f'{session_msg}\nتحلیل اجرا نشد و توکنی مصرف نشد.', 'default', 'hourglass')
+            return
+
+    if not any(env(row[1]) for row in PROVIDERS):
+        raise RuntimeError('No model API key configured (Claude/Grok/Gemini/OpenAI)')
+
+    # Pre-flight: resolve the symbol and check market data before spending model tokens.
+    symbol, start_quote = first_quote(candidates, timeframe)
+    price_at_start = start_quote['price']
+    notify('🔎 شروع تحلیل بازار',
+           f'در حال تحلیل {label} با نماد {symbol} و تایم‌فریم {timeframe}.', tags='mag')
+
+    # Upstream TradingAgents graph and agents, unchanged.
+    from tradingagents.default_config import DEFAULT_CONFIG
+    from tradingagents.graph.trading_graph import TradingAgentsGraph
+
+    providers = resolve_models(DEFAULT_CONFIG)
+    run_all = env('TA_RUN_ALL').lower() in ('1', 'true', 'yes')
+    today = dt.datetime.now(UTC).date().isoformat()
+    failures, results = [], []
+    for provider, deep_model, quick_model in providers:
+        # Gemini via the gateway is driven through the package's OpenAI-compatible client.
+        sdk_provider = 'openai' if (provider == 'google' and GEMINI_GATEWAY) else provider
+        config = DEFAULT_CONFIG.copy()
+        config.update(
+            llm_provider=sdk_provider, deep_think_provider=sdk_provider, quick_think_provider=sdk_provider,
+            deep_think_llm=deep_model, quick_think_llm=quick_model,
+            output_language='Persian',
+            max_debate_rounds=int(env('TA_DEBATE_ROUNDS', '1')),
+            max_risk_discuss_rounds=int(env('TA_RISK_ROUNDS', '1')),
+        )
+        # Providers with a gateway URL (1xAi) are pointed at it; the SDK env vars were set at startup.
+        if provider in GATEWAY_PROVIDERS:
+            config['backend_url'] = GATEWAY_URLS[provider]
+            print(f'provider {provider}: base_url={GATEWAY_URLS[provider]}')
+        saved_key = os.environ.get('OPENAI_API_KEY')
+        if sdk_provider != provider:
+            config['backend_url'] = GEMINI_GATEWAY
+            os.environ['OPENAI_API_KEY'] = env('GOOGLE_API_KEY')
+            print(f'provider {provider}: via gateway {GEMINI_GATEWAY} (OpenAI-compatible client)')
+        attempt_started = time.monotonic()
+        try:
+            graph = TradingAgentsGraph(selected_analysts=['market', 'news'], debug=False, config=config)
+            run_state, run_decision = graph.propagate(research_ticker, today)
+        except Exception as exc:
+            reason = safe_reason(exc)
+            failures.append((provider, type(exc).__name__, reason))
+            print(f'provider {provider} failed: {reason}')
+            traceback.print_exc()
+            notify(f'⚠️ {ENGINE_NAMES[provider]} اجرا نشد | {asset}',
+                   f'مدل: {deep_model}\nعلت: {reason}\nتلاش با موتور بعدی (در صورت وجود).',
+                   'high', 'warning')
+            continue
+        finally:
+            if sdk_provider != provider:
+                if saved_key is None:
+                    os.environ.pop('OPENAI_API_KEY', None)
+                else:
+                    os.environ['OPENAI_API_KEY'] = saved_key
+        run_text = str(run_state.get('final_trade_decision') or '') if isinstance(run_state, dict) else ''
+        run_side, run_resolved = side_from_decision(run_decision, run_text)
+        seconds = round(time.monotonic() - attempt_started, 1)
+        results.append({'provider': provider, 'model': deep_model, 'seconds': seconds,
+                        'decision': run_decision, 'text': run_text,
+                        'side': run_side, 'resolved': run_resolved})
+        notify(f'✅ {ENGINE_NAMES[provider]} تحلیل کرد | {asset}',
+               f'مدل: {deep_model}\nرتبه: {run_decision} ← {run_side}\nزمان: {seconds} ثانیه',
+               'default', 'white_check_mark')
+        if not run_all:
+            break
+
+    if not results:
+        summary = '; '.join(f'{name}: {reason}' for name, _kind, reason in failures) or 'no engine had a key'
+        raise RuntimeError(f'All configured AI providers failed ({summary})')
+
+    chosen = results[0]
+    decision, final_text = chosen['decision'], chosen['text']
+    # جهت سیگنال همیشه از رتبهٔ داور (موتور اول) است؛ رأی موتورها فقط برای گزارش اختلاف است.
+    side, resolved = chosen['side'], chosen['resolved']
+    vote_line, disagree = '', False
+    if len(results) > 1:
+        tally = {}
+        for r in results:
+            if r['resolved']:
+                tally[r['side']] = tally.get(r['side'], 0) + 1
+        vote_line = ' | '.join(f"{ENGINE_NAMES[r['provider']]}: {r['side'] if r['resolved'] else '؟'}"
+                               for r in results)
+        disagree = len({r['side'] for r in results if r['resolved']}) > 1
+        if tally:
+            top = max(tally.values())
+            leaders = [s for s, n in tally.items() if n == top]
+            majority = leaders[0] if len(leaders) == 1 else 'HOLD'
+            if majority != side:
+                disagree = True
+    lines = [f"موتور: {ENGINE_NAMES[chosen['provider']]} / {chosen['model']}"]
+    if vote_line:
+        lines.append('رأی موتورها: ' + vote_line)
+    lines.append(f'رتبه: {decision}')
+    analysis = ('\n'.join(lines) + '\n' + final_text).strip()
+    print(analysis)
+
+    # Refresh the price only after analysis, right before building the signal.
+    quote = market_data(symbol, timeframe)
+    live = quote['state'] == 'open' and not quote['stale'] and quote['age'] <= tf_seconds * 2
+    drift_pct = abs(quote['price'] - price_at_start) / price_at_start * 100 if price_at_start else 0.0
+    # Entry-band guard: the price the analysis started from must stay within the limit of the live price.
+    band_ok, _band_drift, band_msg = check_entry_band(side, price_at_start, quote['price'])
+    if drift_pct > PRICE_DRIFT_LIMIT_PCT:
+        band_ok = False
+        band_msg = f'قیمت {drift_pct:.2f}٪ جابه‌جا شد؛ ورود تأیید نشد.'
+
+    # Risk flags (red flags reduce the score). Kept deterministic: no model judgement here.
+    flags = []
+    if not live:
+        flags.append('بازار باز نیست یا داده قدیمی است')
+    if quote['bar_lag'] > tf_seconds:
+        flags.append('تأخیر کندل نسبت به تایم‌فریم')
+    if disagree:
+        flags.append('اختلاف رأی موتورها')
+    if side == 'HOLD':
+        flags.append('جهت نامشخص یا خنثی')
+    if quote['ema9'] != quote['ema21'] and ((side == 'BUY') != (quote['ema9'] > quote['ema21'])) and side != 'HOLD':
+        flags.append('تعارض جهت با EMA')
+    if quote['atr'] / quote['price'] > 0.02:
+        flags.append('نوسان نسبی بسیار بالا')
+    score = max(0, 100 - len(flags))
+    rank = ('🥇 GOLD SIGNAL' if score >= 80 else '🟢 SEMI SAFE' if score >= 60
+            else '🟡 HIGH CAUTION' if score >= 50 else '🔴 RISKY SIGNAL')
+    side_fa = {'BUY': '🟢 خرید (BUY)', 'SELL': '🔴 فروش (SELL)',
+               'HOLD': '🟡 خنثی/انتظار (HOLD)'}[side]
+
+    # English levels for the trader; Persian notes follow in the analysis part.
+    if side == 'HOLD':
+        levels = (f"📍 Reference price: {quote['price']:.5f}\n"
+                  '⛔ Levels: neutral direction, no entry is issued.')
+    elif live and band_ok:
+        entry = quote['ask'] if side == 'BUY' else quote['bid']
+        # ATR-based risk. TP1=1.5R, TP2=2.5R. A target plan, not a profit guarantee.
+        risk = max(quote['atr'], entry * 0.0005)
+        half_zone = quote['atr'] * ZONE_ATR_FRACTION
+        zone_low, zone_high = entry - half_zone, entry + half_zone
+        if side == 'BUY':
+            sl, tp1, tp2 = entry - risk, entry + 1.5 * risk, entry + 2.5 * risk
+        else:
+            sl, tp1, tp2 = entry + risk, entry - 1.5 * risk, entry - 2.5 * risk
+        levels = (f'🎯 Entry zone: {zone_low:.5f} – {zone_high:.5f}\n'
+                  f'📌 Entry: {entry:.5f}\n'
+                  f'🛑 Stop Loss: {sl:.5f}  |  1R\n'
+                  f'🥇 TP1: {tp1:.5f}  |  RR 1:1.5\n'
+                  f'🥈 TP2: {tp2:.5f}  |  RR 1:2.5')
+    elif not band_ok:
+        levels = f'⛔ Entry: not confirmed. {band_msg}'
+    else:
+        levels = '⛔ Entry: market closed or data stale, no entry is issued.'
+
+    flags_text = '\n'.join(f'🔻 {flag} (-1)' for flag in flags) if flags else '✅ فلگ قرمز شناسایی نشد'
+    stamp_text = quote['stamp'].strftime('%Y-%m-%d %H:%M:%S UTC')
+    tehran_text = quote['stamp'].astimezone(TEHRAN).strftime('%H:%M:%S')
+    notes = agent_notes(final_text)
+    notes_text = '\n'.join(f'• {n}' for n in notes) if notes else '• یادداشت تحلیلی در متن مدل پیدا نشد.'
+    head = (
+        f'{BAR}\n🚨 {label} | {symbol}\n{BAR}\n'
+        f'{rank}  |  امتیاز: {score}/100\n\n'
+        f'🧭 جهت: {side_fa}\n⏱ تایم‌فریم: {timeframe}\n'
+        f'🕒 زمان آخرین تیک: {stamp_text} | ساعت تهران: {tehran_text}\n'
+        f"📡 عمر داده: {int(quote['age'])} ثانیه | وضعیت بازار: {quote['state']}\n"
+        f"🏦 منبع قیمت: {quote['source']} | Bid: {quote['bid']:.5f} | Ask: {quote['ask']:.5f}\n\n"
+        f'{levels}\n\n'
+        f'{BAR}\n🧠 نکات ایجنت‌ها\n{notes_text}\n\n'
+        f'🚩 کنترل ریسک ({len(flags)} فلگ قرمز)\n{flags_text}\n\n'
+        f'{BAR}\n🧠 تحلیل TradingAgents\n'
+    )
+    tail = ('\n\n⚠️ امتیاز فقط ۱۰۰ منهای تعداد فلگ‌های قرمز است؛ احتمال برد نیست.\n'
+            '🤖 Powered by TradingAgents | پژوهشی، بدون اجرای سفارش')
+    # ntfy caps one message near 4 KB. The main signal keeps head/levels/flags intact;
+    # whatever does not fit in the analysis part continues in numbered follow-up pushes.
+    room = 3600 - len(head.encode('utf-8')) - len(tail.encode('utf-8'))
+    raw_analysis = analysis.encode('utf-8')
+    main_bytes = take_safe(raw_analysis, max(room, 400))
+    if len(main_bytes) < len(raw_analysis):
+        nl = main_bytes[:-1].rfind(b'\n')
+        if nl > max(room, 400) // 2:
+            main_bytes = main_bytes[:nl + 1]
+    main_part = main_bytes.decode('utf-8', 'ignore')
+    rest_parts = split_rest(raw_analysis, len(main_bytes))
+    signal = head + main_part + tail
+    deliveries = [notify(f'{rank} | {asset} | {score}/100', signal,
+                         'high' if score < 60 else 'default',
+                         'warning' if score < 60 else 'chart_with_upwards_trend')]
+    print(signal)
+    total_parts = 1 + len(rest_parts)
+    for index, part in enumerate(rest_parts, start=2):
+        deliveries.append(notify(f'{rank} | {asset} | ادامهٔ تحلیل {index}/{total_parts}',
+                                 part, 'default', 'page_facing_up'))
+        print('\n--- ادامهٔ تحلیل (%d/%d) ---\n%s' % (index, total_parts, part))
+    delivered = sum(1 for ok in deliveries if ok)
+
+    elapsed = round(time.monotonic() - started, 1)
+    tried = {r['provider'] for r in results} | {f[0] for f in failures}
+    engine_lines = [f"✅ {ENGINE_NAMES[r['provider']]} | {r['model']} | {r['side']} | {r['seconds']}s"
+                    for r in results]
+    engine_lines += [f'❌ {ENGINE_NAMES[name]} | {clip(reason, 120)}' for name, _kind, reason in failures]
+    engine_lines += [f'⏭ {ENGINE_NAMES[name]} | امتحان نشد (موتور قبلی موفق بود)'
+                     for name, _deep, _quick in providers if name not in tried]
+    engine_lines += [f'🔑 {ENGINE_NAMES[row[0]]} | کلید تنظیم نشده' for row in PROVIDERS if not env(row[1])]
+    provider_report = (
+        f'{BAR}\n📊 گزارش عملکرد موتورهای AI و Agentها\n{BAR}\n'
+        f'📌 دارایی: {asset} | نماد: {symbol} | تایم‌فریم: {timeframe}\n'
+        f"🏦 منبع قیمت: {quote['source']}\n"
+        f"🧠 حالت: {'همهٔ موتورها (با رأی‌گیری)' if run_all else 'اولین موتور موفق'}\n"
+        + '\n'.join(engine_lines) + '\n'
+        f"🌐 مسیر Claude: {GATEWAY_URLS['anthropic'] or 'api.anthropic.com'}\n"
+        f'⌛ کل زمان گردش‌کار تا انتشار: {elapsed} ثانیه\n'
+        '🧩 Agentهای درخواستی از TradingAgents: Market و News\n'
+        f'📨 تحویل اعلان ntfy: {delivered} از {total_parts} پیام\n'
+        f' حجم تحلیل: {len(raw_analysis)} بایت در {total_parts} بخش\n'
+        f'{BAR}'
+    )
+    notify(f'📊 گزارش اجرای AI | {asset}', provider_report, 'default', 'bar_chart')
+    print('\n' + provider_report)
+
+if __name__ == '__main__':
     try:
         main()
+    except SystemExit:
+        raise
     except Exception as exc:
         traceback.print_exc()
-        notify('🚨 خطای TradingAgents', f'خطا در تحلیل: {exc}', 'urgent', 'warning')
-        sys.exit(1)
+        notify('🚨 خطای TradingAgents',
+               f'تحلیل کامل نشد: {type(exc).__name__}: {clip(exc, 600)}\n'
+               'این اعلان سیگنال نیست؛ لاگ Actions را بررسی کنید.',
+               'urgent', 'warning')
+        raise SystemExit(1)
