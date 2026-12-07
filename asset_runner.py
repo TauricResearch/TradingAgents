@@ -65,6 +65,16 @@ EST_CALL_COST_TOMAN = {
     'xai': int(os.getenv('TA_EST_CALL_TMN_XAI', '11000') or '11000'),
 }
 
+# Self-tuning for EST_CALL_COST_TOMAN from usage CSV (robust median + safety multiplier)
+AUTO_TUNE_COSTS = (os.getenv('TA_AUTO_TUNE_COSTS', '1') or '1').strip().lower() in ('1', 'true', 'yes')
+AUTO_TUNE_MAX_ROWS = int(os.getenv('TA_TUNE_MAX_ROWS', '20000') or '20000')
+AUTO_TUNE_MAX_AGE_DAYS = int(os.getenv('TA_TUNE_MAX_AGE_DAYS', '30') or '30')
+AUTO_TUNE_MIN_SAMPLES = int(os.getenv('TA_TUNE_MIN_SAMPLES', '5') or '5')
+AUTO_TUNE_SAFETY_MULTIPLIER = float(os.getenv('TA_TUNE_SAFETY_MULTIPLIER', '1.10') or '1.10')
+AUTO_TUNE_MIN_TMN = int(os.getenv('TA_TUNE_MIN_TMN', '1000') or '1000')
+AUTO_TUNE_MAX_TMN = int(os.getenv('TA_TUNE_MAX_TMN', '40000') or '40000')
+AUTO_TUNE_CACHE = None
+
 # Provider priority per plan for optimization when budget cap is tight.
 PLAN_PROVIDER_PRIORITY = {
     'NORMAL': ('google', 'openai', 'anthropic', 'xai'),
@@ -93,6 +103,34 @@ PROVIDER_KEY_VARS = {
     'xai': 'XAI_API_KEY',
     'google': 'GOOGLE_API_KEY',
     'openai': 'OPENAI_API_KEY',
+}
+
+# Per-plan model profiles (can be overridden by env vars per provider).
+# Override vars:
+#  - TA_MODEL_NORMAL_OPENAI_DEEP / TA_MODEL_NORMAL_OPENAI_QUICK
+#  - TA_MODEL_NORMAL_GOOGLE_DEEP / TA_MODEL_NORMAL_GOOGLE_QUICK
+#  - TA_MODEL_NORMAL_ANTHROPIC_DEEP / TA_MODEL_NORMAL_ANTHROPIC_QUICK
+#  - TA_MODEL_NORMAL_XAI_DEEP / TA_MODEL_NORMAL_XAI_QUICK
+#  - same pattern with VIP instead of NORMAL
+PLAN_MODEL_PROFILES = {
+    'NORMAL': {
+        'openai': ('gpt-5-mini', 'gpt-5-mini'),
+        'google': ('gemini-2.5-flash', 'gemini-2.5-flash'),
+        'anthropic': ('claude-haiku-4-5', 'claude-haiku-4-5'),
+        'xai': ('grok-4', 'grok-4'),
+    },
+    'VIP': {
+        'openai': ('gpt-5', 'gpt-5-mini'),
+        'google': ('gemini-2.5-pro', 'gemini-2.5-flash'),
+        'anthropic': ('claude-sonnet-5', 'claude-haiku-4-5'),
+        'xai': ('grok-4', 'grok-4'),
+    },
+}
+PROVIDER_MODEL_VARS = {
+    'anthropic': ('TA_CLAUDE_MODEL', 'TA_CLAUDE_QUICK_MODEL'),
+    'xai': ('TA_GROK_MODEL', 'TA_GROK_MODEL'),
+    'google': ('TA_GEMINI_MODEL', 'TA_GEMINI_QUICK_MODEL'),
+    'openai': ('TA_OPENAI_MODEL', 'TA_OPENAI_QUICK_MODEL'),
 }
 
 BIQUOTE = 'https://biquote.io/api'
@@ -245,6 +283,179 @@ def apply_provider_policy(base_env: dict, enabled_providers: set[str]) -> dict:
     return child
 
 
+def _safe_int(x, default=0):
+    try:
+        return int(float(str(x).replace(',', '').strip()))
+    except Exception:
+        return default
+
+
+def _safe_float(x, default=0.0):
+    try:
+        return float(str(x).replace(',', '').strip())
+    except Exception:
+        return default
+
+
+def parse_csv_time(raw: str):
+    text = str(raw or '').strip()
+    if not text:
+        return None
+    try:
+        return dt.datetime.fromisoformat(text.replace('Z', '+00:00')).astimezone(dt.timezone.utc)
+    except Exception:
+        return None
+
+
+def tune_est_call_costs_from_usage() -> list[str]:
+    """Self-tune per-provider call estimates from usage CSV (once per process)."""
+    global AUTO_TUNE_CACHE
+    if AUTO_TUNE_CACHE is not None:
+        return AUTO_TUNE_CACHE
+
+    lines = []
+    if not AUTO_TUNE_COSTS:
+        AUTO_TUNE_CACHE = ['• کالیبراسیون هزینه خاموش است (TA_AUTO_TUNE_COSTS=0).']
+        return AUTO_TUNE_CACHE
+
+    if not USAGE_CSV_PATH or not os.path.exists(USAGE_CSV_PATH):
+        AUTO_TUNE_CACHE = ['• کالیبراسیون انجام نشد: فایل usage CSV در دسترس نیست.']
+        return AUTO_TUNE_CACHE
+
+    cutoff = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=max(1, AUTO_TUNE_MAX_AGE_DAYS))
+    samples = {p: [] for p in EST_CALL_COST_TOMAN.keys()}
+    seen = 0
+
+    try:
+        with open(USAGE_CSV_PATH, 'r', encoding='utf-8', newline='') as f:
+            reader = csv.DictReader(f)
+            for row in reader:
+                if seen >= max(100, AUTO_TUNE_MAX_ROWS):
+                    break
+
+                provider = (row.get('provider') or '').strip().lower()
+                if provider not in samples:
+                    continue
+
+                endpoint = (row.get('endpoint') or '').strip().lower()
+                model = (row.get('model') or '').strip().lower()
+                if '/audio/' in endpoint or 'transcribe' in model or 'tts' in model:
+                    continue
+
+                ts = parse_csv_time(row.get('time') or '')
+                if ts and ts < cutoff:
+                    continue
+
+                status = _safe_int(row.get('status'), 0)
+                if status >= 400:
+                    continue
+
+                cost = _safe_int(row.get('cost_toman'), 0)
+                if cost <= 0:
+                    continue
+
+                samples[provider].append(cost)
+                seen += 1
+    except Exception:
+        AUTO_TUNE_CACHE = ['• کالیبراسیون انجام نشد: خطا در خواندن usage CSV.']
+        return AUTO_TUNE_CACHE
+
+    changed = 0
+    for provider in ('openai', 'google', 'anthropic', 'xai'):
+        vals = sorted(samples.get(provider, []))
+        n = len(vals)
+        if n < max(1, AUTO_TUNE_MIN_SAMPLES):
+            lines.append(f'• {provider}: نمونه کافی نیست (n={n}).')
+            continue
+
+        mid = n // 2
+        med = vals[mid] if n % 2 == 1 else int(round((vals[mid - 1] + vals[mid]) / 2.0))
+        i75 = int(round(0.75 * (n - 1)))
+        p75 = vals[max(0, min(n - 1, i75))]
+
+        base = max(med, int(round(p75 * 0.9)))
+        tuned = int(round(base * max(1.0, AUTO_TUNE_SAFETY_MULTIPLIER)))
+        tuned = max(AUTO_TUNE_MIN_TMN, min(AUTO_TUNE_MAX_TMN, tuned))
+
+        old = EST_CALL_COST_TOMAN.get(provider, tuned)
+        EST_CALL_COST_TOMAN[provider] = tuned
+        if tuned != old:
+            changed += 1
+        delta = tuned - old
+        sign = '+' if delta >= 0 else ''
+        lines.append(f'• {provider}: {old:,} → {tuned:,} تومان (n={n}, med={med:,}, p75={p75:,}, Δ={sign}{delta:,})')
+
+    head = f'• کالیبراسیون انجام شد | rows={seen} | providers_changed={changed}'
+    AUTO_TUNE_CACHE = [head] + lines
+    return AUTO_TUNE_CACHE
+
+
+def apply_plan_model_profile(base_env: dict, plan: str, providers: list[str]) -> tuple[dict, list[str]]:
+    """Apply model profile for selected plan/providers, optionally overriding deep/quick model vars."""
+    child = dict(base_env)
+    force = (os.getenv('TA_FORCE_PLAN_MODELS', '1') or '1').strip().lower() in ('1', 'true', 'yes')
+    if not force:
+        return child, ['• پروفایل مدل پلن غیرفعال است (TA_FORCE_PLAN_MODELS=0).']
+
+    p = (plan or 'NORMAL').strip().upper()
+    profile = PLAN_MODEL_PROFILES.get(p, PLAN_MODEL_PROFILES['NORMAL'])
+    lines = []
+
+    for provider in providers:
+        deep_var, quick_var = PROVIDER_MODEL_VARS.get(provider, ('', ''))
+        if not deep_var:
+            continue
+
+        deep_default, quick_default = profile.get(provider, ('', ''))
+        deep_override = (os.getenv(f'TA_MODEL_{p}_{provider.upper()}_DEEP') or '').strip()
+        quick_override = (os.getenv(f'TA_MODEL_{p}_{provider.upper()}_QUICK') or '').strip()
+
+        deep = deep_override or deep_default
+        quick = quick_override or quick_default or deep
+
+        if deep:
+            child[deep_var] = deep
+        if quick:
+            child[quick_var] = quick
+
+        if deep_var == quick_var:
+            lines.append(f'• {provider}: model={child.get(deep_var, "-")}')
+        else:
+            lines.append(f'• {provider}: deep={child.get(deep_var, "-")} | quick={child.get(quick_var, "-")}')
+
+    if not lines:
+        lines = ['• هیچ مدل پلنی اعمال نشد.']
+    return child, lines
+
+
+def build_engine_language_audit(base_env: dict, child_env: dict, selected_providers: list[str], request_ids_count: int) -> str:
+    lines = []
+    for provider in ('openai', 'google', 'anthropic', 'xai'):
+        key_var = PROVIDER_KEY_VARS[provider]
+        has_key = bool((base_env.get(key_var) or '').strip())
+        state = 'ON' if provider in selected_providers else 'OFF'
+        key_state = 'KEY✅' if has_key else 'KEY❌'
+
+        deep_var, quick_var = PROVIDER_MODEL_VARS[provider]
+        deep_model = (child_env.get(deep_var) or os.getenv(deep_var) or '-').strip() if deep_var else '-'
+        quick_model = (child_env.get(quick_var) or os.getenv(quick_var) or deep_model).strip() if quick_var else deep_model
+
+        if deep_var == quick_var:
+            lines.append(f'• {provider}: {state} | {key_state} | model={deep_model}')
+        else:
+            lines.append(f'• {provider}: {state} | {key_state} | deep={deep_model} | quick={quick_model}')
+
+    lang_keys = ('TA_LANGUAGE', 'TA_REPORT_LANG', 'TA_OUTPUT_LANG', 'TA_PROMPT_LANG')
+    lang_pairs = [f'{k}={v}' for k in lang_keys if (v := (os.getenv(k) or '').strip())]
+    if lang_pairs:
+        lines.append('• language-env: ' + ' | '.join(lang_pairs))
+    else:
+        lines.append('• language-env: پیش‌فرض فارسی (fa)')
+
+    lines.append(f'• request_ids captured: {request_ids_count}')
+    return '🧪 چک نهایی موتور/زبان\n' + '\n'.join(lines)
+
+
 def notify_ntfy(title, body, priority='default', tag='bell'):
     """Sends an ntfy message. A notification error must not stop the run."""
     try:
@@ -269,13 +480,6 @@ def _get_json(url):
     })
     with urlopen(req, timeout=12) as response:
         return json.loads(response.read().decode('utf-8'))
-
-
-def _safe_int(x, default=0):
-    try:
-        return int(float(str(x).replace(',', '').strip()))
-    except Exception:
-        return default
 
 
 def extract_request_ids(text: str) -> set[str]:
@@ -469,10 +673,15 @@ def run_one_cycle(asset):
 
     requested_tfs, active_tfs, unsupported_tfs = parse_timeframes()
 
+    # Runtime self-tuning of per-provider call-cost estimates from usage CSV.
+    tuning_lines = tune_est_call_costs_from_usage()
+
     passes = planned_passes_for(plan)
     allowed = allowed_providers_for_plan(plan)
     selected_tfs, selected_passes, selected_providers, est_cost, cap = optimize_execution_plan(plan, active_tfs, passes, allowed)
+
     child_env = apply_provider_policy(base_env, set(selected_providers))
+    child_env, model_profile_lines = apply_plan_model_profile(child_env, plan, selected_providers)
 
     # Side-by-side plan estimate card (NORMAL vs VIP)
     normal_tfs, normal_passes, normal_providers, normal_est, normal_cap = optimize_execution_plan(
@@ -641,13 +850,17 @@ def run_one_cycle(asset):
     else:
         bot_cost_card += '\n• جمع کل ربات‌ها (واقعی): n/a'
 
+    tune_card = '🛠 خودتنظیم هزینه\n' + '\n'.join(tuning_lines)
+    model_card = '🧠 پروفایل مدل‌های پلن\n' + '\n'.join(model_profile_lines)
+    audit_card = build_engine_language_audit(base_env, child_env, selected_providers, len(request_ids))
+
     manager_block = '👔 جمع‌بندی مدیریتی\n' + '\n'.join(manager_lines)
     if engine_lines:
         manager_block += '\n\n🤖 وضعیت ایجنت‌ها\n' + '\n'.join(engine_lines)
 
     notify_ntfy(
         title,
-        head + '\n\n' + plan_card + '\n\n' + bot_cost_card + '\n\n' + manager_block + '\n\n' + live_text + '\n\n' + cost_text,
+        head + '\n\n' + plan_card + '\n\n' + bot_cost_card + '\n\n' + tune_card + '\n\n' + model_card + '\n\n' + audit_card + '\n\n' + manager_block + '\n\n' + live_text + '\n\n' + cost_text,
         'default' if not tf_failed else 'high',
         'money_with_wings' if not tf_failed else 'warning',
     )
