@@ -10,13 +10,15 @@
  */
 import { CONFIG_FILE, ENV, type Settings } from "../config/index.js";
 import { APP_NAME, HOSTED_PROVIDERS, message, type ProviderId, type RouteName } from "../contracts/index.js";
-import { defaultModel, defaultOf } from "../engine/index.js";
+import { DEFAULT_AGY_COMMAND, defaultModel, defaultOf } from "../engine/index.js";
 
 export type StartupDeps = {
   /** The settings with this model and reasoning, as a flag would give them. */
   load(flags: { model?: string; reasoning?: string }): Promise<Settings>;
   /** Whether the ChatGPT sign-in is there and may use the plan (a local read). */
   signedIn(): Promise<boolean>;
+  /** Whether the Antigravity CLI (`agy`) is available on this machine. */
+  agyReady?(): Promise<boolean>;
   /** The route the session being resumed last ran on, if any. */
   savedRoute(): Promise<RouteName | undefined>;
 };
@@ -43,6 +45,8 @@ export async function resolveStartup(
       );
     if (model.provider === "chatgpt" && !(await deps.signedIn()))
       return message("session.signedOut", { app: APP_NAME });
+    if (model.provider === "agy" && !(await (deps.agyReady?.() ?? Promise.resolve(false))))
+      return message("agy.notFound", { command: model.command ?? DEFAULT_AGY_COMMAND });
     return undefined;
   };
   const stop = (settings: Settings, reason: string, notices: string[] = []): Startup => ({
@@ -86,8 +90,15 @@ export async function resolveStartup(
     return stop(base, why, movedNotice(base));
   }
 
-  const signedIn = await deps.signedIn();
-  const pick = defaultModel([...(signedIn ? (["chatgpt"] as const) : []), ...base.connected]);
+  const [signedIn, agyReady] = await Promise.all([
+    deps.signedIn(),
+    deps.agyReady ? deps.agyReady() : Promise.resolve(false),
+  ]);
+  const pick = defaultModel([
+    ...(signedIn ? (["chatgpt"] as const) : []),
+    ...(agyReady ? (["agy"] as const) : []),
+    ...base.connected,
+  ]);
   if ("model" in pick) {
     const chosen = await deps.load({ ...flags, model: pick.model });
     return { kind: "ready", settings: chosen, notices: movedNotice(chosen) };

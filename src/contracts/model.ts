@@ -88,13 +88,14 @@ export type HostedProvider = (typeof HOSTED_PROVIDERS)[number];
 export const PROVIDER_IDS = [
   "tauric",
   "chatgpt",
+  "agy",
   "openai",
   "anthropic",
   "google",
   "deepseek",
   "openrouter",
   "openai-compatible",
-] as const satisfies readonly (HostedProvider | "chatgpt" | "openai-compatible")[];
+] as const satisfies readonly (HostedProvider | "chatgpt" | "agy" | "openai-compatible")[];
 export type ProviderId = (typeof PROVIDER_IDS)[number];
 
 /** How much a model reasons, least first; `provider-default` leaves it to the provider. */
@@ -133,6 +134,18 @@ export type ModelRoute =
       /** How much it reasons when it thinks; the provider's default when unset. */
       reasoning?: ReasoningLevel;
       /** The context window to use, when set: else the plan's report, else a fallback. */
+      contextWindow?: number;
+    }
+  | {
+      provider: "agy";
+      model: string;
+      /** How much it reasons when it thinks; the provider's default when unset. */
+      reasoning?: ReasoningLevel;
+      /** Custom Antigravity CLI executable (default: "agy"). */
+      command?: string;
+      /** Custom ACP arguments (default: ["acp", "--stdio", "--include-default-customizations=false"]). */
+      args?: readonly string[];
+      /** The context window to use, when set: else what `agy acp` reports, else a fallback. */
       contextWindow?: number;
     }
   | {

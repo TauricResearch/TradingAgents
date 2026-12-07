@@ -1,6 +1,7 @@
 // Copyright 2026 Tauric Research
 // SPDX-License-Identifier: Apache-2.0
 /** What a setup does on this computer: the config writers, and the ChatGPT sign-in where it can run. */
+import { spawnSync } from "node:child_process";
 import {
   CONFIG_FILE,
   type CredentialName,
@@ -11,15 +12,22 @@ import {
   saveServer,
 } from "../../config/index.js";
 import { errorText, message, type RouteName } from "../../contracts/index.js";
-import { chatgptAuth } from "../../engine/index.js";
+import { chatgptAuth, DEFAULT_AGY_COMMAND, isAgyAvailable, probeAgyAcp } from "../../engine/index.js";
 import { homePath } from "../output.js";
 import { hiddenLines } from "../secret.js";
 import type { SetupActions, SetupFacts } from "./setup-flows.js";
 
-/** What a setup knows from the settings, and whether the ChatGPT sign-in is there. */
-export function setupFacts(settings: Settings, signedIn: boolean, current?: RouteName): SetupFacts {
+/** What a setup knows from the settings, and whether ChatGPT / Antigravity are ready. */
+export function setupFacts(
+  settings: Settings,
+  signedIn: boolean,
+  current?: RouteName,
+  agyReady = false,
+): SetupFacts {
   return {
     signedIn,
+    agyReady,
+    ...(settings.agy?.command ? { agyCommand: settings.agy.command } : {}),
     keyFrom: settings.keyFrom,
     connected: settings.connected,
     ...(settings.choice?.provider === "openai-compatible" ? { serverModel: settings.choice.model } : {}),
@@ -33,6 +41,7 @@ export function setupActions({
   say,
   added,
   terminal,
+  agy,
 }: {
   /** Where the settings and the ChatGPT sign-in's file are. */
   paths: Paths;
@@ -42,6 +51,8 @@ export function setupActions({
   added?: (key: string) => void;
   /** Where the ChatGPT sign-in can run: a terminal no render holds. Without it there is no sign-in. */
   terminal?: { stdin: NodeJS.ReadStream; stdout: NodeJS.WriteStream };
+  /** Antigravity ACP command/args overrides when configured. */
+  agy?: { command?: string; args?: readonly string[] };
 }): SetupActions {
   const auth = chatgptAuth(paths.chatgptAuth);
   return {
@@ -66,6 +77,13 @@ export function setupActions({
       await saveModel(choice, paths);
     },
     planModels: async () => (await auth.models()).map(({ id, name }) => ({ id, name })),
+    agyModels: async () =>
+      (
+        await probeAgyAcp({
+          command: agy?.command ?? DEFAULT_AGY_COMMAND,
+          ...(agy?.args ? { args: agy.args } : {}),
+        })
+      ).models,
     ...(terminal
       ? {
           async signIn() {
@@ -87,6 +105,26 @@ export function setupActions({
               reader.close();
               process.off("SIGINT", onSignal);
             }
+          },
+          async agySignIn() {
+            const command = agy?.command ?? DEFAULT_AGY_COMMAND;
+            if (!(await isAgyAvailable(command))) {
+              say(message("setup.agyNotInstalled", { command }));
+              return false;
+            }
+            const res = spawnSync(command, ["acp", "--login"], {
+              stdio: "inherit",
+              ...(process.platform === "win32" && /\.(cmd|bat)$/i.test(command) ? { shell: true } : {}),
+            });
+            if (res.error) {
+              say(errorText(res.error));
+              return false;
+            }
+            if (res.status !== 0 && res.status !== null) {
+              say(message("agy.loginFailed", { code: res.status }));
+              return false;
+            }
+            return true;
           },
         }
       : {}),

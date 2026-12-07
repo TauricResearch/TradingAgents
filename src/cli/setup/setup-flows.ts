@@ -20,7 +20,13 @@ import {
   type ReasoningLevel,
   type RouteName,
 } from "../../contracts/index.js";
-import { type ModelOption, modelsOf, offeredLevels, RECOMMENDED } from "../../engine/index.js";
+import {
+  DEFAULT_AGY_COMMAND,
+  type ModelOption,
+  modelsOf,
+  offeredLevels,
+  RECOMMENDED,
+} from "../../engine/index.js";
 import type { FieldBuffer } from "../form/field-state.js";
 import { BACK, FlowCancelledError, type FormUI } from "../form/form-ui.js";
 import type { PickerOption } from "../form/picker-state.js";
@@ -29,6 +35,10 @@ import type { PickerOption } from "../form/picker-state.js";
 export type SetupFacts = {
   /** Whether a ChatGPT sign-in that may use the plan is there. */
   signedIn: boolean;
+  /** Whether the Antigravity CLI (`agy`) is available on this machine. */
+  agyReady: boolean;
+  /** Custom `agy` command name, when configured. */
+  agyCommand?: string;
   /** Where each key already found came from: its environment variable, or "stored". */
   keyFrom: Partial<Record<HostedProvider, string>>;
   /** The providers that can be used now (a key found, or a server with its model). */
@@ -51,8 +61,12 @@ export type SetupActions = {
   saveModel(choice: RouteName): Promise<void>;
   /** Sign in to ChatGPT; false when it did not finish. Absent where it cannot run (inside the chat). */
   signIn?(): Promise<boolean>;
+  /** Sign in to Antigravity (`agy acp --login`); false when it did not finish. Absent inside the chat. */
+  agySignIn?(): Promise<boolean>;
   /** The models the ChatGPT plan offers. */
   planModels(): Promise<{ id: string; name: string }[]>;
+  /** The models Antigravity ACP offers, if `agy` is installed and responds. */
+  agyModels?(): Promise<{ id: string; name: string; reasoning: ReasoningLevel[]; contextWindow?: number }[]>;
 };
 
 /** A step: what comes next, BACK, or the lines a finished setup says. `skip` comes next but is left out on the way back. */
@@ -89,6 +103,7 @@ function isReady(facts: SetupFacts, provider: ProviderId): boolean {
   // The session runs on it, whatever named it.
   if (facts.current?.provider === provider) return true;
   if (provider === "chatgpt") return facts.signedIn;
+  if (provider === "agy") return facts.agyReady;
   if (isHosted(provider)) return facts.keyFrom[provider] !== undefined;
   return facts.connected.includes(provider) && facts.serverModel !== undefined;
 }
@@ -103,7 +118,7 @@ function providerOptions(facts: SetupFacts, setup: "first" | "login" | "model"):
       setup === "model" && facts.current?.provider === provider
         ? message("setup.current")
         : isReady(facts, provider)
-          ? message(provider === "chatgpt" ? "setup.signedIn" : "setup.ready")
+          ? message(provider === "chatgpt" || provider === "agy" ? "setup.signedIn" : "setup.ready")
           : setup === "first" && provider === RECOMMENDED
             ? message("setup.recommended")
             : setup === "model"
@@ -155,10 +170,15 @@ function modelOption(
 }
 
 /** The levels to choose from: the provider's default first, then those the model offers. */
-function reasoningOptions(provider: ProviderId, model: string): PickerOption[] {
+function reasoningOptions(
+  provider: ProviderId,
+  model: string,
+  overrideLevels?: readonly ReasoningLevel[],
+): PickerOption[] {
+  const levels = overrideLevels ?? offeredLevels(provider, model);
   return [
     { id: "provider-default", label: message("setup.providerDefault") },
-    ...offeredLevels(provider, model).map((level) => ({ id: level, label: level })),
+    ...levels.map((level) => ({ id: level, label: level })),
   ];
 }
 
@@ -205,6 +225,30 @@ async function planOptions(actions: SetupActions): Promise<Parameters<typeof mod
 }
 
 /**
+ * The models Antigravity ACP offers, enriched with the catalog's roles and default context; falls back to
+ * the catalog when probing `agy acp` fails or times out.
+ */
+async function agyOptions(actions: SetupActions): Promise<Parameters<typeof modelOption>[1][]> {
+  const catalog = modelsOf("agy");
+  const live = await actions.agyModels?.().catch(() => undefined);
+  if (!live?.length) return catalog;
+  return live.map((entry) => {
+    const known = catalog.find((listed) => listed.id === entry.id);
+    return {
+      id: entry.id,
+      name: entry.name,
+      ...(known?.role ? { role: known.role } : {}),
+      ...(entry.contextWindow
+        ? { context: entry.contextWindow }
+        : known?.context
+          ? { context: known.context }
+          : {}),
+      reasoning: entry.reasoning.length ? entry.reasoning : offeredLevels("agy", entry.id),
+    };
+  });
+}
+
+/**
  * `provider`'s models to choose from, then how hard the one chosen reasons; the choice is saved, and
  * `then` comes next. Steps with nothing to choose are left out on the way back.
  */
@@ -216,10 +260,13 @@ function modelSteps(
   then: (model: string) => Step,
 ): Step {
   const { current } = facts;
+  let listedModels: Parameters<typeof modelOption>[1][] = [];
   const reasoning =
     (model: string): Step =>
     async () => {
-      const options = provider === "openai-compatible" ? [] : reasoningOptions(provider, model);
+      const selected = listedModels.find((entry) => entry.id === model);
+      const options =
+        provider === "openai-compatible" ? [] : reasoningOptions(provider, model, selected?.reasoning);
       let level: string | typeof BACK = "provider-default";
       if (options.length > 1) {
         level = await ui.pick({
@@ -243,11 +290,14 @@ function modelSteps(
     const listed: Parameters<typeof modelOption>[1][] =
       provider === "chatgpt"
         ? await planOptions(actions)
-        : provider === "openai-compatible"
-          ? facts.serverModel
-            ? [{ id: facts.serverModel, name: facts.serverModel }]
-            : []
-          : modelsOf(provider);
+        : provider === "agy"
+          ? await agyOptions(actions)
+          : provider === "openai-compatible"
+            ? facts.serverModel
+              ? [{ id: facts.serverModel, name: facts.serverModel }]
+              : []
+            : modelsOf(provider);
+    listedModels = listed;
     // The session's own model is there to keep, also when the list does not name it.
     if (current?.provider === provider && !listed.some((entry) => entry.id === current.model))
       listed.unshift({ id: current.model, name: current.model });
@@ -336,6 +386,15 @@ export function firstRun(ui: FormUI, facts: SetupFacts, actions: SetupActions): 
         const signedIn = (await actions.signIn?.()) ?? false;
         return signedIn ? { skip: models } : BACK;
       }
+      if (provider === "agy") {
+        if (facts.agyReady) return { skip: models };
+        if (actions.agySignIn) {
+          return (await actions.agySignIn()) ? { skip: models } : BACK;
+        }
+        return {
+          done: [message("setup.agyNotInstalled", { command: facts.agyCommand ?? DEFAULT_AGY_COMMAND })],
+        };
+      }
       if (provider === "openai-compatible") return { skip: serverSteps(ui, actions, () => tauric) };
       if (!isHosted(provider)) return BACK;
       const enter: Step = async () => {
@@ -391,6 +450,16 @@ export function loginFlow(ui: FormUI, facts: SetupFacts, actions: SetupActions):
         ? { done: [message("setup.connected", { provider: PROVIDER_LABELS.chatgpt })] }
         : provider;
     }
+    if (chosen === "agy") {
+      if (!actions.agySignIn) {
+        return facts.agyReady
+          ? { done: [message("setup.connected", { provider: PROVIDER_LABELS.agy })] }
+          : { done: [message("setup.agyLoginElsewhere", { app: APP_NAME })] };
+      }
+      return (await actions.agySignIn())
+        ? { done: [message("setup.connected", { provider: PROVIDER_LABELS.agy })] }
+        : provider;
+    }
     if (chosen === "openai-compatible") {
       return {
         skip: serverSteps(ui, actions, (model) => async () => ({
@@ -436,6 +505,10 @@ export function modelFlow(ui: FormUI, facts: SetupFacts, actions: SetupActions):
       if (provider === "chatgpt") {
         if (!actions.signIn) return { done: [message("setup.signInElsewhere", { app: APP_NAME })] };
         return (await actions.signIn()) ? { skip: models } : BACK;
+      }
+      if (provider === "agy") {
+        if (!actions.agySignIn) return { done: [message("setup.agyLoginElsewhere", { app: APP_NAME })] };
+        return (await actions.agySignIn()) ? { skip: models } : BACK;
       }
       // A server's model is the one given with its address, saved with it.
       if (provider === "openai-compatible") return { skip: serverSteps(ui, actions, saved) };

@@ -19,9 +19,11 @@ import {
   allSessions,
   BUILT_IN,
   type Catalog,
+  DEFAULT_AGY_COMMAND,
   deleteSession,
   download,
   type EngineBuilder,
+  isAgyAvailable,
   isHere,
   modelReplayKey,
   routeOf,
@@ -64,6 +66,7 @@ type ChatWiring = {
   /** The limits given on the command line, read again with the settings for `/login` and `/model`. */
   limits: Record<string, unknown>;
   signedIn(): Promise<boolean>;
+  agyReady?(): Promise<boolean>;
   /** Every key found; one stored during the session joins it. */
   liveKeys: string[];
   /** What a session started (no id) or resumed (`id`) in the chat runs with. */
@@ -155,10 +158,17 @@ export async function openChat(wiring: ChatWiring): Promise<OpenChat> {
         history={history}
         setup={{
           // Read again each time: a key or model saved earlier in the session counts.
-          facts: async () =>
-            setupFacts(
-              await loadSettings(process.env, { limits: wiring.limits, paths }),
-              await wiring.signedIn(),
+          facts: async () => {
+            const loaded = await loadSettings(process.env, { limits: wiring.limits, paths });
+            const [signedIn, agyReady] = await Promise.all([
+              wiring.signedIn(),
+              wiring.agyReady
+                ? wiring.agyReady()
+                : isAgyAvailable(loaded.agy?.command ?? DEFAULT_AGY_COMMAND),
+            ]);
+            return setupFacts(
+              loaded,
+              signedIn,
               {
                 provider: runsOnNow.provider,
                 model: runsOnNow.model,
@@ -166,24 +176,34 @@ export async function openChat(wiring: ChatWiring): Promise<OpenChat> {
                   ? { reasoning: runsOnNow.reasoning }
                   : {}),
               },
-            ),
+              agyReady,
+            );
+          },
           actions: (say, shown) =>
-            switchingActions(setupActions({ paths, say, added: (key) => wiring.liveKeys.push(key) }), {
-              choose: wiring.chooseRoute,
-              current: () => runsOnNow,
-              endpointOf: (next) => ("baseURL" in next.model ? next.model.baseURL : undefined),
-              async apply(next) {
-                host.current.switchTo({
-                  build: next.build,
-                  route: routeOf(next.model),
-                  replayKey: modelReplayKey(next.model),
-                  ...(next.sync ? { sync: next.sync } : {}),
-                });
-                runsOnNow = next.model;
-                const now = await loadSettings(process.env, { limits: wiring.limits, paths });
-                shown(sessionInfo(host.current, now, next, wiring.catalog));
+            switchingActions(
+              setupActions({
+                paths,
+                say,
+                added: (key) => wiring.liveKeys.push(key),
+                ...(settings.agy ? { agy: settings.agy } : {}),
+              }),
+              {
+                choose: wiring.chooseRoute,
+                current: () => runsOnNow,
+                endpointOf: (next) => ("baseURL" in next.model ? next.model.baseURL : undefined),
+                async apply(next) {
+                  host.current.switchTo({
+                    build: next.build,
+                    route: routeOf(next.model),
+                    replayKey: modelReplayKey(next.model),
+                    ...(next.sync ? { sync: next.sync } : {}),
+                  });
+                  runsOnNow = next.model;
+                  const now = await loadSettings(process.env, { limits: wiring.limits, paths });
+                  shown(sessionInfo(host.current, now, next, wiring.catalog));
+                },
               },
-            }),
+            ),
         }}
       />
     </ThemeContext.Provider>,

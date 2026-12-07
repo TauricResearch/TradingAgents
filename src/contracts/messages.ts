@@ -34,6 +34,8 @@ const catalog = {
   // Command line
   "cli.usage": ({ app }: { app: string }) => usage(app),
   "cli.unknownCommand": ({ command }: { command: string }) => `Unknown command: ${command}`,
+  "cli.sayLoginTarget": ({ app, command }: { app: string; command: string }) =>
+    `Usage: ${app} ${command} chatgpt|agy`,
   "cli.sayChatgpt": ({ app, command }: { app: string; command: string }) =>
     `Usage: ${app} ${command} chatgpt`,
   "cli.emptyQuestion": () => "The question is empty.",
@@ -120,6 +122,7 @@ const catalog = {
   Tauric's AI and data          ${app} key tauric
                                 ${getOne()}
   Your ChatGPT plan             ${app} login chatgpt
+  Your Antigravity plan         ${app} login agy
   An API key                    ${app} key ${providers.join("|")},
                                 or its variable in the environment, such as OPENAI_API_KEY
   An OpenAI-compatible server   set ${baseUrlVar} and ${modelVar} (the model as the server names it),
@@ -156,6 +159,31 @@ event odds from Polymarket; the rest is not available.
   "chatgpt.signedOut": () => "Signed out of ChatGPT.",
   "chatgpt.signedOutUnconfirmed": () =>
     "Signed out here; OpenAI could not be reached to revoke the sign-in, which ends when its token expires.",
+
+  // Antigravity (agy ACP) commands and errors
+  "agy.notFound": ({ command }: { command: string }) =>
+    `Antigravity CLI (\`${command}\`) was not found on PATH. Install \`agy\` or set providers.agy.command in config.json.`,
+  "agy.loginFailed": ({ code }: { code: number }) => `\`agy acp --login\` exited with code ${code}.`,
+  "agy.using": ({
+    id,
+    name,
+    path,
+    models,
+    app,
+  }: {
+    id: string;
+    name: string;
+    path: string;
+    models: string[];
+    app: string;
+  }) =>
+    `Antigravity ACP ready. Using ${name} (${id}) (${path}).${
+      models.some((other) => other !== id)
+        ? `\nOther models: ${models.filter((other) => other !== id).join(", ")}; choose one with: ${app} login agy <model>`
+        : ""
+    }`,
+  "agy.noModel": ({ wanted, models }: { wanted?: string; models: string[] }) =>
+    `Antigravity ACP${wanted ? ` does not list ${wanted}` : " lists no models"}. Models: ${models.join(", ") || "none"}`,
 
   // Sync
   "sync.question": () => "Sync sessions to your Tauric account?",
@@ -247,6 +275,7 @@ event odds from Polymarket; the rest is not available.
   "setup.chooseModel": () => "Which model?",
   "setup.chooseReasoning": () => "How hard should it reason?",
   "setup.about.chatgpt": () => "sign in with your ChatGPT account and use your plan",
+  "setup.about.agy": () => "sign in with your Google account via agy ACP and use your plan",
   "setup.about.openai": () => "an API key from platform.openai.com",
   "setup.about.anthropic": () => "an API key from console.anthropic.com",
   "setup.about.google": () => "an API key from aistudio.google.com",
@@ -293,6 +322,9 @@ event odds from Polymarket; the rest is not available.
   "setup.tauricSaved": () =>
     "Connected Tauric. Its data is used from the next question; /model switches to its model.",
   "setup.signInElsewhere": ({ app }: { app: string }) => `Sign in from a terminal with: ${app} login chatgpt`,
+  "setup.agyLoginElsewhere": ({ app }: { app: string }) => `Sign in from a terminal with: ${app} login agy`,
+  "setup.agyNotInstalled": ({ command }: { command: string }) =>
+    `\`${command}\` was not found on PATH. Install Antigravity CLI (\`agy\`) or set providers.agy.command in config.json.`,
   "setup.modelNamedElsewhere": ({ where }: { where: string }) =>
     `${where} names the model for new sessions while it is set.`,
   "setup.modelSaved": ({ model }: { model: string }) =>
@@ -875,6 +907,7 @@ export function message<K extends MessageKey>(key: K, ...params: Params<K>): str
 export const PROVIDER_LABELS = {
   tauric: "Tauric",
   chatgpt: "ChatGPT plan",
+  agy: "Antigravity",
   openai: "OpenAI",
   anthropic: "Anthropic",
   google: "Google",
@@ -904,6 +937,7 @@ function usage(app: string): string {
     ["--model provider/id", "use this model for this run"],
     ["--reasoning level", "how hard the model reasons this run: none to max"],
     ["login chatgpt", "use your ChatGPT plan's models (prints an address to open)"],
+    ["login agy", "use your Antigravity / Google plan via agy ACP"],
     ["logout chatgpt", "sign out of ChatGPT"],
     ["update", "update to the newest release"],
   ];

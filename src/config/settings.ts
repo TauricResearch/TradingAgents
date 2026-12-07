@@ -56,10 +56,19 @@ const serverFields = {
 };
 type ServerFields = { [K in keyof typeof serverFields]?: z.infer<(typeof serverFields)[K]> };
 
+/** Antigravity ACP settings: optional command override, args override, and context window. */
+const agyFields = {
+  command: z.string().min(1),
+  args: z.array(z.string().min(1)),
+  contextWindow,
+};
+type AgyFields = { [K in keyof typeof agyFields]?: z.infer<(typeof agyFields)[K]> };
+
 /** The settings a provider block may hold: a server's for the compatible provider, a window for any. */
 const providerFields: Record<ProviderId, Record<string, z.ZodType>> = {
   tauric: { contextWindow },
   chatgpt: { contextWindow },
+  agy: agyFields,
   "openai-compatible": serverFields,
   openai: { contextWindow },
   anthropic: { contextWindow },
@@ -67,8 +76,11 @@ const providerFields: Record<ProviderId, Record<string, z.ZodType>> = {
   deepseek: { contextWindow },
   openrouter: { contextWindow },
 };
-type ProviderBlocks = { "openai-compatible"?: ServerFields } & {
-  [P in Exclude<ProviderId, "openai-compatible">]?: { contextWindow?: number };
+type ProviderBlocks = {
+  "openai-compatible"?: ServerFields;
+  agy?: AgyFields;
+} & {
+  [P in Exclude<ProviderId, "openai-compatible" | "agy">]?: { contextWindow?: number };
 };
 
 export type Settings = {
@@ -99,6 +111,8 @@ export type Settings = {
   limits: Limits;
   /** What could not be used and why, without values; the CLI shows these. */
   problems: string[];
+  /** Configured Antigravity ACP executable and args, if overridden in config or environment. */
+  agy?: { command?: string; args?: readonly string[] };
 };
 
 export async function loadSettings(
@@ -203,12 +217,26 @@ export async function loadSettings(
 
   let model: ModelRoute | undefined;
   const levels = reasoning ? { reasoning } : {};
+  const envAgyCommand = fromEnv(ENV.agyCommand);
+  const agyConfig = file.providers?.agy;
+  const agyCommand = envAgyCommand ?? agyConfig?.command;
+  const agyArgs = agyConfig?.args;
   if (choice?.provider === "chatgpt") {
     const window = file.providers?.chatgpt?.contextWindow;
     model = {
       provider: "chatgpt",
       model: choice.model,
       ...levels,
+      ...(window ? { contextWindow: window } : {}),
+    };
+  } else if (choice?.provider === "agy") {
+    const window = agyConfig?.contextWindow;
+    model = {
+      provider: "agy",
+      model: choice.model,
+      ...levels,
+      ...(agyCommand ? { command: agyCommand } : {}),
+      ...(agyArgs ? { args: agyArgs } : {}),
       ...(window ? { contextWindow: window } : {}),
     };
   } else if (choice && (HOSTED_PROVIDERS as readonly string[]).includes(choice.provider)) {
@@ -289,6 +317,13 @@ export async function loadSettings(
   );
   const resolved = resolveLimits(file.limits, given);
   problems.push(...resolved.problems);
+  const agyResolved =
+    agyCommand || agyArgs
+      ? {
+          ...(agyCommand ? { command: agyCommand } : {}),
+          ...(agyArgs ? { args: agyArgs } : {}),
+        }
+      : undefined;
   return {
     ...(model ? { model } : {}),
     connected,
@@ -307,6 +342,7 @@ export async function loadSettings(
     keyFrom,
     limits: resolved.limits,
     problems,
+    ...(agyResolved ? { agy: agyResolved } : {}),
   };
 }
 

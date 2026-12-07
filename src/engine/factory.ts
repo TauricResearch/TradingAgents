@@ -28,6 +28,13 @@ import { TauricApplications } from "../data/tauric/applications.js";
 import { TauricClient } from "../data/tauric/client.js";
 import { tauricProvider } from "../data/tauric/provider.js";
 import { yahooProvider } from "../data/yahoo/provider.js";
+import {
+  closeAgyConnections,
+  DEFAULT_AGY_ARGS,
+  DEFAULT_AGY_COMMAND,
+  isAgyAvailable,
+  probeAgyAcp,
+} from "../models/agy-acp.js";
 import { ChatGPTAuth } from "../models/chatgpt-auth.js";
 import { type ProviderDeps, providerOf } from "../models/providers.js";
 import { computeTools, dataTools } from "../tools/catalog.js";
@@ -366,3 +373,5 @@ export function chatgptAuth(path: string | undefined, fetchImpl?: typeof globalT
   if (!path) throw new Error("a ChatGPT sign-in needs the path of its file");
   return new ChatGPTAuth({ path, ...(fetchImpl ? { fetch: fetchImpl } : {}) });
 }
+
+export { closeAgyConnections, DEFAULT_AGY_ARGS, DEFAULT_AGY_COMMAND, isAgyAvailable, probeAgyAcp };

@@ -14,6 +14,7 @@ import providerFacts from "./provider-facts.json" with { type: "json" };
 export const CATALOG_PROVIDERS = [
   "tauric",
   "chatgpt",
+  "agy",
   "openai",
   "anthropic",
   "google",
@@ -33,6 +34,13 @@ export const CATALOG: { readonly [P in CatalogProvider]: readonly { id: string; 
     { id: "gpt-6.2-astra", role: "alt" },
     { id: "gpt-6.1-terra", role: "alt" },
     { id: "gpt-6-luna", role: "fast" },
+  ],
+  agy: [
+    { id: "gemini-4-neon", role: "default" },
+    { id: "gemini-4-carbon", role: "alt" },
+    { id: "gemini-4-hydrogen", role: "fast" },
+    { id: "claude-sonnet-5-5", role: "alt" },
+    { id: "claude-opus-5-5", role: "alt" },
   ],
   openai: [
     { id: "gpt-6.2-sol", role: "default" },
@@ -67,6 +75,7 @@ export const CATALOG: { readonly [P in CatalogProvider]: readonly { id: string; 
 export const METADATA_SOURCE: { readonly [P in CatalogProvider]: string } = {
   tauric: "tauric",
   chatgpt: "openai",
+  agy: "agy",
   openai: "openai",
   anthropic: "anthropic",
   google: "google",

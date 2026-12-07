@@ -7,6 +7,7 @@
  */
 import type { ModelClient, ModelRoute, SamplingSettings } from "../contracts/index.js";
 import { REQUEST_MS } from "../contracts/limits.js";
+import { AgyAcpClient, probeAgyAcp } from "./agy-acp.js";
 import { type CatalogProvider, modelInfo } from "./catalog.js";
 import { chatgptClient, chatgptReplayKey } from "./chatgpt.js";
 import { ChatGPTAuth } from "./chatgpt-auth.js";
@@ -75,6 +76,32 @@ const chatgpt: ProviderDefinition<Extract<ModelRoute, { provider: "chatgpt" }>> 
   limits: (route) => catalogLimits("chatgpt", route.model),
 };
 
+const agy: ProviderDefinition<Extract<ModelRoute, { provider: "agy" }>> = {
+  client: (route, deps) =>
+    new AgyAcpClient(route.model, {
+      ...(route.command ? { command: route.command } : {}),
+      ...(route.args ? { args: route.args } : {}),
+      ...(route.reasoning ? { reasoning: route.reasoning } : {}),
+      ...(deps.stallMs !== undefined ? { stallMs: deps.stallMs } : {}),
+    }),
+  replayKey: (route) => `agy ${route.model}`,
+  async reportedWindow(route) {
+    const probed = await probeAgyAcp({
+      ...(route.command ? { command: route.command } : {}),
+      ...(route.args ? { args: route.args } : {}),
+      timeoutMs: REQUEST_MS.modelProbe,
+    }).catch(() => undefined);
+    return (
+      probed?.models.find((model) => model.id === route.model)?.contextWindow ??
+      probed?.contextWindow ??
+      modelInfo("agy", route.model)?.context
+    );
+  },
+  windowFromPlan: false,
+  sampling: () => ({ thinking: {}, plain: {}, canSkipThinking: true }),
+  limits: (route) => catalogLimits("agy", route.model),
+};
+
 const openAICompatible: ProviderDefinition<Extract<ModelRoute, { provider: "openai-compatible" }>> = {
   client: (route, deps) =>
     openAICompatibleClient({
@@ -113,7 +140,7 @@ const hosted: ProviderDefinition<Extract<ModelRoute, { apiKey: string; provider:
   sampling: () => ({ thinking: {}, plain: {}, canSkipThinking: true }),
   limits: (route) => catalogLimits(route.provider, route.model),
 };
-type HostedProviderId = Exclude<ModelRoute["provider"], "chatgpt" | "openai-compatible">;
+type HostedProviderId = Exclude<ModelRoute["provider"], "chatgpt" | "agy" | "openai-compatible">;
 
 /** The provider serving one route, its operations bound to that route. */
 type Provider = {
@@ -133,6 +160,8 @@ export function providerOf(route: ModelRoute): Provider {
   switch (route.provider) {
     case "chatgpt":
       return bound(chatgpt, route);
+    case "agy":
+      return bound(agy, route);
     case "openai-compatible":
       return bound(openAICompatible, route);
     default:

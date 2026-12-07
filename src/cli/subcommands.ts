@@ -4,6 +4,7 @@
  * The commands besides a question: login, logout, sync, sessions (and deleting one), key and update.
  * Each returns its exit code.
  */
+import { spawnSync } from "node:child_process";
 import { createInterface } from "node:readline";
 import {
   CREDENTIAL_NAMES,
@@ -17,7 +18,17 @@ import {
   saveSync,
 } from "../config/index.js";
 import { APP_NAME, errorText, type HostedProvider, message, VERSION } from "../contracts/index.js";
-import { allSessions, chatgptAuth, deleteSession, SessionError, tauricSessions } from "../engine/index.js";
+import {
+  allSessions,
+  chatgptAuth,
+  closeAgyConnections,
+  DEFAULT_AGY_COMMAND,
+  deleteSession,
+  isAgyAvailable,
+  probeAgyAcp,
+  SessionError,
+  tauricSessions,
+} from "../engine/index.js";
 import { EXIT } from "../headless/run.js";
 import { EXIT_USAGE, USAGE } from "./args.js";
 import { homePath, print, toErr, toOut } from "./output.js";
@@ -71,6 +82,60 @@ export async function logoutChatGPT(paths: Paths): Promise<number> {
   const result = await chatgptAuth(paths.chatgptAuth).signOut();
   if (result === undefined) return print(message("chatgpt.notSignedIn"));
   return print(message(result === "revoked" ? "chatgpt.signedOut" : "chatgpt.signedOutUnconfirmed"));
+}
+
+/** Sign in with Antigravity (`agy acp --login`), probe its models, and save `agy/<model>`. */
+export async function loginAgy(wanted: string | undefined, paths: Paths): Promise<number> {
+  const settings = await loadSettings(process.env, { paths });
+  const command = settings.agy?.command ?? DEFAULT_AGY_COMMAND;
+  if (!(await isAgyAvailable(command))) {
+    toErr(`${message("agy.notFound", { command })}\n`);
+    return 1;
+  }
+  const login = spawnSync(command, ["acp", "--login"], {
+    stdio: "inherit",
+    ...(process.platform === "win32" && /\.(cmd|bat)$/i.test(command) ? { shell: true } : {}),
+  });
+  if (login.error) {
+    toErr(`${errorText(login.error)}\n`);
+    return 1;
+  }
+  if (login.status !== 0 && login.status !== null) {
+    toErr(`${message("agy.loginFailed", { code: login.status })}\n`);
+    return login.status;
+  }
+  try {
+    const probed = await probeAgyAcp({
+      command,
+      ...(settings.agy?.args ? { args: settings.agy.args } : {}),
+      force: true,
+    });
+    const chosen = wanted
+      ? (probed.models.find((m) => m.id === wanted) ??
+        (probed.availableModelIds.includes(wanted) ? { id: wanted, name: wanted } : undefined))
+      : (probed.models[0] ?? { id: "gemini-4-neon", name: "Gemini 4 Neon" });
+    if (!chosen) {
+      toErr(
+        `${message("agy.noModel", { ...(wanted ? { wanted } : {}), models: probed.models.map((m) => m.id) })}\n`,
+      );
+      return 1;
+    }
+    const path = await saveModel({ provider: "agy", model: chosen.id }, paths);
+    return print(
+      message("agy.using", {
+        id: chosen.id,
+        name: chosen.name,
+        path,
+        models: probed.models.map((m) => m.id),
+        app: APP_NAME,
+      }),
+    );
+  } catch (error) {
+    toErr(`${errorText(error)}\n`);
+    return 1;
+  } finally {
+    closeAgyConnections();
+  }
 }
 
 export async function sync(choice: string | undefined, paths: Paths): Promise<number> {

@@ -1,8 +1,8 @@
 # Models
 
-TradingAgents runs on the model you choose: Tauric's, a ChatGPT plan, a hosted API with your key, or any server with an OpenAI-style API.
+TradingAgents runs on the model you choose: Tauric's, an AI subscription (ChatGPT plan or Antigravity), a hosted API with your key, or any server with an OpenAI-style API.
 
-The first session in a terminal with no model set walks through the choice. Later, `/login` connects another provider (a ChatGPT plan signs in from the terminal with `tradingagents login chatgpt`) and `/model` chooses the model and how hard it reasons, from the next question in this session and in new ones. A resumed session runs on the model it ran on, when that can still be used.
+The first session in a terminal with no model set walks through the choice. Later, `/login` connects another provider (a ChatGPT plan signs in with `tradingagents login chatgpt`; an Antigravity plan uses your Google account via `tradingagents login agy`) and `/model` chooses the model and how hard it reasons, from the next question in this session and in new ones. A resumed session runs on the model it ran on, when that can still be used.
 
 ## Providers
 
@@ -10,6 +10,7 @@ The first session in a terminal with no model set walks through the choice. Late
 | ------------------------ | ----------------------------------------------------------- | -------------------------------------------------------------------- |
 | Tauric                   | a Tauric API key, the same key that serves the data         | `TAURIC_API_KEY`                                                     |
 | ChatGPT plan             | `tradingagents login chatgpt`, or the first session's setup |                                                                      |
+| Antigravity plan         | `tradingagents login agy`, or the first session's setup     |                                                                      |
 | OpenAI                   | an API key                                                  | `OPENAI_API_KEY`                                                     |
 | Anthropic                | an API key                                                  | `ANTHROPIC_API_KEY`                                                  |
 | Google                   | an API key from AI Studio                                   | `GEMINI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY` or `GOOGLE_API_KEY` |
@@ -19,7 +20,7 @@ The first session in a terminal with no model set walks through the choice. Late
 
 A key in the environment is used over a stored one. `tradingagents key <provider>` stores a provider's key, `tradingagents key tauric` the Tauric API key, and `tradingagents key model` an OpenAI-compatible server's: type it at the hidden prompt, or pipe it in. Keys are stored in `credentials.json`, readable only by you, and are never sent anywhere but their own provider. Nothing is checked when a key is stored; a key that does not work says so on first use, with where to fix it.
 
-A ChatGPT sign-in prints an address to open in a browser, and is kept in `chatgpt-auth.json` in the [configuration directory](configuration.md); `tradingagents logout chatgpt` signs out. Questions count toward the plan's usage limits.
+A ChatGPT sign-in prints an address to open in a browser, and is kept in `chatgpt-auth.json` in the [configuration directory](configuration.md); `tradingagents logout chatgpt` signs out. An Antigravity sign-in uses your Google or Gemini Enterprise account through the local `agy acp` server (`tradingagents login agy`, with `agy` on PATH). Questions on either subscription count toward the plan's usage limits.
 
 DeepSeek needs the model's earlier reasoning sent back with every request, so sessions on a DeepSeek model keep that reasoning, in synced copies too.
 
@@ -27,6 +28,13 @@ DeepSeek needs the model's earlier reasoning sent back with every request, so se
 
 ```bash
 tradingagents --model anthropic/claude-opus-5-5 --reasoning high
+```
+
+Or with Antigravity (`agy acp`):
+
+```bash
+tradingagents --model agy/gemini-4-neon
+tradingagents --model agy/gemini-4-hydrogen --reasoning high
 ```
 
 A model is named `provider/id`. `--reasoning` takes `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`; a level the model does not offer becomes the nearest one above it. Without a setting, each provider's default applies. `TRADINGAGENTS_MODEL` names the model in the environment, between the flag and the config file.

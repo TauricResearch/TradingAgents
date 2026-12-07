@@ -26,10 +26,13 @@ import {
   agentLimitProblems,
   type Catalog,
   chatgptAuth,
+  closeAgyConnections,
   createEngine,
+  DEFAULT_AGY_COMMAND,
   dataToolNames,
   download,
   type EngineBuilder,
+  isAgyAvailable,
   isHere,
   listSessions,
   loadCatalog,
@@ -56,6 +59,7 @@ import { firstRun } from "./setup/setup-flows.js";
 import { resolveStartup, type Startup, type StartupDeps, setupHelp } from "./startup.js";
 import {
   deleteCommand,
+  loginAgy,
   loginChatGPT,
   logoutChatGPT,
   sessions,
@@ -98,7 +102,7 @@ async function main(argv: string[]): Promise<number> {
       : sessions(rest[0], paths);
   if (command === "sync") return sync(rest[0], paths);
   if (command === "update") return update(paths);
-  if (command === "login") return loginChatGPT(rest[1], paths);
+  if (command === "login") return rest[0] === "agy" ? loginAgy(rest[1], paths) : loginChatGPT(rest[1], paths);
   if (command === "logout") return logoutChatGPT(paths);
 
   // Limits given on the command line come over config.json's, field by field.
@@ -156,6 +160,12 @@ async function main(argv: string[]): Promise<number> {
       chatgptAuth(paths.chatgptAuth)
         .canUsePlan()
         .catch(() => false),
+    agyReady: async () => {
+      const configured = await loadSettings(process.env, { limits: flags.layer, paths }).catch(
+        () => undefined,
+      );
+      return isAgyAvailable(configured?.agy?.command ?? DEFAULT_AGY_COMMAND);
+    },
     savedRoute: async () =>
       resuming !== undefined && values.model === undefined ? savedRoute(paths.home, resuming) : undefined,
   };
@@ -389,6 +399,7 @@ async function main(argv: string[]): Promise<number> {
       catalog,
       limits: flags.layer,
       signedIn: startupDeps.signedIn,
+      agyReady: () => startupDeps.agyReady?.() ?? Promise.resolve(false),
       liveKeys,
       chooseFor,
       chooseRoute,
@@ -422,6 +433,7 @@ async function main(argv: string[]): Promise<number> {
     return EXIT.cancelled;
   } finally {
     await (host ?? session).close();
+    closeAgyConnections();
   }
 }
 
@@ -441,8 +453,18 @@ async function firstRunSetup(settings: Settings, deps: StartupDeps, paths: Paths
   try {
     await firstRun(
       ui,
-      setupFacts(settings, await deps.signedIn()),
-      setupActions({ paths, say, terminal: { stdin: process.stdin, stdout: process.stdout } }),
+      setupFacts(
+        settings,
+        await deps.signedIn(),
+        undefined,
+        await (deps.agyReady?.() ?? Promise.resolve(false)),
+      ),
+      setupActions({
+        paths,
+        say,
+        terminal: { stdin: process.stdin, stdout: process.stdout },
+        ...(settings.agy ? { agy: settings.agy } : {}),
+      }),
     );
     return true;
   } catch (error) {
@@ -452,6 +474,7 @@ async function firstRunSetup(settings: Settings, deps: StartupDeps, paths: Paths
   } finally {
     ui.close();
     process.off("SIGINT", onSignal);
+    closeAgyConnections();
   }
 }
 
