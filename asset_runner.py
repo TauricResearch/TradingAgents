@@ -172,11 +172,25 @@ def sort_timeframes_for_budget(tfs: list[str]) -> list[str]:
     return sorted(list(tfs), key=lambda tf: TF_PRIORITY.get(tf, 50), reverse=True)
 
 
+def planned_passes_for(plan: str) -> int:
+    p = (plan or 'NORMAL').strip().upper()
+    passes_default = '1' if p == 'NORMAL' else '2'
+    val = (os.getenv('TA_BACKTEST_PASSES') or os.getenv(f'TA_BACKTEST_PASSES_{p}') or passes_default).strip() or passes_default
+    return max(1, min(5, int(val)))
+
+
 def estimate_cycle_cost_toman(tfs: list[str], passes: int, providers: list[str]) -> int:
     if not tfs or not providers or passes <= 0:
         return 0
     per_tf = sum(max(0, EST_CALL_COST_TOMAN.get(p, 10000)) for p in providers)
     return int(len(tfs) * passes * per_tf)
+
+
+def provider_cost_breakdown_toman(tfs_count: int, passes: int, providers: list[str]) -> dict[str, int]:
+    out = {}
+    for p in providers:
+        out[p] = int(tfs_count * passes * max(0, EST_CALL_COST_TOMAN.get(p, 10000)))
+    return out
 
 
 def optimize_execution_plan(plan: str, requested_tfs: list[str], passes: int, allowed_providers: set[str]) -> tuple[list[str], int, list[str], int, int]:
@@ -374,13 +388,24 @@ def run_one_cycle(asset):
 
     requested_tfs, active_tfs, unsupported_tfs = parse_timeframes()
 
-    passes_default = '1' if plan == 'NORMAL' else '2'
-    passes = int((os.getenv('TA_BACKTEST_PASSES') or os.getenv(f'TA_BACKTEST_PASSES_{plan}') or passes_default).strip() or passes_default)
-    passes = max(1, min(5, passes))
-
+    passes = planned_passes_for(plan)
     allowed = allowed_providers_for_plan(plan)
     selected_tfs, selected_passes, selected_providers, est_cost, cap = optimize_execution_plan(plan, active_tfs, passes, allowed)
     child_env = apply_provider_policy(base_env, set(selected_providers))
+
+    # Side-by-side plan estimate card (NORMAL vs VIP)
+    normal_tfs, normal_passes, normal_providers, normal_est, normal_cap = optimize_execution_plan(
+        'NORMAL',
+        active_tfs,
+        planned_passes_for('NORMAL'),
+        allowed_providers_for_plan('NORMAL'),
+    )
+    vip_tfs, vip_passes, vip_providers, vip_est, vip_cap = optimize_execution_plan(
+        'VIP',
+        active_tfs,
+        planned_passes_for('VIP'),
+        allowed_providers_for_plan('VIP'),
+    )
 
     if PRE_NOTICE_ENABLED and PRE_NOTICE_SECONDS > 0:
         pre_notice(
@@ -476,6 +501,11 @@ def run_one_cycle(asset):
             f'• {engine}: {majority} | دلیل: {reason}'
         )
 
+    # provider-level signal cost card (for active plan)
+    provider_costs = provider_cost_breakdown_toman(len(selected_tfs), selected_passes, selected_providers)
+    provider_lines = [f'• {p}: ~{provider_costs[p]:,} تومان' for p in selected_providers]
+    provider_total = sum(provider_costs.values())
+
     elapsed = time.monotonic() - t0
     cost_text = budget_report(plan, elapsed, minutes)
     live_text = final_live_line(asset)
@@ -492,13 +522,23 @@ def run_one_cycle(asset):
         + '\n'.join(tf_lines)
     )
 
+    plan_card = (
+        '💳 کارت هزینه سیگنال (برآورد)\n'
+        f'• NORMAL: ~{normal_est:,} / سقف {normal_cap:,} تومان | TF:{len(normal_tfs)} | PASS:{normal_passes} | BOT:{len(normal_providers)}\n'
+        f'• VIP: ~{vip_est:,} / سقف {vip_cap:,} تومان | TF:{len(vip_tfs)} | PASS:{vip_passes} | BOT:{len(vip_providers)}\n'
+        f'• ACTIVE-{plan}: ~{est_cost:,} تومان'
+    )
+
+    bot_cost_card = '🤖 هزینه هر ربات (اجرای فعلی)\n' + ('\n'.join(provider_lines) if provider_lines else '• بدون ربات فعال')
+    bot_cost_card += f'\n• جمع کل ربات‌ها: ~{provider_total:,} تومان'
+
     manager_block = '👔 جمع‌بندی مدیریتی\n' + '\n'.join(manager_lines)
     if engine_lines:
         manager_block += '\n\n🤖 وضعیت ایجنت‌ها\n' + '\n'.join(engine_lines)
 
     notify_ntfy(
         title,
-        head + '\n\n' + manager_block + '\n\n' + live_text + '\n\n' + cost_text,
+        head + '\n\n' + plan_card + '\n\n' + bot_cost_card + '\n\n' + manager_block + '\n\n' + live_text + '\n\n' + cost_text,
         'default' if not tf_failed else 'high',
         'money_with_wings' if not tf_failed else 'warning',
     )
