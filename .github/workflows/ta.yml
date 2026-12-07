@@ -205,6 +205,10 @@ jobs:
           TA_OPENAI_QUICK_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_OPENAI_VIP_QUICK_MODEL || vars.TA_OPENAI_QUICK_MODEL || 'gpt-5-mini')) || (vars.TA_OPENAI_NORMAL_QUICK_MODEL || vars.TA_OPENAI_QUICK_MODEL || 'gpt-5-mini') }}
           TA_DEBATE_ROUNDS: "1"
           TA_RISK_ROUNDS: "1"
+          TA_UNIFIED_CYCLE: "1"
+          TA_PARALLEL_TIMEFRAMES: "1"
+          TA_PARALLEL_AGENTS: "1"
+          TA_PARALLEL_ENGINES: "1"
           TRADINGAGENTS_OUTPUT_LANGUAGE: Persian
           TRADINGAGENTS_NO_UPDATE_CHECK: "1"
-        run: python asset_runner.py
+        run: python run_signal.py
