@@ -269,22 +269,21 @@ jobs:
         run: |
           python - <<'EOF'
           import json, os
-          from asset_runner import GROUPS, session_open
+          from asset_runner import GROUPS
           path = os.environ['CALLS_PATH']
           asset = os.environ['TA_ASSET'].upper()
           if asset == 'ALL':
               asset = 'ALL_LIST'
           members = GROUPS.get(asset, [asset])
-          n = sum(1 for m in members if session_open(m)[0])
           counts = {}
           if os.path.exists(path):
               with open(path) as f:
                   counts = json.load(f)
           for engine in ('claude', 'grok'):
-              counts[engine] = int(counts.get(engine, 0)) + n
+              counts[engine] = int(counts.get(engine, 0)) + len(members)
           with open(path, 'w') as f:
               json.dump(counts, f)
-          print(f'counted {n} open asset(s) -> {counts}')
+          print(f'counted {len(members)} asset(s) -> {counts}')
           EOF
 
       - name: Save VIP call counter
