@@ -40,7 +40,7 @@ jobs:
     # NORMAL: always the cheap model. Gemini and OpenAI keep their fixed model in both plans.
     env:
       STRONG_CLAUDE: ${{ vars.TA_STRONG_CLAUDE_MODEL || 'claude-sonnet-5' }}
-      CHEAP_CLAUDE: ${{ vars.TA_MODEL_NORMAL_ANTHROPIC_DEEP || 'claude-haiku-4-5' }}
+      CHEAP_CLAUDE: ${{ vars.TA_MODEL_NORMAL_ANTHROPIC_DEEP || 'claude-haiku-5-5' }}
       STRONG_GROK: ${{ vars.TA_MODEL_VIP_XAI_DEEP || 'grok-4.7' }}
       CHEAP_GROK: ${{ vars.TA_MODEL_NORMAL_XAI_DEEP || vars.TA_GROK_4_MODEL || 'grok-4.20-multi-agent' }}
       CALL_LIMIT: "5"
