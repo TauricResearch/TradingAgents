@@ -287,6 +287,47 @@ def side_from_decision(decision, text):
     return 'HOLD', False
 
 
+def provider_label(provider: str) -> str:
+    return {
+        'anthropic': 'Claude',
+        'xai': 'Grok',
+        'google': 'Gemini',
+        'openai': 'OpenAI',
+    }.get(provider, provider)
+
+
+def build_engine_status_text(providers):
+    lines = [
+        'تست اتصال و سلامت موتورها',
+        '━━━━━━━━━━━━━━━━━━',
+    ]
+    for provider, deep, _quick in providers:
+        lines.append(f'✅ {provider_label(provider)} | {deep}')
+    lines.append('━━━━━━━━━━━━━━━━━━')
+    lines.append('همهٔ موتورهای پیکربندی‌شده آماده‌اند.')
+    return '\n'.join(lines)
+
+
+def build_agents_models_page(providers, chosen, side, score, elapsed, timeframe, plan):
+    side_fa = {'BUY': 'خرید', 'SELL': 'فروش', 'HOLD': 'خنثی'}[side]
+    lines = [
+        f'وضعیت ایجنت‌ها و مدل‌ها | Plan {plan}',
+        '━━━━━━━━━━━━━━━━━━',
+        '🤖 market: تحلیل روند و مومنتوم قیمت',
+        '🤖 news: تحلیل خبر و سنتیمنت بازار',
+        '━━━━━━━━━━━━━━━━━━',
+    ]
+    for provider, deep, _quick in providers:
+        mark = '✅' if provider == chosen['provider'] else '▫️'
+        lines.append(f"{mark} {provider_label(provider)} | {deep} | آماده")
+    lines += [
+        '━━━━━━━━━━━━━━━━━━',
+        f"Bias نهایی: {side_fa} ({side}) | Score: {score}/100",
+        f"موتور اجراشده: {provider_label(chosen['provider'])} | زمان: {chosen['seconds']}s | کل: {elapsed}s | TF: {timeframe}",
+    ]
+    return '\n'.join(lines)
+
+
 @contextmanager
 def hard_timeout(seconds: int):
     def _handler(signum, frame):
@@ -301,28 +342,20 @@ def hard_timeout(seconds: int):
         signal.signal(signal.SIGALRM, old)
 
 
-def build_engine_status_text(providers):
-    lines = [
-        'تست اتصال و سلامت موتورها',
-        '━━━━━━━━━━━━━━━━━━',
-    ]
-    for provider, deep, _quick in providers:
-        label = {
-            'anthropic': 'Claude',
-            'xai': 'Grok',
-            'google': 'Gemini',
-            'openai': 'OpenAI',
-        }.get(provider, provider)
-        lines.append(f'✅ {label} | {deep}')
-    lines.append('━━━━━━━━━━━━━━━━━━')
-    lines.append('همهٔ موتورهای پیکربندی‌شده آماده‌اند.')
-    return '\n'.join(lines)
-
-
 def main():
     if '--test-ntfy' in sys.argv:
         ok = notify('TradingAgents test', '✅ اتصال ntfy برقرار است.', tags='white_check_mark')
         raise SystemExit(0 if ok else 1)
+
+    from tradingagents.default_config import DEFAULT_CONFIG
+
+    # Dedicated engines-test mode: deterministic, one clean notification.
+    if '--engines-test' in sys.argv or env('TA_MODE', '').lower() == 'engines_test':
+        providers = resolve_models(DEFAULT_CONFIG)
+        text = build_engine_status_text(providers)
+        notify('وضعیت سلامت موتورها 🔌✅', text, 'default', 'white_check_mark')
+        print(text)
+        raise SystemExit(0)
 
     started = time.monotonic()
     asset = env('TA_ASSET', 'GOLD').upper()
@@ -340,16 +373,11 @@ def main():
     # Pre-flight market data check before spending model tokens.
     symbol, quote = first_quote(candidates, timeframe)
 
-    from tradingagents.default_config import DEFAULT_CONFIG
     from tradingagents.graph.trading_graph import TradingAgentsGraph
 
     providers = resolve_models(DEFAULT_CONFIG)
     if not providers:
         raise RuntimeError('No active provider after model resolution')
-
-    # Deterministic status message (matches requested style, based on real loaded config)
-    notify('وضعیت سلامت موتورها 🔌✅', build_engine_status_text(providers), 'default', 'white_check_mark')
-    notify('🚀 شروع تحلیل', f'{label} | {symbol} | {timeframe} | Plan {PLAN}', tags='mag')
 
     today = dt.datetime.now(UTC).date().isoformat()
 
@@ -388,7 +416,6 @@ def main():
             failures.append((provider, type(exc).__name__))
             print(f'provider {provider} failed: {type(exc).__name__}: {exc}')
             traceback.print_exc()
-            notify('⚠️ سوییچ موتور', f'{provider} خطا داد ({type(exc).__name__}) → موتور بعدی', 'high', 'warning')
 
     if chosen is None:
         summary = '; '.join(f'{name}: {kind}' for name, kind in failures)
@@ -454,10 +481,11 @@ def main():
         f"╠════════ Risk ════════\n"
         f"║ {flags_short}\n"
         f"╠════════ AI ════════\n"
-        f"║ {chosen['provider']} / {chosen['model']} ({chosen['seconds']}s)\n"
+        f"║ {provider_label(chosen['provider'])} / {chosen['model']} ({chosen['seconds']}s)\n"
         f"╚══════════════════════"
     )
 
+    # Page 1: signal only
     sent = notify(
         f"{'🟢' if side == 'BUY' else '🔴' if side == 'SELL' else '🟡'} {asset} {side} {score}/100",
         clip(card, 3800),
@@ -466,11 +494,20 @@ def main():
     )
     print(card)
 
+    # Page 2: agents + models + final bias summary
     elapsed = round(time.monotonic() - started, 1)
-    attempted = [name for name, _ in failures] + [chosen['provider']]
-    notify('📊 اجرای تحلیل',
-           f"{asset} | {chosen['provider']} | {chosen['seconds']}s | total {elapsed}s | tried: {'→'.join(attempted)} | sent: {('ok' if sent else 'no')}",
-           'default', 'bar_chart')
+    page2 = build_agents_models_page(
+        providers=providers,
+        chosen=chosen,
+        side=side,
+        score=score,
+        elapsed=elapsed,
+        timeframe=timeframe,
+        plan=PLAN,
+    )
+    notify('صفحه ۲/۲ | ایجنت‌ها و مدل‌ها', page2, 'default', 'bar_chart')
+
+    print(f'ntfy_sent={sent}')
 
 
 if __name__ == '__main__':
