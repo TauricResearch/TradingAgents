@@ -3,24 +3,27 @@
 """Fallback chain for LLM calls.
 
 When a model hits a quota, rate or budget limit, the call moves to the next
-(cheaper) model in the chain instead of silently dropping the agent.
+model in the chain instead of silently dropping the agent.
+
+Model names match the defaults in .github/workflows/ta.yml. The chain only
+contains the models the workflow already uses; no cheaper model is assumed.
 """
 from __future__ import annotations
 
 import re
 import sys
 
-# Ordered from most expensive to cheapest. The first entry is the default model.
+# Keyed by provider. The first entry is the default model from ta.yml.
 FALLBACK_CHAINS = {
     'anthropic': ['claude-haiku-4-5'],
-    'xai': ['grok-4.7', 'grok-4.20-multi-agent'],
-    'google': ['gemini-3.8-flash', 'gemini-3.5-flash-lite'],
+    'xai': ['grok-4'],
+    'google': ['gemini-3-flash-preview'],
     'openai': ['gpt-5-mini'],
 }
 
 # HTTP statuses that mean "this model is out of quota / rate limited".
 LIMIT_STATUSES = {402, 403, 429}
-LIMIT_WORDS = re.compile(r'quota|rate.?limit|limit exceeded|budget|insufficient|max.?calls|too many', re.I)
+LIMIT_WORDS = re.compile(r'quota|rate.?limit|limit exceeded|budget|insufficient|too many', re.I)
 
 
 def is_limit_error(exc: Exception) -> bool:
