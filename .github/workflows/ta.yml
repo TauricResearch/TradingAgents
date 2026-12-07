@@ -106,33 +106,34 @@ jobs:
           TA_BACKTEST_PASSES_NORMAL: "1"
           TA_BACKTEST_PASSES_VIP: "1"
 
-          # Explicit per-plan model overrides used by asset_runner profile applier
-          TA_MODEL_NORMAL_ANTHROPIC_DEEP: ${{ vars.TA_MODEL_NORMAL_ANTHROPIC_DEEP || 'claude-haiku-4-5' }}
-          TA_MODEL_NORMAL_ANTHROPIC_QUICK: ${{ vars.TA_MODEL_NORMAL_ANTHROPIC_QUICK || 'claude-haiku-4-5' }}
-          TA_MODEL_NORMAL_XAI_DEEP: ${{ vars.TA_MODEL_NORMAL_XAI_DEEP || 'grok-4.6' }}
-          TA_MODEL_NORMAL_XAI_QUICK: ${{ vars.TA_MODEL_NORMAL_XAI_QUICK || 'grok-4.6' }}
-          TA_MODEL_NORMAL_GOOGLE_DEEP: ${{ vars.TA_MODEL_NORMAL_GOOGLE_DEEP || 'gemini-3-flash-preview' }}
-          TA_MODEL_NORMAL_GOOGLE_QUICK: ${{ vars.TA_MODEL_NORMAL_GOOGLE_QUICK || 'gemini-3-flash-preview' }}
-          TA_MODEL_NORMAL_OPENAI_DEEP: ${{ vars.TA_MODEL_NORMAL_OPENAI_DEEP || 'gpt-5-mini' }}
+          # NORMAL (cheap + good)
+          TA_MODEL_NORMAL_ANTHROPIC_DEEP: ${{ vars.TA_MODEL_NORMAL_ANTHROPIC_DEEP || vars.TA_CLAUDE_HAIKU_55_MODEL || 'claude-haiku-4-5' }}
+          TA_MODEL_NORMAL_ANTHROPIC_QUICK: ${{ vars.TA_MODEL_NORMAL_ANTHROPIC_QUICK || vars.TA_CLAUDE_HAIKU_55_MODEL || 'claude-haiku-4-5' }}
+          TA_MODEL_NORMAL_XAI_DEEP: ${{ vars.TA_MODEL_NORMAL_XAI_DEEP || vars.TA_GROK_41_MODEL || vars.TA_GROK_4_MODEL || 'grok-4.6' }}
+          TA_MODEL_NORMAL_XAI_QUICK: ${{ vars.TA_MODEL_NORMAL_XAI_QUICK || vars.TA_GROK_4_MODEL || vars.TA_GROK_41_MODEL || 'grok-4.6' }}
+          TA_MODEL_NORMAL_GOOGLE_DEEP: ${{ vars.TA_MODEL_NORMAL_GOOGLE_DEEP || vars.TA_GEMINI_32_MODEL || vars.TA_GEMINI_31_MODEL || 'gemini-3-flash-preview' }}
+          TA_MODEL_NORMAL_GOOGLE_QUICK: ${{ vars.TA_MODEL_NORMAL_GOOGLE_QUICK || vars.TA_GEMINI_31_MODEL || vars.TA_GEMINI_32_MODEL || 'gemini-3-flash-preview' }}
+          TA_MODEL_NORMAL_OPENAI_DEEP: ${{ vars.TA_MODEL_NORMAL_OPENAI_DEEP || vars.TA_OPENAI_53_CODEX_MODEL || 'gpt-5-mini' }}
           TA_MODEL_NORMAL_OPENAI_QUICK: ${{ vars.TA_MODEL_NORMAL_OPENAI_QUICK || 'gpt-5-mini' }}
 
-          TA_MODEL_VIP_ANTHROPIC_DEEP: ${{ vars.TA_MODEL_VIP_ANTHROPIC_DEEP || 'claude-sonnet-5' }}
-          TA_MODEL_VIP_ANTHROPIC_QUICK: ${{ vars.TA_MODEL_VIP_ANTHROPIC_QUICK || 'claude-haiku-4-5' }}
-          TA_MODEL_VIP_XAI_DEEP: ${{ vars.TA_MODEL_VIP_XAI_DEEP || 'grok-4.6' }}
-          TA_MODEL_VIP_XAI_QUICK: ${{ vars.TA_MODEL_VIP_XAI_QUICK || 'grok-4.6' }}
-          TA_MODEL_VIP_GOOGLE_DEEP: ${{ vars.TA_MODEL_VIP_GOOGLE_DEEP || vars.TA_GEMINI_4_ARGON_MODEL || 'gemini-3-flash-preview-thinking' }}
-          TA_MODEL_VIP_GOOGLE_QUICK: ${{ vars.TA_MODEL_VIP_GOOGLE_QUICK || 'gemini-3-flash-preview' }}
-          TA_MODEL_VIP_OPENAI_DEEP: ${{ vars.TA_MODEL_VIP_OPENAI_DEEP || 'gpt-5' }}
+          # VIP (max quality)
+          TA_MODEL_VIP_ANTHROPIC_DEEP: ${{ vars.TA_MODEL_VIP_ANTHROPIC_DEEP || vars.TA_CLAUDE_SONNET_5_MODEL || 'claude-sonnet-5' }}
+          TA_MODEL_VIP_ANTHROPIC_QUICK: ${{ vars.TA_MODEL_VIP_ANTHROPIC_QUICK || vars.TA_CLAUDE_HAIKU_55_MODEL || 'claude-haiku-4-5' }}
+          TA_MODEL_VIP_XAI_DEEP: ${{ vars.TA_MODEL_VIP_XAI_DEEP || vars.TA_GROK_45_MODEL || vars.TA_GROK_44_MODEL || vars.TA_GROK_42_MODEL || vars.TA_GROK_41_MODEL || vars.TA_GROK_4_MODEL || 'grok-4.6' }}
+          TA_MODEL_VIP_XAI_QUICK: ${{ vars.TA_MODEL_VIP_XAI_QUICK || vars.TA_GROK_41_MODEL || vars.TA_GROK_4_MODEL || 'grok-4.6' }}
+          TA_MODEL_VIP_GOOGLE_DEEP: ${{ vars.TA_MODEL_VIP_GOOGLE_DEEP || vars.TA_GEMINI_38_MODEL || vars.TA_GEMINI_36_MODEL || vars.TA_GEMINI_35_MODEL || vars.TA_GEMINI_32_MODEL || vars.TA_GEMINI_31_MODEL || 'gemini-3-flash-preview-thinking' }}
+          TA_MODEL_VIP_GOOGLE_QUICK: ${{ vars.TA_MODEL_VIP_GOOGLE_QUICK || vars.TA_GEMINI_32_MODEL || vars.TA_GEMINI_31_MODEL || 'gemini-3-flash-preview' }}
+          TA_MODEL_VIP_OPENAI_DEEP: ${{ vars.TA_MODEL_VIP_OPENAI_DEEP || vars.TA_OPENAI_53_CODEX_MODEL || vars.TA_OPENAI_5_CODEX_MODEL || 'gpt-5' }}
           TA_MODEL_VIP_OPENAI_QUICK: ${{ vars.TA_MODEL_VIP_OPENAI_QUICK || 'gpt-5-mini' }}
 
           # Direct model vars used by run_signal probes
-          TA_CLAUDE_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_CLAUDE_VIP_MODEL || vars.TA_CLAUDE_SONNET_MODEL || vars.TA_CLAUDE_MODEL || 'claude-sonnet-5')) || (vars.TA_CLAUDE_NORMAL_MODEL || vars.TA_CLAUDE_HAIKU_MODEL || vars.TA_CLAUDE_QUICK_MODEL || 'claude-haiku-4-5') }}
-          TA_CLAUDE_QUICK_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_CLAUDE_VIP_QUICK_MODEL || vars.TA_CLAUDE_HAIKU_MODEL || vars.TA_CLAUDE_QUICK_MODEL || 'claude-haiku-4-5')) || (vars.TA_CLAUDE_NORMAL_QUICK_MODEL || vars.TA_CLAUDE_HAIKU_MODEL || vars.TA_CLAUDE_QUICK_MODEL || 'claude-haiku-4-5') }}
-          TA_GROK_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_GROK_VIP_MODEL || vars.TA_GROK_46_MODEL || vars.TA_GROK_MODEL || 'grok-4.6')) || (vars.TA_GROK_NORMAL_MODEL || vars.TA_GROK_46_MODEL || vars.TA_GROK_MODEL || 'grok-4.6') }}
-          TA_GEMINI_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_GEMINI_VIP_MODEL || vars.TA_GEMINI_4_ARGON_MODEL || vars.TA_GEMINI_4_MODEL || vars.TA_GEMINI_MODEL || 'gemini-3-flash-preview-thinking')) || (vars.TA_GEMINI_NORMAL_MODEL || vars.TA_GEMINI_38_MODEL || vars.TA_GEMINI_QUICK_MODEL || 'gemini-3-flash-preview') }}
-          TA_GEMINI_QUICK_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_GEMINI_VIP_QUICK_MODEL || vars.TA_GEMINI_38_MODEL || vars.TA_GEMINI_QUICK_MODEL || 'gemini-3-flash-preview')) || (vars.TA_GEMINI_NORMAL_QUICK_MODEL || vars.TA_GEMINI_31_MODEL || vars.TA_GEMINI_QUICK_MODEL || 'gemini-3-flash-preview') }}
-          TA_OPENAI_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_OPENAI_VIP_MODEL || vars.TA_OPENAI_MODEL || 'gpt-5')) || (vars.TA_OPENAI_NORMAL_MODEL || vars.TA_OPENAI_QUICK_MODEL || 'gpt-5-mini') }}
-          TA_OPENAI_QUICK_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_OPENAI_VIP_QUICK_MODEL || vars.TA_OPENAI_QUICK_MODEL || 'gpt-5-mini')) || (vars.TA_OPENAI_NORMAL_QUICK_MODEL || vars.TA_OPENAI_QUICK_MODEL || 'gpt-5-mini') }}
+          TA_CLAUDE_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_MODEL_VIP_ANTHROPIC_DEEP || vars.TA_CLAUDE_SONNET_5_MODEL || vars.TA_CLAUDE_VIP_MODEL || 'claude-sonnet-5')) || (vars.TA_MODEL_NORMAL_ANTHROPIC_DEEP || vars.TA_CLAUDE_HAIKU_55_MODEL || vars.TA_CLAUDE_NORMAL_MODEL || 'claude-haiku-4-5') }}
+          TA_CLAUDE_QUICK_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_MODEL_VIP_ANTHROPIC_QUICK || vars.TA_CLAUDE_HAIKU_55_MODEL || vars.TA_CLAUDE_VIP_QUICK_MODEL || 'claude-haiku-4-5')) || (vars.TA_MODEL_NORMAL_ANTHROPIC_QUICK || vars.TA_CLAUDE_HAIKU_55_MODEL || vars.TA_CLAUDE_NORMAL_QUICK_MODEL || 'claude-haiku-4-5') }}
+          TA_GROK_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_MODEL_VIP_XAI_DEEP || vars.TA_GROK_45_MODEL || vars.TA_GROK_44_MODEL || vars.TA_GROK_42_MODEL || vars.TA_GROK_41_MODEL || vars.TA_GROK_4_MODEL || 'grok-4.6')) || (vars.TA_MODEL_NORMAL_XAI_DEEP || vars.TA_GROK_41_MODEL || vars.TA_GROK_4_MODEL || 'grok-4.6') }}
+          TA_GEMINI_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_MODEL_VIP_GOOGLE_DEEP || vars.TA_GEMINI_38_MODEL || vars.TA_GEMINI_36_MODEL || vars.TA_GEMINI_35_MODEL || vars.TA_GEMINI_32_MODEL || vars.TA_GEMINI_31_MODEL || 'gemini-3-flash-preview-thinking')) || (vars.TA_MODEL_NORMAL_GOOGLE_DEEP || vars.TA_GEMINI_32_MODEL || vars.TA_GEMINI_31_MODEL || 'gemini-3-flash-preview') }}
+          TA_GEMINI_QUICK_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_MODEL_VIP_GOOGLE_QUICK || vars.TA_GEMINI_32_MODEL || vars.TA_GEMINI_31_MODEL || 'gemini-3-flash-preview')) || (vars.TA_MODEL_NORMAL_GOOGLE_QUICK || vars.TA_GEMINI_31_MODEL || vars.TA_GEMINI_32_MODEL || 'gemini-3-flash-preview') }}
+          TA_OPENAI_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_MODEL_VIP_OPENAI_DEEP || vars.TA_OPENAI_53_CODEX_MODEL || vars.TA_OPENAI_5_CODEX_MODEL || 'gpt-5')) || (vars.TA_MODEL_NORMAL_OPENAI_DEEP || vars.TA_OPENAI_53_CODEX_MODEL || 'gpt-5-mini') }}
+          TA_OPENAI_QUICK_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_MODEL_VIP_OPENAI_QUICK || 'gpt-5-mini')) || (vars.TA_MODEL_NORMAL_OPENAI_QUICK || 'gpt-5-mini') }}
         run: python run_signal.py --test-engines
 
       - name: List and probe Gemini models on the gateway
@@ -162,7 +163,6 @@ jobs:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           NTFY_SERVER: ${{ vars.NTFY_SERVER }}
           TA_ASSET: ${{ github.event.inputs.asset || 'GOLD' }}
-          # timeframe input removed from UI: strategy internals decide micro/meso checks; stable base stays 30m.
           TA_TIMEFRAME: "30m"
           TA_TIMEFRAMES: "15m,30m,60m"
           TA_PLAN: ${{ github.event.inputs.plan || 'NORMAL' }}
@@ -174,35 +174,38 @@ jobs:
           TA_AUTO_TUNE_COSTS: "1"
           TA_BACKTEST_PASSES_NORMAL: "1"
           TA_BACKTEST_PASSES_VIP: "1"
-          TA_MAX_CYCLE_COST_TOMAN_NORMAL: ${{ vars.TA_MAX_CYCLE_COST_TOMAN_NORMAL || '90000' }}
-          TA_MAX_CYCLE_COST_TOMAN_VIP: ${{ vars.TA_MAX_CYCLE_COST_TOMAN_VIP || '220000' }}
+          TA_MAX_CYCLE_COST_TOMAN_NORMAL: ${{ vars.TA_MAX_CYCLE_COST_TOMAN_NORMAL || '300000' }}
+          TA_MAX_CYCLE_COST_TOMAN_VIP: ${{ vars.TA_MAX_CYCLE_COST_TOMAN_VIP || '700000' }}
+          TA_USAGE_CSV_PATH: ${{ vars.TA_USAGE_CSV_PATH }}
+          TA_EMIT_REAL_COST_IN_SIGNAL: "1"
 
-          # Explicit per-plan model overrides used by asset_runner profile applier
-          TA_MODEL_NORMAL_ANTHROPIC_DEEP: ${{ vars.TA_MODEL_NORMAL_ANTHROPIC_DEEP || 'claude-haiku-4-5' }}
-          TA_MODEL_NORMAL_ANTHROPIC_QUICK: ${{ vars.TA_MODEL_NORMAL_ANTHROPIC_QUICK || 'claude-haiku-4-5' }}
-          TA_MODEL_NORMAL_XAI_DEEP: ${{ vars.TA_MODEL_NORMAL_XAI_DEEP || 'grok-4.6' }}
-          TA_MODEL_NORMAL_XAI_QUICK: ${{ vars.TA_MODEL_NORMAL_XAI_QUICK || 'grok-4.6' }}
-          TA_MODEL_NORMAL_GOOGLE_DEEP: ${{ vars.TA_MODEL_NORMAL_GOOGLE_DEEP || 'gemini-3-flash-preview' }}
-          TA_MODEL_NORMAL_GOOGLE_QUICK: ${{ vars.TA_MODEL_NORMAL_GOOGLE_QUICK || 'gemini-3-flash-preview' }}
-          TA_MODEL_NORMAL_OPENAI_DEEP: ${{ vars.TA_MODEL_NORMAL_OPENAI_DEEP || 'gpt-5-mini' }}
+          # NORMAL (cheap + good)
+          TA_MODEL_NORMAL_ANTHROPIC_DEEP: ${{ vars.TA_MODEL_NORMAL_ANTHROPIC_DEEP || vars.TA_CLAUDE_HAIKU_55_MODEL || 'claude-haiku-4-5' }}
+          TA_MODEL_NORMAL_ANTHROPIC_QUICK: ${{ vars.TA_MODEL_NORMAL_ANTHROPIC_QUICK || vars.TA_CLAUDE_HAIKU_55_MODEL || 'claude-haiku-4-5' }}
+          TA_MODEL_NORMAL_XAI_DEEP: ${{ vars.TA_MODEL_NORMAL_XAI_DEEP || vars.TA_GROK_41_MODEL || vars.TA_GROK_4_MODEL || 'grok-4.6' }}
+          TA_MODEL_NORMAL_XAI_QUICK: ${{ vars.TA_MODEL_NORMAL_XAI_QUICK || vars.TA_GROK_4_MODEL || vars.TA_GROK_41_MODEL || 'grok-4.6' }}
+          TA_MODEL_NORMAL_GOOGLE_DEEP: ${{ vars.TA_MODEL_NORMAL_GOOGLE_DEEP || vars.TA_GEMINI_32_MODEL || vars.TA_GEMINI_31_MODEL || 'gemini-3-flash-preview' }}
+          TA_MODEL_NORMAL_GOOGLE_QUICK: ${{ vars.TA_MODEL_NORMAL_GOOGLE_QUICK || vars.TA_GEMINI_31_MODEL || vars.TA_GEMINI_32_MODEL || 'gemini-3-flash-preview' }}
+          TA_MODEL_NORMAL_OPENAI_DEEP: ${{ vars.TA_MODEL_NORMAL_OPENAI_DEEP || vars.TA_OPENAI_53_CODEX_MODEL || 'gpt-5-mini' }}
           TA_MODEL_NORMAL_OPENAI_QUICK: ${{ vars.TA_MODEL_NORMAL_OPENAI_QUICK || 'gpt-5-mini' }}
 
-          TA_MODEL_VIP_ANTHROPIC_DEEP: ${{ vars.TA_MODEL_VIP_ANTHROPIC_DEEP || 'claude-sonnet-5' }}
-          TA_MODEL_VIP_ANTHROPIC_QUICK: ${{ vars.TA_MODEL_VIP_ANTHROPIC_QUICK || 'claude-haiku-4-5' }}
-          TA_MODEL_VIP_XAI_DEEP: ${{ vars.TA_MODEL_VIP_XAI_DEEP || 'grok-4.6' }}
-          TA_MODEL_VIP_XAI_QUICK: ${{ vars.TA_MODEL_VIP_XAI_QUICK || 'grok-4.6' }}
-          TA_MODEL_VIP_GOOGLE_DEEP: ${{ vars.TA_MODEL_VIP_GOOGLE_DEEP || vars.TA_GEMINI_4_ARGON_MODEL || 'gemini-3-flash-preview-thinking' }}
-          TA_MODEL_VIP_GOOGLE_QUICK: ${{ vars.TA_MODEL_VIP_GOOGLE_QUICK || 'gemini-3-flash-preview' }}
-          TA_MODEL_VIP_OPENAI_DEEP: ${{ vars.TA_MODEL_VIP_OPENAI_DEEP || 'gpt-5' }}
+          # VIP (max quality)
+          TA_MODEL_VIP_ANTHROPIC_DEEP: ${{ vars.TA_MODEL_VIP_ANTHROPIC_DEEP || vars.TA_CLAUDE_SONNET_5_MODEL || 'claude-sonnet-5' }}
+          TA_MODEL_VIP_ANTHROPIC_QUICK: ${{ vars.TA_MODEL_VIP_ANTHROPIC_QUICK || vars.TA_CLAUDE_HAIKU_55_MODEL || 'claude-haiku-4-5' }}
+          TA_MODEL_VIP_XAI_DEEP: ${{ vars.TA_MODEL_VIP_XAI_DEEP || vars.TA_GROK_45_MODEL || vars.TA_GROK_44_MODEL || vars.TA_GROK_42_MODEL || vars.TA_GROK_41_MODEL || vars.TA_GROK_4_MODEL || 'grok-4.6' }}
+          TA_MODEL_VIP_XAI_QUICK: ${{ vars.TA_MODEL_VIP_XAI_QUICK || vars.TA_GROK_41_MODEL || vars.TA_GROK_4_MODEL || 'grok-4.6' }}
+          TA_MODEL_VIP_GOOGLE_DEEP: ${{ vars.TA_MODEL_VIP_GOOGLE_DEEP || vars.TA_GEMINI_38_MODEL || vars.TA_GEMINI_36_MODEL || vars.TA_GEMINI_35_MODEL || vars.TA_GEMINI_32_MODEL || vars.TA_GEMINI_31_MODEL || 'gemini-3-flash-preview-thinking' }}
+          TA_MODEL_VIP_GOOGLE_QUICK: ${{ vars.TA_MODEL_VIP_GOOGLE_QUICK || vars.TA_GEMINI_32_MODEL || vars.TA_GEMINI_31_MODEL || 'gemini-3-flash-preview' }}
+          TA_MODEL_VIP_OPENAI_DEEP: ${{ vars.TA_MODEL_VIP_OPENAI_DEEP || vars.TA_OPENAI_53_CODEX_MODEL || vars.TA_OPENAI_5_CODEX_MODEL || 'gpt-5' }}
           TA_MODEL_VIP_OPENAI_QUICK: ${{ vars.TA_MODEL_VIP_OPENAI_QUICK || 'gpt-5-mini' }}
 
-          TA_CLAUDE_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_CLAUDE_VIP_MODEL || vars.TA_CLAUDE_SONNET_MODEL || vars.TA_CLAUDE_MODEL || 'claude-sonnet-5')) || (vars.TA_CLAUDE_NORMAL_MODEL || vars.TA_CLAUDE_HAIKU_MODEL || vars.TA_CLAUDE_QUICK_MODEL || 'claude-haiku-4-5') }}
-          TA_CLAUDE_QUICK_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_CLAUDE_VIP_QUICK_MODEL || vars.TA_CLAUDE_HAIKU_MODEL || vars.TA_CLAUDE_QUICK_MODEL || 'claude-haiku-4-5')) || (vars.TA_CLAUDE_NORMAL_QUICK_MODEL || vars.TA_CLAUDE_HAIKU_MODEL || vars.TA_CLAUDE_QUICK_MODEL || 'claude-haiku-4-5') }}
-          TA_GROK_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_GROK_VIP_MODEL || vars.TA_GROK_46_MODEL || vars.TA_GROK_MODEL || 'grok-4.6')) || (vars.TA_GROK_NORMAL_MODEL || vars.TA_GROK_46_MODEL || vars.TA_GROK_MODEL || 'grok-4.6') }}
-          TA_GEMINI_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_GEMINI_VIP_MODEL || vars.TA_GEMINI_4_ARGON_MODEL || vars.TA_GEMINI_4_MODEL || vars.TA_GEMINI_MODEL || 'gemini-3-flash-preview-thinking')) || (vars.TA_GEMINI_NORMAL_MODEL || vars.TA_GEMINI_38_MODEL || vars.TA_GEMINI_QUICK_MODEL || 'gemini-3-flash-preview') }}
-          TA_GEMINI_QUICK_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_GEMINI_VIP_QUICK_MODEL || vars.TA_GEMINI_38_MODEL || vars.TA_GEMINI_QUICK_MODEL || 'gemini-3-flash-preview')) || (vars.TA_GEMINI_NORMAL_QUICK_MODEL || vars.TA_GEMINI_31_MODEL || vars.TA_GEMINI_QUICK_MODEL || 'gemini-3-flash-preview') }}
-          TA_OPENAI_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_OPENAI_VIP_MODEL || vars.TA_OPENAI_MODEL || 'gpt-5')) || (vars.TA_OPENAI_NORMAL_MODEL || vars.TA_OPENAI_QUICK_MODEL || 'gpt-5-mini') }}
-          TA_OPENAI_QUICK_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_OPENAI_VIP_QUICK_MODEL || vars.TA_OPENAI_QUICK_MODEL || 'gpt-5-mini')) || (vars.TA_OPENAI_NORMAL_QUICK_MODEL || vars.TA_OPENAI_QUICK_MODEL || 'gpt-5-mini') }}
+          TA_CLAUDE_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_MODEL_VIP_ANTHROPIC_DEEP || vars.TA_CLAUDE_SONNET_5_MODEL || vars.TA_CLAUDE_VIP_MODEL || 'claude-sonnet-5')) || (vars.TA_MODEL_NORMAL_ANTHROPIC_DEEP || vars.TA_CLAUDE_HAIKU_55_MODEL || vars.TA_CLAUDE_NORMAL_MODEL || 'claude-haiku-4-5') }}
+          TA_CLAUDE_QUICK_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_MODEL_VIP_ANTHROPIC_QUICK || vars.TA_CLAUDE_HAIKU_55_MODEL || vars.TA_CLAUDE_VIP_QUICK_MODEL || 'claude-haiku-4-5')) || (vars.TA_MODEL_NORMAL_ANTHROPIC_QUICK || vars.TA_CLAUDE_HAIKU_55_MODEL || vars.TA_CLAUDE_NORMAL_QUICK_MODEL || 'claude-haiku-4-5') }}
+          TA_GROK_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_MODEL_VIP_XAI_DEEP || vars.TA_GROK_45_MODEL || vars.TA_GROK_44_MODEL || vars.TA_GROK_42_MODEL || vars.TA_GROK_41_MODEL || vars.TA_GROK_4_MODEL || 'grok-4.6')) || (vars.TA_MODEL_NORMAL_XAI_DEEP || vars.TA_GROK_41_MODEL || vars.TA_GROK_4_MODEL || 'grok-4.6') }}
+          TA_GEMINI_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_MODEL_VIP_GOOGLE_DEEP || vars.TA_GEMINI_38_MODEL || vars.TA_GEMINI_36_MODEL || vars.TA_GEMINI_35_MODEL || vars.TA_GEMINI_32_MODEL || vars.TA_GEMINI_31_MODEL || 'gemini-3-flash-preview-thinking')) || (vars.TA_MODEL_NORMAL_GOOGLE_DEEP || vars.TA_GEMINI_32_MODEL || vars.TA_GEMINI_31_MODEL || 'gemini-3-flash-preview') }}
+          TA_GEMINI_QUICK_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_MODEL_VIP_GOOGLE_QUICK || vars.TA_GEMINI_32_MODEL || vars.TA_GEMINI_31_MODEL || 'gemini-3-flash-preview')) || (vars.TA_MODEL_NORMAL_GOOGLE_QUICK || vars.TA_GEMINI_31_MODEL || vars.TA_GEMINI_32_MODEL || 'gemini-3-flash-preview') }}
+          TA_OPENAI_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_MODEL_VIP_OPENAI_DEEP || vars.TA_OPENAI_53_CODEX_MODEL || vars.TA_OPENAI_5_CODEX_MODEL || 'gpt-5')) || (vars.TA_MODEL_NORMAL_OPENAI_DEEP || vars.TA_OPENAI_53_CODEX_MODEL || 'gpt-5-mini') }}
+          TA_OPENAI_QUICK_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_MODEL_VIP_OPENAI_QUICK || 'gpt-5-mini')) || (vars.TA_MODEL_NORMAL_OPENAI_QUICK || 'gpt-5-mini') }}
           TA_DEBATE_ROUNDS: "1"
           TA_RISK_ROUNDS: "1"
           TA_UNIFIED_CYCLE: "1"
