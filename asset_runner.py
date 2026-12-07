@@ -10,6 +10,7 @@ Every run sends ntfy messages:
   - final report   -> success/failure + compact manager summary + cost snapshot
   - group          -> one summary notice at the end
 """
+import csv
 import datetime as dt
 import json
 import os
@@ -35,6 +36,10 @@ INDEX_ASSETS = {'NASDAQ', 'DOW'}
 PRE_NOTICE_SECONDS = int(os.getenv('TA_PRE_NOTICE_SECONDS', '240'))  # 4 minutes
 PRE_NOTICE_ENABLED = (os.getenv('TA_ENABLE_PRE_NOTICE', '1') or '1').strip().lower() in ('1', 'true', 'yes')
 NO_MODEL_NOTE = 'تحلیل اجرا نشد و هیچ مدلی صدا زده نشد؛ توکنی مصرف نشد.'
+
+# Optional usage CSV path for observed real costs (request_id matched).
+# Example: /attachments/1xai-usage-20261026-20261126.csv
+USAGE_CSV_PATH = (os.getenv('TA_USAGE_CSV_PATH') or '').strip()
 
 # Cost/budget defaults are estimates and can be overridden from repository vars/secrets.
 # Target requested by user:
@@ -266,6 +271,82 @@ def _get_json(url):
         return json.loads(response.read().decode('utf-8'))
 
 
+def _safe_int(x, default=0):
+    try:
+        return int(float(str(x).replace(',', '').strip()))
+    except Exception:
+        return default
+
+
+def extract_request_ids(text: str) -> set[str]:
+    return set(re.findall(r'\bgw_[A-Za-z0-9]+\b', str(text or '')))
+
+
+def load_observed_costs_from_csv(path: str, request_ids: set[str]) -> tuple[dict[str, int], int]:
+    provider_costs: dict[str, int] = {}
+    total = 0
+    if not path or not request_ids:
+        return provider_costs, total
+    if not os.path.exists(path):
+        return provider_costs, total
+
+    try:
+        with open(path, 'r', encoding='utf-8', newline='') as f:
+            reader = csv.DictReader(f)
+            for row in reader:
+                rid = (row.get('request_id') or '').strip()
+                if rid not in request_ids:
+                    continue
+                provider = ((row.get('provider') or 'unknown').strip().lower() or 'unknown')
+                c = _safe_int(row.get('cost_toman'), 0)
+                provider_costs[provider] = provider_costs.get(provider, 0) + c
+                total += c
+    except Exception:
+        return {}, 0
+
+    return provider_costs, total
+
+
+def parse_inline_observed_costs(text: str) -> tuple[dict[str, int], int]:
+    """Fallback parser when usage CSV is not available.
+
+    Looks for lines containing provider names and a toman amount.
+    """
+    provider_costs: dict[str, int] = {}
+    total = 0
+    if not text:
+        return provider_costs, total
+
+    providers = ('openai', 'google', 'anthropic', 'xai')
+    for line in str(text).splitlines():
+        raw = line.strip()
+        if not raw:
+            continue
+        low = raw.lower()
+        m = re.search(r'([0-9][0-9,]*)\s*تومان', raw)
+        if not m:
+            # try USD-only fallback
+            m_usd = re.search(r'\$\s*([0-9]+(?:\.[0-9]+)?)', raw)
+            if not m_usd:
+                continue
+            amount = int(round(float(m_usd.group(1)) * USD_TO_TOMAN))
+        else:
+            amount = _safe_int(m.group(1), 0)
+
+        p_found = None
+        for p in providers:
+            if p in low:
+                p_found = p
+                break
+        if not p_found:
+            continue
+
+        provider_costs[p_found] = provider_costs.get(p_found, 0) + amount
+        total += amount
+
+    return provider_costs, total
+
+
 def final_live_line(asset):
     """Fetch a fresh quote at the last moment to reduce distance from live chart."""
     symbols = SYMBOL_CANDIDATES.get(asset, ())
@@ -434,6 +515,10 @@ def run_one_cycle(asset):
     # aggregate per-engine side and short reason for manager view
     engine_stats: dict[str, dict[str, object]] = {}
 
+    # observed cost helpers
+    logs_all: list[str] = []
+    request_ids: set[str] = set()
+
     for tf in selected_tfs:
         pass_labels = []
         tf_engine_rollup[tf] = {}
@@ -453,6 +538,9 @@ def run_one_cycle(asset):
                 errors='ignore',
             )
             txt = (proc.stdout or '') + '\n' + (proc.stderr or '')
+            logs_all.append(txt)
+            request_ids.update(extract_request_ids(txt))
+
             pass_label, decisions = summarize_tf_pass(tf, p, proc.returncode, txt)
             pass_labels.append(pass_label)
 
@@ -501,10 +589,26 @@ def run_one_cycle(asset):
             f'• {engine}: {majority} | دلیل: {reason}'
         )
 
-    # provider-level signal cost card (for active plan)
+    # provider-level signal cost card (estimate)
     provider_costs = provider_cost_breakdown_toman(len(selected_tfs), selected_passes, selected_providers)
-    provider_lines = [f'• {p}: ~{provider_costs[p]:,} تومان' for p in selected_providers]
     provider_total = sum(provider_costs.values())
+
+    # observed real costs by request_id from usage CSV; fallback to inline log parser
+    observed_provider_costs, observed_total = load_observed_costs_from_csv(USAGE_CSV_PATH, request_ids)
+    observed_source = 'usage-csv' if observed_total > 0 else ''
+    if observed_total <= 0:
+        observed_provider_costs, observed_total = parse_inline_observed_costs('\n'.join(logs_all))
+        if observed_total > 0:
+            observed_source = 'inline-log'
+
+    provider_lines = []
+    for p in selected_providers:
+        est_val = provider_costs.get(p, 0)
+        real_val = observed_provider_costs.get(p, 0)
+        if real_val > 0:
+            provider_lines.append(f'• {p}: ~{est_val:,} تومان | واقعی ~{real_val:,}')
+        else:
+            provider_lines.append(f'• {p}: ~{est_val:,} تومان | واقعی n/a')
 
     elapsed = time.monotonic() - t0
     cost_text = budget_report(plan, elapsed, minutes)
@@ -522,15 +626,20 @@ def run_one_cycle(asset):
         + '\n'.join(tf_lines)
     )
 
+    active_real_line = f' | واقعی ~{observed_total:,} تومان' if observed_total > 0 else ' | واقعی n/a'
     plan_card = (
         '💳 کارت هزینه سیگنال (برآورد)\n'
         f'• NORMAL: ~{normal_est:,} / سقف {normal_cap:,} تومان | TF:{len(normal_tfs)} | PASS:{normal_passes} | BOT:{len(normal_providers)}\n'
         f'• VIP: ~{vip_est:,} / سقف {vip_cap:,} تومان | TF:{len(vip_tfs)} | PASS:{vip_passes} | BOT:{len(vip_providers)}\n'
-        f'• ACTIVE-{plan}: ~{est_cost:,} تومان'
+        f'• ACTIVE-{plan}: ~{est_cost:,} تومان{active_real_line}'
     )
 
     bot_cost_card = '🤖 هزینه هر ربات (اجرای فعلی)\n' + ('\n'.join(provider_lines) if provider_lines else '• بدون ربات فعال')
-    bot_cost_card += f'\n• جمع کل ربات‌ها: ~{provider_total:,} تومان'
+    bot_cost_card += f'\n• جمع کل ربات‌ها (برآورد): ~{provider_total:,} تومان'
+    if observed_total > 0:
+        bot_cost_card += f'\n• جمع کل ربات‌ها (واقعی): ~{observed_total:,} تومان ({observed_source})'
+    else:
+        bot_cost_card += '\n• جمع کل ربات‌ها (واقعی): n/a'
 
     manager_block = '👔 جمع‌بندی مدیریتی\n' + '\n'.join(manager_lines)
     if engine_lines:
