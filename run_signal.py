@@ -83,11 +83,13 @@ TIMEFRAMES = {'15m': 15, '30m': 30, '60m': 60}
 INTERVALS = {'15m': '15m', '30m': '30m', '60m': '1h'}  # biquote interval names
 MIN_BARS = 30
 
+# Cheap fallback model for Gemini (used when the premium engine fails). Override with TA_FALLBACK_MODEL.
+FALLBACK_MODEL = env('TA_FALLBACK_MODEL', 'gemini-3.5-flash-lite')
 # provider, key env, deep-model var, quick-model var, last-resort deep, last-resort quick
 PROVIDERS = (
     ('anthropic', 'ANTHROPIC_API_KEY', 'TA_CLAUDE_MODEL', 'TA_CLAUDE_QUICK_MODEL', 'claude-sonnet-5', 'claude-haiku-4-5'),
-    ('xai', 'XAI_API_KEY', 'TA_GROK_MODEL', 'TA_GROK_MODEL', 'grok-4', 'grok-4'),
-    ('google', 'GOOGLE_API_KEY', 'TA_GEMINI_MODEL', 'TA_GEMINI_QUICK_MODEL', 'gemini-2.5-pro', 'gemini-2.5-flash'),
+    ('xai', 'XAI_API_KEY', 'TA_GROK_MODEL', 'TA_GROK_MODEL', 'grok-4.20-multi-agent', 'grok-4.20-multi-agent'),
+    ('google', 'GOOGLE_API_KEY', 'TA_GEMINI_MODEL', 'TA_GEMINI_QUICK_MODEL', FALLBACK_MODEL, FALLBACK_MODEL),
     ('openai', 'OPENAI_API_KEY', 'TA_OPENAI_MODEL', 'TA_OPENAI_QUICK_MODEL', 'gpt-5', 'gpt-5-mini'),
 )
 RATINGS = {'BUY': 'BUY', 'OVERWEIGHT': 'BUY', 'SELL': 'SELL', 'UNDERWEIGHT': 'SELL', 'HOLD': 'HOLD'}
@@ -514,6 +516,12 @@ def main():
 
     providers = resolve_models(DEFAULT_CONFIG)
     run_all = env('TA_RUN_ALL').lower() in ('1', 'true', 'yes')
+    if not run_all:
+        # Cost guard: one premium engine per run (first configured Claude, Grok or OpenAI),
+        # then Gemini as the cheap fallback if it fails. Other premium engines are not called.
+        premium = [p for p in providers if p[0] != 'google'][:1]
+        cheap = [p for p in providers if p[0] == 'google'][:1]
+        providers = (premium + cheap) or providers
     today = dt.datetime.now(UTC).date().isoformat()
     failures, results = [], []
     for provider, deep_model, quick_model in providers:
@@ -546,7 +554,7 @@ def main():
             print(f'provider {provider} failed: {reason}')
             traceback.print_exc()
             notify(f'⚠️ {ENGINE_NAMES[provider]} اجرا نشد | {asset}',
-                   f'مدل: {deep_model}\nعلت: {reason}\nتلاش با موتور بعدی (در صورت وجود).',
+                   f'مدل: {deep_model}\nعلت: {reason}\nتلاش با موتور بعدی در همین ران (در صورت وجود).',
                    'high', 'warning')
             continue
         finally:
@@ -705,7 +713,7 @@ def main():
         f'{BAR}\n📊 گزارش عملکرد موتورهای AI و Agentها\n{BAR}\n'
         f'📌 دارایی: {asset} | نماد: {symbol} | تایم‌فریم: {timeframe}\n'
         f"🏦 منبع قیمت: {quote['source']}\n"
-        f"🧠 حالت: {'همهٔ موتورها (با رأی‌گیری)' if run_all else 'اولین موتور موفق'}\n"
+        f"🧠 حالت: {'همهٔ موتورها (با رأی‌گیری)' if run_all else 'یک موتور پریمیوم + جایگزین ارزان (Gemini)'}\n"
         + '\n'.join(engine_lines) + '\n'
         f"🌐 مسیر Claude: {GATEWAY_URLS['anthropic'] or 'api.anthropic.com'}\n"
         f'⌛ کل زمان گردش‌کار تا انتشار: {elapsed} ثانیه\n'
