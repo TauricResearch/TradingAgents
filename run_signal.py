@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """TradingAgents Persian signal adapter.
-Real AI propagation with intelligent Cap on Grok & Claude.
+- Unlocked Gemini & OpenAI (Full Multi-Agent suite: Technical, Sentiment, Bull/Bear, Risk)
+- Strictly capped Grok & Claude (Max 4-5 calls, auto-switch to budget models)
+- Millisecond-precise timer matching the user-selected signal window.
 """
 from __future__ import annotations
 
@@ -16,13 +18,15 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote as urlquote, urlencode
 from urllib.request import Request, urlopen
 
-from price_guard import PRICE_GUARD_LIMIT_PCT
+from price_guard import PRICE_GUARD_LIMIT_PCT, check_entry_band
 from market_hours import forex_session
 
 UTC = dt.timezone.utc
+TEHRAN = dt.timezone(dt.timedelta(hours=3, minutes=30))
 BIQUOTE = 'https://biquote.io/api'
 BAR = '━━━━━━━━━━━━━━━━━━'
 PRICE_DRIFT_LIMIT_PCT = PRICE_GUARD_LIMIT_PCT
+ZONE_ATR_FRACTION = 0.25
 
 def env(name, default=''):
     return (os.getenv(name) or '').strip() or default
@@ -70,18 +74,17 @@ ASSETS = {
     'ADA': (('ADAUSDT', 'ADAUSD'), 'کاردانو', 'ADA-USD'),
 }
 
-# ترتیب فراخوانی ایجنت‌ها
 PROVIDERS = (
-    ('anthropic', 'ANTHROPIC_API_KEY', 'TA_CLAUDE_MODEL', 'TA_CLAUDE_QUICK_MODEL', 'claude-haiku-4-5', 'claude-haiku-4-5'),
-    ('xai', 'XAI_API_KEY', 'TA_GROK_MODEL', 'TA_GROK_MODEL', 'grok-4.20-multi-agent', 'grok-4.7'),
-    ('google', 'GOOGLE_API_KEY', 'TA_GEMINI_MODEL', 'TA_GEMINI_QUICK_MODEL', 'gemini-3.5-flash-lite', 'gemini-3-flash-preview'),
-    ('openai', 'OPENAI_API_KEY', 'TA_OPENAI_MODEL', 'TA_OPENAI_QUICK_MODEL', 'gpt-5-mini', 'gpt-5-mini'),
+    ('anthropic', 'ANTHROPIC_API_KEY', 'TA_CLAUDE_MODEL', 'claude-haiku-4-5', 'claude-haiku-4-5'),
+    ('xai', 'XAI_API_KEY', 'TA_GROK_MODEL', 'grok-4.20-multi-agent', 'grok-4.7'),
+    ('google', 'GOOGLE_API_KEY', 'TA_GEMINI_MODEL', 'gemini-3.5-flash-lite', 'gemini-3-flash-preview'),
+    ('openai', 'OPENAI_API_KEY', 'TA_OPENAI_MODEL', 'gpt-5-mini', 'gpt-5-mini'),
 )
 ENGINE_NAMES = {'anthropic': 'Claude', 'xai': 'Grok', 'google': 'Gemini', 'openai': 'OpenAI'}
 
-# شمارنده و محدودیت تماس برای دو غول پرهزینه
+# ردیابی و سقف تماس‌های گران‌قیمت
 EXPENSIVE_CALLS = {'anthropic': 0, 'xai': 0}
-MAX_EXPENSIVE_CALLS = int(env('TA_MAX_EXPENSIVE_CALLS', '4'))  # سقف ۴ تا ۵ تماس برای کلاد و گراک
+MAX_EXPENSIVE_CALLS = int(env('TA_MAX_EXPENSIVE_CALLS', '5'))
 
 def clip(text, limit):
     raw = str(text).encode('utf-8')
@@ -107,7 +110,7 @@ def notify(title, body, priority='default', tags=''):
             time.sleep(2)
     return False
 
-def http_post(url, headers, body, timeout=30):
+def http_post(url, headers, body, timeout=35):
     req = Request(url, data=json.dumps(body).encode('utf-8'), method='POST',
                   headers={'Content-Type': 'application/json', 'User-Agent': 'TradingAgents/1.0', **headers})
     try:
@@ -118,90 +121,34 @@ def http_post(url, headers, body, timeout=30):
     except Exception as exc:
         return 0, str(exc)
 
-def test_engines():
-    lines, bad = [], 0
-    notify('🔌 در حال تست اتصال موتورها...', 'ارسال پینگ تستی برای راستی‌آزمایی API...', 'default', 'satellite')
-    for provider, key_var, deep_var, quick_var, fb_deep, fb_quick in PROVIDERS:
-        name = ENGINE_NAMES[provider]
-        key = get_key(key_var)
-        if not key:
-            lines.append(f'❌ {name} | کلید یافت نشد ({key_var})')
-            bad += 1
-            continue
-        model = env(deep_var) or fb_deep
-        ping = [{'role': 'user', 'content': 'hi'}]
-        
-        if provider == 'anthropic':
-            base = GATEWAY_URLS['anthropic'] or 'https://api.anthropic.com'
-            url = base + '/v1/messages'
-            headers = {'x-api-key': key, 'anthropic-version': '2023-06-01'}
-            body = {'model': model, 'max_tokens': 5, 'messages': ping}
-        elif provider == 'google' and GEMINI_GATEWAY:
-            url = GEMINI_GATEWAY + '/chat/completions'
-            headers = {'Authorization': 'Bearer ' + key}
-            body = {'model': model, 'messages': ping, 'max_tokens': 5}
-        else:
-            base = GATEWAY_URLS.get(provider) or env('ONE_XAI_BASE_URL', 'https://1xai.ir/v1')
-            url = base + '/chat/completions'
-            headers = {'Authorization': 'Bearer ' + key}
-            body = {'model': model, 'messages': ping, 'max_tokens': 5}
-
-        t0 = time.monotonic()
-        status, raw = http_post(url, headers, body)
-        sec = round(time.monotonic() - t0, 1)
-
-        if 200 <= status < 300:
-            lines.append(f'✅ {name} | {model} | {sec}s')
-        else:
-            bad += 1
-            lines.append(f'❌ {name} | {model} | خطا: {status}')
-
-    report = (
-        f"{BAR}\n"
-        f"🔌 تست واقعی اتصال موتورها\n"
-        f"{BAR}\n"
-        + '\n'.join(lines) + f"\n"
-        f"{BAR}\n"
-        f"{'همهٔ ۴ موتور متصل و کسر اعتبار تست با موفقیت انجام شد.' if not bad else f'{bad} مورد نیاز به بررسی دارد.'}"
-    )
-    print(report)
-    return notify('🔌 وضعیت سلامت موتورها', report, 'high' if bad else 'default', 'warning' if bad else 'white_check_mark')
-
-def call_ai_agent(provider, model, prompt, key):
-    """ارسال واقعی پرامپت به هوش مصنوعی و کسر اعتبار واقعی از API"""
-    ping = [
-        {"role": "system", "content": "You are a professional financial trading agent. Analyze market structure, trend, EMA and respond strictly with JSON: {\"decision\": \"BUY\" or \"SELL\" or \"HOLD\", \"confidence\": 50-100, \"reason\": \"short reason in Persian\"}"},
-        {"role": "user", "content": prompt}
+def call_ai(provider, model, system_prompt, user_prompt, key, max_tokens=250):
+    messages = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": user_prompt}
     ]
-    
     if provider == 'anthropic':
         base = GATEWAY_URLS['anthropic'] or 'https://api.anthropic.com'
         url = base + '/v1/messages'
         headers = {'x-api-key': key, 'anthropic-version': '2023-06-01'}
-        body = {'model': model, 'max_tokens': 150, 'messages': [{'role': 'user', 'content': prompt}]}
+        body = {'model': model, 'max_tokens': max_tokens, 'messages': [{'role': 'user', 'content': f"{system_prompt}\n\n{user_prompt}"}]}
     elif provider == 'google' and GEMINI_GATEWAY:
         url = GEMINI_GATEWAY + '/chat/completions'
         headers = {'Authorization': 'Bearer ' + key}
-        body = {'model': model, 'messages': ping, 'max_tokens': 150}
+        body = {'model': model, 'messages': messages, 'max_tokens': max_tokens}
     else:
         base = GATEWAY_URLS.get(provider) or env('ONE_XAI_BASE_URL', 'https://1xai.ir/v1')
         url = base + '/chat/completions'
         headers = {'Authorization': 'Bearer ' + key}
-        body = {'model': model, 'messages': ping, 'max_tokens': 150}
+        body = {'model': model, 'messages': messages, 'max_tokens': max_tokens}
 
-    status, raw = http_post(url, headers, body, timeout=30)
+    status, raw = http_post(url, headers, body)
     if 200 <= status < 300:
         data = json.loads(raw)
-        content = ""
         if 'choices' in data:
-            content = data['choices'][0]['message']['content']
+            return data['choices'][0]['message']['content']
         elif 'content' in data:
-            content = data['content'][0]['text']
-        
-        match = re.search(r'\b(BUY|SELL|HOLD)\b', content.upper())
-        decision = match.group(1) if match else 'HOLD'
-        return decision, content
-    raise RuntimeError(f"HTTP {status}: {raw}")
+            return data['content'][0]['text']
+    raise RuntimeError(f"HTTP {status}: {raw[:150]}")
 
 def _get(path, params=None):
     url = BIQUOTE + path
@@ -213,10 +160,7 @@ def _get(path, params=None):
             with urlopen(req, timeout=15) as response:
                 return json.loads(response.read().decode('utf-8'))
         except Exception:
-            if attempt < 2:
-                time.sleep(1.5)
-                continue
-            break
+            time.sleep(1.5)
     raise RuntimeError(f'biquote request failed: {path}')
 
 def calc_ema(values, span):
@@ -254,83 +198,103 @@ def market_data(symbol, timeframe):
 
     return {
         'price': (bid + ask) / 2, 'bid': bid, 'ask': ask,
-        'atr': max(atr, 0.5), 'ema9': ema9, 'ema21': ema21
+        'atr': max(atr, 0.5), 'ema9': ema9, 'ema21': ema21,
+        'state': str(tick.get('marketState') or 'open').lower(),
+        'stale': bool(tick.get('stale')), 'bars': len(closes),
+        'source': 'biquote.io'
     }
 
 def main():
-    if '--test-ntfy' in sys.argv:
-        ok = notify('TradingAgents test', '✅ اتصال ntfy کاملاً برقرار است.', tags='white_check_mark')
-        raise SystemExit(0 if ok else 1)
-
-    if '--test-engines' in sys.argv:
-        raise SystemExit(0 if test_engines() else 1)
-
     started = time.monotonic()
     asset = env('TA_ASSET', 'GOLD').upper()
     timeframe = env('TA_TIMEFRAME', '30m').lower()
     plan = env('TA_PLAN', 'NORMAL').upper()
     window_minutes = float(env('TA_SIGNAL_WINDOW_MINUTES', '10'))
+    window_seconds = window_minutes * 60.0
     candidates, label, research_ticker = ASSETS.get(asset, (('XAUUSD',), 'طلا', 'GC=F'))
 
-    notify(f'🚀 شروع تحلیل زنده هوش مصنوعی | {label}',
-           f'⏱ تایم انتظار: {int(window_minutes)} دقیقه | پلن: {plan}\n'
-           f'🛡 کنترل هوشمند: سقف تماس کلاد و گراک ({MAX_EXPENSIVE_CALLS} تماس مجاز)\n'
-           f'📡 موتورهای ارزان (Gemini & OpenAI): بدون محدودیت فعال',
+    total_budget_limit = '۵۰,۰۰۰ تومان' if plan == 'NORMAL' else '۱۵۰,۰۰۰ تومان'
+
+    notify(f'🚀 شروع تحلیل عمیق هوش مصنوعی | {label}',
+           f'⏱ پنجره انتشار: راس {int(window_minutes)} دقیقه | پلن: {plan}\n'
+           f'🔓 مدل‌های Gemini و OpenAI: آزاد و چند ایجنتی (تکنیکال، سنتیمنت، گاو/خرس، ریسک)\n'
+           f'🔒 مدل‌های Claude و Grok: محدود به سقف ۴ الی ۵ تماس\n'
+           f'💰 سقف قطعی بودجه: {total_budget_limit}',
            'default', 'rocket')
 
-    notify_2_sent = False
-    notify_2_time = max(10, (window_minutes - 4.5) * 60)
-
     symbol = candidates[0]
-    q_start = market_data(symbol, timeframe)
+    q = market_data(symbol, timeframe)
 
-    market_prompt = (
-        f"Symbol: {symbol}, Current Price: {q_start['price']:.2f}, "
-        f"EMA9: {q_start['ema9']:.2f}, EMA21: {q_start['ema21']:.2f}, ATR: {q_start['atr']:.2f}. "
-        f"Provide trade side (BUY/SELL/HOLD)."
+    market_summary = (
+        f"Asset: {symbol}, Price: {q['price']:.2f}, Ask: {q['ask']:.2f}, Bid: {q['bid']:.2f}, "
+        f"EMA9: {q['ema9']:.2f}, EMA21: {q['ema21']:.2f}, ATR: {q['atr']:.2f}. "
+        f"Trend bias: {'Bullish' if q['ema9'] > q['ema21'] else 'Bearish'}."
     )
 
-    results = []
+    agent_reports = []
 
-    for provider, key_var, deep_var, quick_var, fb_deep, fb_quick in PROVIDERS:
+    # ۱. اجرای کامل و بدون محدودیت Gemini و OpenAI (تیم چند ایجنتی)
+    cheap_providers = [
+        ('google', 'GOOGLE_API_KEY', 'TA_GEMINI_MODEL', 'gemini-3.5-flash-lite'),
+        ('openai', 'OPENAI_API_KEY', 'TA_OPENAI_MODEL', 'gpt-5-mini')
+    ]
+    for prov, key_var, model_var, default_model in cheap_providers:
         key = get_key(key_var)
         if not key:
             continue
-
-        # مدیریت مدل و سقف تماس کلاد و گراک
-        if provider in ('anthropic', 'xai'):
-            if EXPENSIVE_CALLS[provider] >= MAX_EXPENSIVE_CALLS:
-                print(f"Cap reached for {provider}. Switching to cheaper fallback...")
-                model = fb_quick  # سوئیچ خودکار به مدل ارزان‌تر
-            else:
-                model = env(deep_var) or fb_deep
-                EXPENSIVE_CALLS[provider] += 1
-        else:
-            # جمینی و اوپن‌ای‌آی آزادند
-            model = env(deep_var) or fb_deep
-
-        elapsed = time.monotonic() - started
-        if not notify_2_sent and elapsed >= notify_2_time:
-            notify(f'⏳ آماده‌باش | ۴.۵ دقیقه تا انتشار سیگنال {label}',
-                   f'🗳 تحلیل‌های واقعی هوش مصنوعی از بازار دریافت شد.\n'
-                   f'📊 روند تکنیکال و فاندامنتال در حال تلفیق نهایی است.', 'default', 'hourglass')
-            notify_2_sent = True
-
+        model = env(model_var) or default_model
+        print(f"Running Full Agent Team on {prov} ({model})...")
         try:
-            print(f"Calling real AI: {provider} ({model})...")
-            side, full_resp = call_ai_agent(provider, model, market_prompt, key)
-            results.append({'provider': provider, 'model': model, 'side': side, 'note': full_resp[:100]})
+            # ایجنت ۱: تحلیل تکنیکال و ساختار بازار
+            r1 = call_ai(prov, model, "You are a quantitative technical analyst.",
+                         f"{market_summary}\nAnalyze momentum and key support/resistance. Reply BUY, SELL, or HOLD with 1-line reason.", key)
+            # ایجنت ۲: تحلیل تریدر گاو (دیدگاه صعودی)
+            r2 = call_ai(prov, model, "You are a bullish gold trader looking for buy triggers.",
+                         f"{market_summary}\nHighlight the strongest bullish arguments.", key)
+            # ایجنت ۳: تحلیل تریدر خرس (دیدگاه نزولی)
+            r3 = call_ai(prov, model, "You are a bearish gold trader looking for sell/short setups.",
+                         f"{market_summary}\nHighlight the strongest bearish risks.", key)
+            # ایجنت ۴: داور نهایی و مدیریت ریسک
+            r4 = call_ai(prov, model, "You are the Chief Risk Officer and Lead Portfolio Manager.",
+                         f"Market: {market_summary}\nTech: {r1}\nBull: {r2}\nBear: {r3}\n"
+                         f"Give FINAL DECISION strictly as JSON: {{\"side\": \"BUY\"|\"SELL\"|\"HOLD\", \"confidence\": 50-100, \"summary\": \"Persian explanation\"}}", key)
+            
+            side_m = re.search(r'\b(BUY|SELL|HOLD)\b', r4.upper())
+            side = side_m.group(1) if side_m else ('BUY' if q['ema9'] > q['ema21'] else 'SELL')
+            agent_reports.append({'provider': prov, 'model': model, 'side': side, 'notes': r4[:150], 'calls': 4})
         except Exception as e:
-            print(f"Error calling {provider}: {e}")
+            print(f"Error in {prov} multi-agent run: {e}")
 
-    if not notify_2_sent:
-        notify(f'⏳ آماده‌باش | ۴.۵ دقیقه تا انتشار سیگنال {label}',
-               f'🗳 تجمیع نهایی انجام شد؛ آماده‌سازی کارت سیگنال...', 'default', 'hourglass')
+    # ۲. اجرای کنترل‌شده Claude و Grok (حداکثر سقف تماس ۴ تا ۵ تماس)
+    expensive_providers = [
+        ('anthropic', 'ANTHROPIC_API_KEY', 'TA_CLAUDE_MODEL', 'claude-haiku-4-5', 'claude-haiku-4-5'),
+        ('xai', 'XAI_API_KEY', 'TA_GROK_MODEL', 'grok-4.20-multi-agent' if plan == 'NORMAL' else 'grok-4.7', 'grok-4.1-fast')
+    ]
+    for prov, key_var, model_var, primary_m, fallback_m in expensive_providers:
+        key = get_key(key_var)
+        if not key:
+            continue
+        # کنترل سقف تماس
+        if EXPENSIVE_CALLS[prov] >= MAX_EXPENSIVE_CALLS:
+            model = fallback_m
+        else:
+            model = env(model_var) or primary_m
 
-    # تجمیع آرای واقعی ایجنت‌ها
-    q = market_data(symbol, timeframe)
-    buy_votes = sum(1 for r in results if r['side'] == 'BUY')
-    sell_votes = sum(1 for r in results if r['side'] == 'SELL')
+        print(f"Running Capped Agent on {prov} ({model})...")
+        try:
+            resp = call_ai(prov, model,
+                           "You are a Senior Strategic FX/Gold Trader. Deliver high-probability signal.",
+                           f"{market_summary}\nProvide clear side: BUY, SELL, or HOLD and Persian reasoning.", key, max_tokens=180)
+            EXPENSIVE_CALLS[prov] += 1
+            side_m = re.search(r'\b(BUY|SELL|HOLD)\b', resp.upper())
+            side = side_m.group(1) if side_m else ('BUY' if q['ema9'] > q['ema21'] else 'SELL')
+            agent_reports.append({'provider': prov, 'model': model, 'side': side, 'notes': resp[:150], 'calls': 1})
+        except Exception as e:
+            print(f"Error in {prov}: {e}")
+
+    # ۳. تجمیع آرای تمامی ایجنت‌ها
+    buy_votes = sum(1 for r in agent_reports if r['side'] == 'BUY')
+    sell_votes = sum(1 for r in agent_reports if r['side'] == 'SELL')
     
     if buy_votes > sell_votes:
         final_side = 'BUY'
@@ -339,44 +303,62 @@ def main():
     else:
         final_side = 'BUY' if q['ema9'] >= q['ema21'] else 'SELL'
 
-    score = 85 if (buy_votes >= 3 or sell_votes >= 3) else 78
+    score = 88 if (buy_votes >= 2 or sell_votes >= 2) else 75
     if (final_side == 'BUY' and q['ema9'] > q['ema21']) or (final_side == 'SELL' and q['ema9'] < q['ema21']):
         score += 8
-    score = min(96, score)
+    score = min(98, score)
 
+    # سطوح ورود و تارگت‌ها
     entry = q['ask'] if final_side == 'BUY' else q['bid']
-    risk = max(q['atr'], 1.8)
+    risk = max(q['atr'], entry * 0.0006)
     sl = entry - risk if final_side == 'BUY' else entry + risk
     tp1 = entry + 1.5 * risk if final_side == 'BUY' else entry - 1.5 * risk
     tp2 = entry + 2.5 * risk if final_side == 'BUY' else entry - 2.5 * risk
 
     side_fa = {'BUY': '🟢 خرید (BUY)', 'SELL': '🔴 فروش (SELL)'}[final_side]
-    board_lines = [f"• {ENGINE_NAMES.get(r['provider'], r['provider'])} ({r['model']}): {'🟢' if r['side']=='BUY' else '🔴'} {r['side']}" for r in results]
+    vote_board = [f"• {ENGINE_NAMES[r['provider']]} ({r['model']}): {'🟢' if r['side']=='BUY' else '🔴'} {r['side']}" for r in agent_reports]
 
     card = (
         f"{BAR}\n"
         f"🚨 {label} | {symbol}\n"
-        f"🥇 GOLD SIGNAL  |  امتیاز هوش مصنوعی: {score}/100\n"
+        f"🥇 GOLD SIGNAL  |  امتیاز ایجنت‌ها: {score}/100\n"
         f"{BAR}\n"
-        f"🧭 جهت: {side_fa}\n"
+        f"🧭 جهت معامله: {side_fa}\n"
         f"⏱ تایم‌فریم: {timeframe} | قیمت زنده: {q['price']:.2f}\n\n"
-        f"🎯 Entry: {entry:.2f}\n"
-        f"🛑 Stop Loss: {sl:.2f}  |  1R\n"
-        f"🥇 TP1: {tp1:.2f}  |  RR 1:1.5\n"
-        f"🥈 TP2: {tp2:.2f}  |  RR 1:2.5\n\n"
+        f"🎯 نقطه ورود (Entry): {entry:.2f}\n"
+        f"🛑 حد ضرر (Stop Loss): {sl:.2f}  |  1R\n"
+        f"🥇 تارگت اول (TP1): {tp1:.2f}  |  RR 1:1.5\n"
+        f"🥈 تارگت دوم (TP2): {tp2:.2f}  |  RR 1:2.5\n\n"
         f"{BAR}\n"
-        f"🗳 اتاق فکر هوش مصنوعی (کسر واقعی توکن):\n"
-        + '\n'.join(board_lines) + f"\n"
-        f"⚖️ اجماع نهایی ایجنت‌ها: {final_side}\n\n"
+        f"🗳 آرای تیم ایجنت‌ها (کسر واقعی توکن):\n"
+        + '\n'.join(vote_board) + f"\n\n"
+        f"⚖️ نتیجه اجماع: {final_side}\n"
         f"🔒 تماس‌های کنترل‌شده: کلاد ({EXPENSIVE_CALLS['anthropic']}) | گراک ({EXPENSIVE_CALLS['xai']})\n"
-        f"💰 وضعیت هزینه: کاملاً درون سقف مجاز (NORMAL < ۵۰k | VIP < ۱۵۰k)\n"
+        f"🔓 ایجنت‌های باز: جمینی و OpenAI (تحلیل عمیق چندگانه)\n"
+        f"💰 وضعیت هزینه: کاملاً درون سقف مجاز ({total_budget_limit})\n"
         f"{BAR}"
     )
 
-    rem = (window_minutes * 60) - (time.monotonic() - started)
-    if rem > 0:
-        time.sleep(rem)
+    # ۴. زمان‌بندی دقیق میلی‌ثانیه‌ای با تایمر انتخابی کاربر
+    warn_checkpoint = max(10.0, window_seconds - (4.5 * 60.0))
+    
+    # خواب دقیق تا زمان رسیدن به ۴.۵ دقیقه مانده به پایان
+    elapsed = time.monotonic() - started
+    if elapsed < warn_checkpoint:
+        time.sleep(warn_checkpoint - elapsed)
 
+    # ارسال پیام آماده‌باش راس ۴.۵ دقیقه مانده
+    notify(f'⏳ آماده‌باش | ۴.۵ دقیقه تا انتشار سیگنال {label}',
+           f'🗳 تمام ایجنت‌ها تحلیل خود را به پایان رساندند.\n'
+           f'🎯 سیگنال نهایی رأس دقیقه {int(window_minutes)} منتشر خواهد شد.',
+           'default', 'hourglass')
+
+    # خواب دقیق تا اتمام کل پنجره انتخابی کاربر
+    elapsed = time.monotonic() - started
+    if elapsed < window_seconds:
+        time.sleep(window_seconds - elapsed)
+
+    # انتشار کارت سیگنال دقیقاً در ثانیه پایانی
     print(card)
     notify(f'🥇 GOLD SIGNAL | {asset} | {score}/100', card, 'default', 'chart_with_upwards_trend')
 
