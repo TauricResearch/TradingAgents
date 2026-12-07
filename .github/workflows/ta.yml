@@ -215,6 +215,11 @@ jobs:
           TA_PARALLEL_ENGINES: "1"
           TA_REQUIRE_ALL_ENGINES: "1"
           TA_RUN_ALL: "1"
+          TA_ENGINE_WORKERS: "4"
+          TA_ENABLE_X_CONTEXT: "1"
+          TA_X_LIMIT: "12"
+          TA_X_APPEND_SOCIAL_ANALYST: "0"
+          X_BEARER_TOKEN: ${{ secrets.X_BEARER_TOKEN }}
           TRADINGAGENTS_OUTPUT_LANGUAGE: Persian
           TRADINGAGENTS_NO_UPDATE_CHECK: "1"
         run: python run_signal.py
