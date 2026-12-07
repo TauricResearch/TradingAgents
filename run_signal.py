@@ -14,8 +14,10 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 import traceback
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote as urlquote, urlencode
 from urllib.request import Request, urlopen
@@ -79,8 +81,10 @@ ASSETS = {
     'DOGE': (('DOGEUSDT', 'DOGEUSD'), 'دوج‌کوین', 'DOGE-USD'),
     'ADA': (('ADAUSDT', 'ADAUSD'), 'کاردانو', 'ADA-USD'),
 }
-TIMEFRAMES = {'15m': 15, '30m': 30, '60m': 60}
-INTERVALS = {'15m': '15m', '30m': '30m', '60m': '1h'}  # biquote interval names
+# Bar length in minutes per timeframe. 1m, 5m, 4h and 1d are NOT yet verified on biquote;
+# a wrong interval only fails that timeframe's row in the multi-frame table.
+TIMEFRAMES = {'1m': 1, '5m': 5, '15m': 15, '30m': 30, '60m': 60, '4h': 240, '1d': 1440}
+INTERVALS = {'1m': '1m', '5m': '5m', '15m': '15m', '30m': '30m', '60m': '1h', '4h': '4h', '1d': '1d'}  # biquote interval names
 MIN_BARS = 30
 
 # provider, key env, deep-model var, quick-model var, last-resort deep, last-resort quick
@@ -95,6 +99,8 @@ ENGINE_NAMES = {'anthropic': 'Claude', 'xai': 'Grok', 'google': 'Gemini', 'opena
 OPENAI_DEFAULT_BASES = {'openai': 'https://api.openai.com/v1', 'xai': 'https://api.x.ai/v1'}
 MAX_EXTRA_PARTS = 6      # hard cap on 'continuation' notifications per run
 EXTRA_PART_LIMIT = 3400  # payload bytes per continuation message
+# Guards the OPENAI_API_KEY swap for the Gemini-via-gateway path when engines run in parallel.
+OPENAI_ENV_LOCK = threading.Lock()
 
 def clip(text, limit):
     """Trim to at most `limit` UTF-8 bytes without splitting a character."""
@@ -158,6 +164,17 @@ def notify(title, body, priority='default', tags=''):
             print(f'ntfy attempt {attempt + 1}: {exc}')
             time.sleep(2)
     return False
+
+def write_step_summary(text):
+    """Keep the signal on the Actions run page too, so it survives a failed ntfy delivery."""
+    path = env('GITHUB_STEP_SUMMARY')
+    if not path:
+        return
+    try:
+        with open(path, 'a', encoding='utf-8') as handle:
+            handle.write('```text\n' + text + '\n```\n\n')
+    except OSError as exc:
+        print(f'step summary failed: {exc}')
 
 class SymbolNotFound(RuntimeError):
     """The feed answered 404: unknown symbol, or one that has not quoted for over 7 days."""
@@ -276,6 +293,28 @@ def first_quote(candidates, timeframe):
         except SymbolNotFound:
             print(f'biquote has no symbol {symbol}')
     raise RuntimeError('Price feed has none of these symbols: ' + ', '.join(candidates))
+
+def fetch_frames(symbol, frames):
+    """Market data for every requested timeframe, fetched once.
+    A value is a dict on success, or the short error text when that frame failed."""
+    out = {}
+    for tf in frames:
+        try:
+            out[tf] = market_data(symbol, tf)
+        except Exception as exc:
+            out[tf] = safe_reason(exc)
+    return out
+
+def frame_table(frame_data):
+    """EMA trend and ATR for every timeframe. A failed frame only spoils its own row."""
+    rows = []
+    for tf, q in frame_data.items():
+        if not isinstance(q, dict):
+            rows.append(f'{tf}: خطا ({clip(q, 120)})')
+            continue
+        trend = 'صعودی' if q['ema9'] > q['ema21'] else 'نزولی'
+        rows.append(f"{tf}: EMA9 {q['ema9']:.5f} / EMA21 {q['ema21']:.5f} | روند {trend} | ATR {q['atr']:.5f}")
+    return '\n'.join(rows)
 
 def catalog_model(provider, mode):
     """First model the installed TradingAgents lists for this provider/mode, else ''."""
@@ -467,6 +506,63 @@ def run_all_assets():
            'high' if failed else 'default', 'warning' if failed else 'white_check_mark')
     return 1 if failed else 0
 
+def run_provider_once(provider, deep_model, quick_model, research_ticker, today, default_config, graph_cls, asset):
+    """One full engine attempt. Returns a result dict on success or a failure dict on error.
+
+    Thread-safe for parallel use: the OPENAI_API_KEY swap for the Gemini-via-gateway
+    path happens under OPENAI_ENV_LOCK, so parallel engines never overwrite each other.
+    """
+    sdk_provider = 'openai' if (provider == 'google' and GEMINI_GATEWAY) else provider
+    config = default_config.copy()
+    config.update(
+        llm_provider=sdk_provider, deep_think_provider=sdk_provider, quick_think_provider=sdk_provider,
+        deep_think_llm=deep_model, quick_think_llm=quick_model,
+        output_language='Persian',
+        max_debate_rounds=int(env('TA_DEBATE_ROUNDS', '1')),
+        max_risk_discuss_rounds=int(env('TA_RISK_ROUNDS', '1')),
+    )
+    # Providers with a gateway URL (1xAi) are pointed at it; the SDK env vars were set at startup.
+    if provider in GATEWAY_PROVIDERS:
+        config['backend_url'] = GATEWAY_URLS[provider]
+        print(f'provider {provider}: base_url={GATEWAY_URLS[provider]}')
+    saved_key = os.environ.get('OPENAI_API_KEY')
+    if sdk_provider != provider:
+        config['backend_url'] = GEMINI_GATEWAY
+        print(f'provider {provider}: via gateway {GEMINI_GATEWAY} (OpenAI-compatible client)')
+    attempt_started = time.monotonic()
+    try:
+        if sdk_provider != provider:
+            with OPENAI_ENV_LOCK:
+                os.environ['OPENAI_API_KEY'] = env('GOOGLE_API_KEY')
+                graph = graph_cls(selected_analysts=['market', 'news'], debug=False, config=config)
+                run_state, run_decision = graph.propagate(research_ticker, today)
+        else:
+            graph = graph_cls(selected_analysts=['market', 'news'], debug=False, config=config)
+            run_state, run_decision = graph.propagate(research_ticker, today)
+    except Exception as exc:
+        reason = safe_reason(exc)
+        print(f'provider {provider} failed: {reason}')
+        traceback.print_exc()
+        notify(f'⚠️ {ENGINE_NAMES[provider]} اجرا نشد | {asset}',
+               f'مدل: {deep_model}\nعلت: {reason}\nتلاش با موتور بعدی (در صورت وجود).',
+               'high', 'warning')
+        return {'ok': False, 'provider': provider, 'kind': type(exc).__name__, 'reason': reason}
+    finally:
+        if sdk_provider != provider:
+            with OPENAI_ENV_LOCK:
+                if saved_key is None:
+                    os.environ.pop('OPENAI_API_KEY', None)
+                else:
+                    os.environ['OPENAI_API_KEY'] = saved_key
+    run_text = str(run_state.get('final_trade_decision') or '') if isinstance(run_state, dict) else ''
+    run_side, run_resolved = side_from_decision(run_decision, run_text)
+    seconds = round(time.monotonic() - attempt_started, 1)
+    notify(f'✅ {ENGINE_NAMES[provider]} تحلیل کرد | {asset}',
+           f'مدل: {deep_model}\nرتبه: {run_decision} ← {run_side}\nزمان: {seconds} ثانیه',
+           'default', 'white_check_mark')
+    return {'ok': True, 'provider': provider, 'model': deep_model, 'seconds': seconds,
+            'decision': run_decision, 'text': run_text, 'side': run_side, 'resolved': run_resolved}
+
 def main():
     if '--list-models' in sys.argv:
         raise SystemExit(0 if list_models() else 1)
@@ -482,13 +578,16 @@ def main():
     asset = env('TA_ASSET', 'GOLD').upper()
     if asset == 'ALL':
         raise SystemExit(run_all_assets())
-    timeframe = env('TA_TIMEFRAME', '30m').lower()
     if asset not in ASSETS:
         raise ValueError(f'Unknown asset {asset}; choose one of ' + ', '.join(ASSETS) + ', ALL')
-    if timeframe not in TIMEFRAMES:
-        raise ValueError(f'Unsupported timeframe {timeframe}; choose 15m, 30m or 60m')
+    frames = [t.strip().lower() for t in env('TA_TIMEFRAMES', '1m,5m,30m,4h,1d').split(',') if t.strip()]
+    bad_frames = [t for t in frames if t not in TIMEFRAMES]
+    if not frames or bad_frames:
+        raise ValueError(f'Unsupported timeframe(s) {bad_frames or frames}; choose from ' + ', '.join(TIMEFRAMES))
+    # All timeframes count equally. The shortest one only sets the freshness limit of the quote.
+    shortest = min(frames, key=lambda t: TIMEFRAMES[t])
+    tf_label = ', '.join(frames)
     candidates, label, research_ticker = ASSETS[asset]
-    tf_seconds = TIMEFRAMES[timeframe] * 60
 
     # Weekly session guard for FX and gold: while closed, no symbol lookup, no model call, no token spend.
     if asset in WEEKLY_SESSION_ASSETS:
@@ -503,10 +602,12 @@ def main():
         raise RuntimeError('No model API key configured (Claude/Grok/Gemini/OpenAI)')
 
     # Pre-flight: resolve the symbol and check market data before spending model tokens.
-    symbol, start_quote = first_quote(candidates, timeframe)
+    symbol, start_quote = first_quote(candidates, shortest)
     price_at_start = start_quote['price']
     notify('🔎 شروع تحلیل بازار',
-           f'در حال تحلیل {label} با نماد {symbol} و تایم‌فریم {timeframe}.', tags='mag')
+           f'در حال تحلیل {label} با نماد {symbol} و تایم‌فریم‌های {tf_label}.', tags='mag')
+    # Every timeframe is read before the analysis, so the analysis and the table use the same data.
+    frame_start = fetch_frames(symbol, frames)
 
     # Upstream TradingAgents graph and agents, unchanged.
     from tradingagents.default_config import DEFAULT_CONFIG
@@ -514,58 +615,57 @@ def main():
 
     providers = resolve_models(DEFAULT_CONFIG)
     run_all = env('TA_RUN_ALL').lower() in ('1', 'true', 'yes')
+    parallel_engines = env('TA_PARALLEL_ENGINES').lower() in ('1', 'true', 'yes')
     today = dt.datetime.now(UTC).date().isoformat()
     failures, results = [], []
-    for provider, deep_model, quick_model in providers:
-        # Gemini via the gateway is driven through the package's OpenAI-compatible client.
-        sdk_provider = 'openai' if (provider == 'google' and GEMINI_GATEWAY) else provider
-        config = DEFAULT_CONFIG.copy()
-        config.update(
-            llm_provider=sdk_provider, deep_think_provider=sdk_provider, quick_think_provider=sdk_provider,
-            deep_think_llm=deep_model, quick_think_llm=quick_model,
-            output_language='Persian',
-            max_debate_rounds=int(env('TA_DEBATE_ROUNDS', '1')),
-            max_risk_discuss_rounds=int(env('TA_RISK_ROUNDS', '1')),
-        )
-        # Providers with a gateway URL (1xAi) are pointed at it; the SDK env vars were set at startup.
-        if provider in GATEWAY_PROVIDERS:
-            config['backend_url'] = GATEWAY_URLS[provider]
-            print(f'provider {provider}: base_url={GATEWAY_URLS[provider]}')
-        saved_key = os.environ.get('OPENAI_API_KEY')
-        if sdk_provider != provider:
-            config['backend_url'] = GEMINI_GATEWAY
-            os.environ['OPENAI_API_KEY'] = env('GOOGLE_API_KEY')
-            print(f'provider {provider}: via gateway {GEMINI_GATEWAY} (OpenAI-compatible client)')
-        attempt_started = time.monotonic()
+
+    if run_all and parallel_engines and len(providers) > 1:
+        # Real parallel run: every configured engine works at the same time.
+        raw_workers = env('TA_ENGINE_WORKERS', '').strip()
         try:
-            graph = TradingAgentsGraph(selected_analysts=['market', 'news'], debug=False, config=config)
-            run_state, run_decision = graph.propagate(research_ticker, today)
-        except Exception as exc:
-            reason = safe_reason(exc)
-            failures.append((provider, type(exc).__name__, reason))
-            print(f'provider {provider} failed: {reason}')
-            traceback.print_exc()
-            notify(f'⚠️ {ENGINE_NAMES[provider]} اجرا نشد | {asset}',
-                   f'مدل: {deep_model}\nعلت: {reason}\nتلاش با موتور بعدی (در صورت وجود).',
-                   'high', 'warning')
-            continue
-        finally:
-            if sdk_provider != provider:
-                if saved_key is None:
-                    os.environ.pop('OPENAI_API_KEY', None)
-                else:
-                    os.environ['OPENAI_API_KEY'] = saved_key
-        run_text = str(run_state.get('final_trade_decision') or '') if isinstance(run_state, dict) else ''
-        run_side, run_resolved = side_from_decision(run_decision, run_text)
-        seconds = round(time.monotonic() - attempt_started, 1)
-        results.append({'provider': provider, 'model': deep_model, 'seconds': seconds,
-                        'decision': run_decision, 'text': run_text,
-                        'side': run_side, 'resolved': run_resolved})
-        notify(f'✅ {ENGINE_NAMES[provider]} تحلیل کرد | {asset}',
-               f'مدل: {deep_model}\nرتبه: {run_decision} ← {run_side}\nزمان: {seconds} ثانیه',
-               'default', 'white_check_mark')
-        if not run_all:
-            break
+            workers = int(raw_workers) if raw_workers else len(providers)
+        except ValueError:
+            workers = len(providers)
+        workers = max(1, min(len(providers), workers))
+        print(f'parallel engines enabled: workers={workers}, providers={len(providers)}')
+
+        collected = {}
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = {
+                pool.submit(run_provider_once, provider, deep_model, quick_model,
+                            research_ticker, today, DEFAULT_CONFIG, TradingAgentsGraph, asset): provider
+                for provider, deep_model, quick_model in providers
+            }
+            for future in as_completed(futures):
+                provider = futures[future]
+                try:
+                    collected[provider] = future.result()
+                except Exception as exc:
+                    collected[provider] = {'ok': False, 'provider': provider,
+                                           'kind': type(exc).__name__, 'reason': safe_reason(exc)}
+
+        # Deterministic provider order keeps the chosen-engine logic identical to before.
+        for provider, _deep_model, _quick_model in providers:
+            outcome = collected.get(provider)
+            if not outcome:
+                failures.append((provider, 'RuntimeError', 'missing provider result'))
+            elif outcome.get('ok'):
+                results.append({k: outcome[k] for k in
+                                ('provider', 'model', 'seconds', 'decision', 'text', 'side', 'resolved')})
+            else:
+                failures.append((provider, outcome.get('kind', 'Error'), outcome.get('reason', 'unknown error')))
+    else:
+        # Sequential fallback (also the cost-saving mode when TA_RUN_ALL is off).
+        for provider, deep_model, quick_model in providers:
+            outcome = run_provider_once(provider, deep_model, quick_model,
+                                        research_ticker, today, DEFAULT_CONFIG, TradingAgentsGraph, asset)
+            if outcome.get('ok'):
+                results.append({k: outcome[k] for k in
+                                ('provider', 'model', 'seconds', 'decision', 'text', 'side', 'resolved')})
+                if not run_all:
+                    break
+            else:
+                failures.append((provider, outcome.get('kind', 'Error'), outcome.get('reason', 'unknown error')))
 
     if not results:
         summary = '; '.join(f'{name}: {reason}' for name, _kind, reason in failures) or 'no engine had a key'
@@ -595,31 +695,58 @@ def main():
         lines.append('رأی موتورها: ' + vote_line)
     lines.append(f'رتبه: {decision}')
     analysis = ('\n'.join(lines) + '\n' + final_text).strip()
+    if len(frames) > 1:
+        analysis += '\n\n📈 تحلیل ترکیبی همهٔ تایم‌فریم‌ها:\n' + frame_table(frame_start)
     print(analysis)
 
-    # Refresh the price only after analysis, right before building the signal.
-    quote = market_data(symbol, timeframe)
-    live = quote['state'] == 'open' and not quote['stale'] and quote['age'] <= tf_seconds * 2
+    # Refresh every timeframe after the analysis, right before the signal is built.
+    # If no frame answers, the card is still built from the start price, but no entry is issued.
+    frame_now = fetch_frames(symbol, frames)
+    fresh = [q for q in frame_now.values() if isinstance(q, dict)]
+    if fresh:
+        quote = max(fresh, key=lambda q: q['stamp'])  # the newest quote among the frames
+        refresh_ok = True
+    else:
+        quote = start_quote
+        refresh_ok = False
+        print('refresh failed: no timeframe answered')
+    print(f"marketState={quote['state']} stale={quote['stale']} age={int(quote['age'])}s")
+    # Freshness limit: twice the shortest timeframe, the strictest of the requested frames.
+    stale_limit = 2 * TIMEFRAMES[shortest] * 60
+    live = refresh_ok and quote['state'] == 'open' and not quote['stale'] and quote['age'] <= stale_limit
     drift_pct = abs(quote['price'] - price_at_start) / price_at_start * 100 if price_at_start else 0.0
     # Entry-band guard: the price the analysis started from must stay within the limit of the live price.
     band_ok, _band_drift, band_msg = check_entry_band(side, price_at_start, quote['price'])
     if drift_pct > PRICE_DRIFT_LIMIT_PCT:
         band_ok = False
         band_msg = f'قیمت {drift_pct:.2f}٪ جابه‌جا شد؛ ورود تأیید نشد.'
+    # Volatility for the risk levels: the largest ATR among the timeframes (the conservative choice).
+    risk_atr = max(q['atr'] for q in fresh) if fresh else quote['atr']
 
     # Risk flags (red flags reduce the score). Kept deterministic: no model judgement here.
     flags = []
+    if not refresh_ok:
+        flags.append('قیمت تازه گرفته نشد')
     if not live:
         flags.append('بازار باز نیست یا داده قدیمی است')
-    if quote['bar_lag'] > tf_seconds:
-        flags.append('تأخیر کندل نسبت به تایم‌فریم')
+    failed_frames = [t for t, q in frame_now.items() if not isinstance(q, dict)]
+    if failed_frames:
+        flags.append('داده نداریم برای: ' + '، '.join(failed_frames))
+    lagging = [t for t, q in frame_now.items() if isinstance(q, dict) and q['bar_lag'] > TIMEFRAMES[t] * 60]
+    if lagging:
+        flags.append('تأخیر کندل نسبت به تایم‌فریم: ' + '، '.join(lagging))
     if disagree:
         flags.append('اختلاف رأی موتورها')
     if side == 'HOLD':
         flags.append('جهت نامشخص یا خنثی')
-    if quote['ema9'] != quote['ema21'] and ((side == 'BUY') != (quote['ema9'] > quote['ema21'])) and side != 'HOLD':
-        flags.append('تعارض جهت با EMA')
-    if quote['atr'] / quote['price'] > 0.02:
+    # Trend agreement across all timeframes: flag when most of them point against the side.
+    trends = ['صعودی' if q['ema9'] > q['ema21'] else 'نزولی' for q in fresh if q['ema9'] != q['ema21']]
+    if side != 'HOLD' and trends:
+        wanted = 'صعودی' if side == 'BUY' else 'نزولی'
+        against = sum(1 for t in trends if t != wanted)
+        if against * 2 > len(trends):
+            flags.append(f'تعارض جهت با روند {against} از {len(trends)} تایم‌فریم')
+    if risk_atr / quote['price'] > 0.02:
         flags.append('نوسان نسبی بسیار بالا')
     score = max(0, 100 - len(flags))
     rank = ('🥇 GOLD SIGNAL' if score >= 80 else '🟢 SEMI SAFE' if score >= 60
@@ -627,15 +754,16 @@ def main():
     side_fa = {'BUY': '🟢 خرید (BUY)', 'SELL': '🔴 فروش (SELL)',
                'HOLD': '🟡 خنثی/انتظار (HOLD)'}[side]
 
-    # English levels for the trader; Persian notes follow in the analysis part.
+    # Entry levels are shown only when the market is open, the data is fresh and the price is in the band.
+    # The signal card itself is always sent; only the entry numbers depend on these checks.
     if side == 'HOLD':
         levels = (f"📍 Reference price: {quote['price']:.5f}\n"
                   '⛔ Levels: neutral direction, no entry is issued.')
     elif live and band_ok:
         entry = quote['ask'] if side == 'BUY' else quote['bid']
         # ATR-based risk. TP1=1.5R, TP2=2.5R. A target plan, not a profit guarantee.
-        risk = max(quote['atr'], entry * 0.0005)
-        half_zone = quote['atr'] * ZONE_ATR_FRACTION
+        risk = max(risk_atr, entry * 0.0005)
+        half_zone = risk_atr * ZONE_ATR_FRACTION
         zone_low, zone_high = entry - half_zone, entry + half_zone
         if side == 'BUY':
             sl, tp1, tp2 = entry - risk, entry + 1.5 * risk, entry + 2.5 * risk
@@ -659,7 +787,7 @@ def main():
     head = (
         f'{BAR}\n🚨 {label} | {symbol}\n{BAR}\n'
         f'{rank}  |  امتیاز: {score}/100\n\n'
-        f'🧭 جهت: {side_fa}\n⏱ تایم‌فریم: {timeframe}\n'
+        f'🧭 جهت: {side_fa}\n⏱ تایم‌فریم‌ها: {tf_label}\n'
         f'🕒 زمان آخرین تیک: {stamp_text} | ساعت تهران: {tehran_text}\n'
         f"📡 عمر داده: {int(quote['age'])} ثانیه | وضعیت بازار: {quote['state']}\n"
         f"🏦 منبع قیمت: {quote['source']} | Bid: {quote['bid']:.5f} | Ask: {quote['ask']:.5f}\n\n"
@@ -682,9 +810,18 @@ def main():
     main_part = main_bytes.decode('utf-8', 'ignore')
     rest_parts = split_rest(raw_analysis, len(main_bytes))
     signal = head + main_part + tail
-    deliveries = [notify(f'{rank} | {asset} | {score}/100', signal,
-                         'high' if score < 60 else 'default',
-                         'warning' if score < 60 else 'chart_with_upwards_trend')]
+    # The signal is kept on the Actions run page first, so it is never lost if ntfy fails.
+    write_step_summary(signal)
+    main_ok = notify(f'{rank} | {asset} | {score}/100', signal,
+                     'high' if score < 60 else 'default',
+                     'warning' if score < 60 else 'chart_with_upwards_trend')
+    if not main_ok:
+        # پشتیبان: کارت کوتاه که کمتر از سقف ntfy است و حتماً باید برسد
+        short = (f'{BAR}\n🚨 {label} | {symbol}\n{BAR}\n'
+                 f'{rank} | امتیاز {score}/100\n🧭 جهت: {side_fa}\n'
+                 f'{levels}\n{BAR}\n⚠️ متن کامل ارسال نشد؛ لاگ Actions را ببینید.')
+        main_ok = notify(f'{rank} | {asset} | {score}/100 (کوتاه)', short, 'high', 'warning')
+    deliveries = [main_ok]
     print(signal)
     total_parts = 1 + len(rest_parts)
     for index, part in enumerate(rest_parts, start=2):
@@ -703,7 +840,7 @@ def main():
     engine_lines += [f'🔑 {ENGINE_NAMES[row[0]]} | کلید تنظیم نشده' for row in PROVIDERS if not env(row[1])]
     provider_report = (
         f'{BAR}\n📊 گزارش عملکرد موتورهای AI و Agentها\n{BAR}\n'
-        f'📌 دارایی: {asset} | نماد: {symbol} | تایم‌فریم: {timeframe}\n'
+        f'📌 دارایی: {asset} | نماد: {symbol} | تایم‌فریم‌ها: {tf_label}\n'
         f"🏦 منبع قیمت: {quote['source']}\n"
         f"🧠 حالت: {'همهٔ موتورها (با رأی‌گیری)' if run_all else 'اولین موتور موفق'}\n"
         + '\n'.join(engine_lines) + '\n'
@@ -716,6 +853,8 @@ def main():
     )
     notify(f'📊 گزارش اجرای AI | {asset}', provider_report, 'default', 'bar_chart')
     print('\n' + provider_report)
+    if not main_ok:
+        raise RuntimeError('کارت سیگنال به ntfy نرسید')
 
 if __name__ == '__main__':
     try:
