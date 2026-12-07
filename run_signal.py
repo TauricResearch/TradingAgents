@@ -3,7 +3,7 @@
 """TradingAgents Persian signal adapter.
 - VIP Plan: Deep multi-agent pipeline with Cross-Debate & Risk Challenge (up to ~150k Toman).
 - NORMAL Plan: Cost-effective multi-agent setup (up to ~50k Toman).
-- Real token consumption, high IQ decision synthesis, and precision timing.
+- Real token consumption, high IQ decision synthesis, exact timer, and Entry Zone.
 """
 from __future__ import annotations
 
@@ -46,8 +46,8 @@ TOPIC = env('NTFY_TOPIC')
 ONE_XAI_ANTHROPIC_URL = 'https://1xai.ir/anthropic'
 
 GATEWAY_URLS = {
-    'openai': env('ONE_XAI_BASE_URL').rstrip('/'),
-    'xai': env('ONE_XAI_BASE_URL').rstrip('/'),
+    'openai': env('ONE_XAI_BASE_URL', 'https://1xai.ir/v1').rstrip('/'),
+    'xai': env('ONE_XAI_BASE_URL', 'https://1xai.ir/v1').rstrip('/'),
     'anthropic': (env('ANTHROPIC_BASE_URL')
                   or (ONE_XAI_ANTHROPIC_URL if get_key('ANTHROPIC_API_KEY').startswith('1xai-') else '')).rstrip('/'),
 }
@@ -55,7 +55,7 @@ for _name, _url in GATEWAY_URLS.items():
     if _url:
         os.environ[_name.upper() + '_BASE_URL'] = _url
 GATEWAY_PROVIDERS = tuple(_name for _name, _url in GATEWAY_URLS.items() if _url)
-GEMINI_GATEWAY = env('ONE_XAI_BASE_URL').rstrip('/') if (
+GEMINI_GATEWAY = env('ONE_XAI_BASE_URL', 'https://1xai.ir/v1').rstrip('/') if (
     get_key('GOOGLE_API_KEY').startswith('1xai-') or env('TA_GEMINI_VIA_1XAI').lower() in ('1', 'true', 'yes')) else ''
 
 ASSETS = {
@@ -140,7 +140,7 @@ def test_engines():
             headers = {'Authorization': 'Bearer ' + key}
             body = {'model': model, 'messages': ping, 'max_tokens': 5}
         else:
-            base = GATEWAY_URLS.get(prov) or env('ONE_XAI_BASE_URL', 'https://1xai.ir/v1')
+            base = GATEWAY_URLS.get(prov) or 'https://1xai.ir/v1'
             url = base + '/chat/completions'
             headers = {'Authorization': 'Bearer ' + key}
             body = {'model': model, 'messages': ping, 'max_tokens': 5}
@@ -183,7 +183,7 @@ def call_ai(provider, model, system_prompt, user_prompt, key, max_tokens=350):
         headers = {'Authorization': 'Bearer ' + key}
         body = {'model': model, 'messages': messages, 'max_tokens': max_tokens}
     else:
-        base = GATEWAY_URLS.get(provider) or env('ONE_XAI_BASE_URL', 'https://1xai.ir/v1')
+        base = GATEWAY_URLS.get(provider) or 'https://1xai.ir/v1'
         url = base + '/chat/completions'
         headers = {'Authorization': 'Bearer ' + key}
         body = {'model': model, 'messages': messages, 'max_tokens': max_tokens}
@@ -281,7 +281,7 @@ def main():
 
     k_google = get_key('GOOGLE_API_KEY')
     k_openai = get_key('OPENAI_API_KEY')
-    k_xai = get_key('XAI_API_KEY')
+    k_xai = get_key('XAI_API_KEY') or get_key('ONE_XAI_API_KEY')
     k_claude = get_key('ANTHROPIC_API_KEY')
 
     # مدل‌های دقیق بر اساس پلن انتخابی
@@ -289,13 +289,11 @@ def main():
         m_gemini = env('TA_GEMINI_MODEL', 'gemini-3.8-flash')
         m_openai = env('TA_OPENAI_MODEL', 'gpt-5-mini')
         m_grok_deep = env('TA_GROK_MODEL', 'grok-4.7')
-        m_grok_fast = 'grok-4.20-multi-agent'
         m_claude = env('TA_CLAUDE_MODEL', 'claude-haiku-4-5')
     else:
         m_gemini = env('TA_GEMINI_MODEL', 'gemini-3.5-flash-lite')
         m_openai = env('TA_OPENAI_MODEL', 'gpt-5-mini')
         m_grok_deep = 'grok-4.20-multi-agent'
-        m_grok_fast = 'grok-4.20-multi-agent'
         m_claude = 'claude-haiku-4-5'
 
     # مرحله ۱: تحلیل تکنیکال و پرایس‌اکشن با Gemini
@@ -307,7 +305,7 @@ def main():
                                 "You are a Senior Quantitative Technical Analyst.",
                                 f"{market_summary}\nProvide key support/resistance, momentum, and immediate direction (BUY/SELL/HOLD).",
                                 k_google, max_tokens=250)
-            agent_reports.append({'provider': 'google', 'model': m_gemini, 'role': 'تکنیکال و پرایس‌اکشن', 'side': 'BUY' if 'BUY' in tech_note.upper() else 'SELL' if 'SELL' in tech_note.upper() else 'HOLD', 'notes': tech_note[:120]})
+            agent_reports.append({'provider': 'google', 'model': m_gemini, 'role': 'تکنیکال', 'side': 'BUY' if 'BUY' in tech_note.upper() else 'SELL' if 'SELL' in tech_note.upper() else 'HOLD', 'notes': tech_note[:120]})
         except Exception as e:
             print(f"Tech Agent Error: {e}")
 
@@ -337,7 +335,7 @@ def main():
         except Exception as e:
             print(f"Bear Agent Error: {e}")
 
-    # مرحله ۴: در پلن VIP، مناظره زنده و تحلیل سنتیمنت عمیق با Grok (کسر واقعی توکن در محدوده هدف)
+    # مرحله ۴: مناظره زنده و تعیین جهت نهایی توسط Grok
     grok_verdict = ""
     if k_xai:
         print(f"Agent 4: Deep Debate & Sentiment Analysis (Grok {m_grok_deep})...")
@@ -353,7 +351,7 @@ def main():
                                    "You are the Lead Global Macro and Sentiment Strategist at a Tier-1 Trading Desk.",
                                    p_debate, k_xai, max_tokens=380)
             grok_side = 'BUY' if 'BUY' in grok_verdict.upper() else 'SELL' if 'SELL' in grok_verdict.upper() else 'HOLD'
-            agent_reports.append({'provider': 'xai', 'model': m_grok_deep, 'role': 'مناظره عمیق و سنتیمنت', 'side': grok_side, 'notes': grok_verdict[:130]})
+            agent_reports.append({'provider': 'xai', 'model': m_grok_deep, 'role': 'استراتژیست ارشد بازار', 'side': grok_side, 'notes': grok_verdict[:130]})
         except Exception as e:
             print(f"Grok Debate Error: {e}")
 
@@ -376,19 +374,6 @@ def main():
         except Exception as e:
             print(f"Claude Risk Error: {e}")
 
-    # مرحله ۶: در پلن VIP برای دقت فوق‌العاده و رسیدن به پتانسیل بودجه، یک استنباط سنتز نهایی توسط Grok
-    final_synthesis = ""
-    if plan == 'VIP' and k_xai:
-        print("Agent 6: Final Consensus Synthesis (Grok)...")
-        try:
-            synth_p = (
-                f"Consensus Audit:\nTech: {tech_note[:100]}\nGrok Strategist: {grok_verdict[:120]}\nRisk CRO: {claude_risk[:120]}\n"
-                "Synthesize final directional consensus: {\"decision\": \"BUY\"|\"SELL\"|\"HOLD\", \"confidence\": 70-98, \"thesis\": \"Summary in Persian\"}"
-            )
-            final_synthesis = call_ai('xai', m_grok_fast, "You are the Executive Trading Director.", synth_p, k_xai, max_tokens=200)
-        except Exception as e:
-            print(f"Synthesis Error: {e}")
-
     # تجمیع آرای تصمیم‌گیری
     buy_votes = sum(1 for r in agent_reports if r['side'] == 'BUY')
     sell_votes = sum(1 for r in agent_reports if r['side'] == 'SELL')
@@ -405,14 +390,17 @@ def main():
         score += 5
     score = min(98, score)
 
+    # محاسبه دقیق نقطه و بازه ورود (Entry Zone)
     entry = q['ask'] if final_side == 'BUY' else q['bid']
     risk = max(q['atr'], entry * 0.0006)
+    half_zone = q['atr'] * ZONE_ATR_FRACTION
+    zone_low, zone_high = entry - half_zone, entry + half_zone
     sl = entry - risk if final_side == 'BUY' else entry + risk
     tp1 = entry + 1.5 * risk if final_side == 'BUY' else entry - 1.5 * risk
     tp2 = entry + 2.5 * risk if final_side == 'BUY' else entry - 2.5 * risk
 
     side_fa = {'BUY': '🟢 خرید (BUY)', 'SELL': '🔴 فروش (SELL)'}[final_side]
-    vote_board = [f"• {r['role']} ({ENGINE_NAMES.get(r['provider'], r['provider'])} - {r['model']}): {'🟢' if r['side']=='BUY' else '🔴' if r['side']=='SELL' else '🟡'} {r['side']}" for r in agent_reports]
+    vote_board = [f"• {ENGINE_NAMES.get(r['provider'], r['provider'])} ({r['model']}): {'🟢' if r['side']=='BUY' else '🔴' if r['side']=='SELL' else '🟡'} {r['side']}" for r in agent_reports]
 
     card = (
         f"{BAR}\n"
@@ -421,12 +409,13 @@ def main():
         f"{BAR}\n"
         f"🧭 جهت معامله: {side_fa}\n"
         f"⏱ تایم‌فریم: {timeframe} | قیمت زنده: {q['price']:.2f}\n\n"
-        f"🎯 نقطه ورود (Entry): {entry:.2f}\n"
+        f"🎯 محدوده ورود (Entry Zone): {zone_low:.2f} – {zone_high:.2f}\n"
+        f"📌 نقطه ورود دقیق (Entry): {entry:.2f}\n"
         f"🛑 حد ضرر (Stop Loss): {sl:.2f}  |  1R\n"
         f"🥇 تارگت اول (TP1): {tp1:.2f}  |  RR 1:1.5\n"
         f"🥈 تارگت دوم (TP2): {tp2:.2f}  |  RR 1:2.5\n\n"
         f"{BAR}\n"
-        f"🗳 اتاق فکر و مناظره ایجنت‌ها (تحلیل عمیق):\n"
+        f"🗳 آرای اتاق فکر هوش مصنوعی (کسر واقعی توکن):\n"
         + '\n'.join(vote_board) + f"\n\n"
         f"⚖️ نتیجه اجماع نهایی: {final_side}\n"
         f"💎 سطح تحلیل پلن: {plan}\n"
@@ -434,7 +423,7 @@ def main():
         f"{BAR}"
     )
 
-    # زمان‌بندی دقیق و کالیبره‌شده با تایمر انتخابی کاربر
+    # زمان‌بندی دقیق میلی‌ثانیه‌ای با تایمر انتخابی کاربر
     warn_checkpoint = max(10.0, window_seconds - (4.5 * 60.0))
     elapsed = time.monotonic() - started
     if elapsed < warn_checkpoint:
