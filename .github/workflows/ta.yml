@@ -135,30 +135,32 @@ jobs:
           NTFY_SERVER: ${{ vars.NTFY_SERVER }}
           TA_ASSET: ${{ github.event.inputs.asset || 'GOLD' }}
 
-          # strict runtime/cost policy requested
+          # plan and window
           TA_PLAN: ${{ github.event.inputs.plan || 'NORMAL' }}
           TA_SIGNAL_WINDOW_MINUTES: ${{ github.event.inputs.minutes || '30' }}
           TA_TIMEFRAME: "30m"
           TA_TIMEFRAMES: "30m"
-          TA_MAX_CYCLE_COST_TOMAN_NORMAL: ${{ vars.TA_MAX_CYCLE_COST_TOMAN_NORMAL || '100000' }}
-          TA_MAX_CYCLE_COST_TOMAN_VIP: ${{ vars.TA_MAX_CYCLE_COST_TOMAN_VIP || '200000' }}
+          # cost cap removed: no per-cycle toman limit
+          TA_MAX_CYCLE_COST_TOMAN_NORMAL: ${{ vars.TA_MAX_CYCLE_COST_TOMAN_NORMAL || '1000000000' }}
+          TA_MAX_CYCLE_COST_TOMAN_VIP: ${{ vars.TA_MAX_CYCLE_COST_TOMAN_VIP || '1000000000' }}
           TA_AUTO_TUNE_COSTS: "1"
           TA_BACKTEST_PASSES_NORMAL: "1"
           TA_BACKTEST_PASSES_VIP: "1"
           TA_USAGE_CSV_PATH: ${{ vars.TA_USAGE_CSV_PATH || '/tmp/ta_usage.csv' }}
           TA_EMIT_REAL_COST_IN_SIGNAL: "1"
 
-          # lower-call profile
+          # smarter profile: one debate round and one risk round
           TA_STATELESS: "1"
           TA_FORCE_PLAN_MODELS: "1"
-          TA_DEBATE_ROUNDS: "0"
-          TA_RISK_ROUNDS: "0"
+          TA_DEBATE_ROUNDS: "1"
+          TA_RISK_ROUNDS: "1"
           TA_UNIFIED_CYCLE: "1"
           TA_PARALLEL_TIMEFRAMES: "1"
           TA_PARALLEL_AGENTS: "1"
           TA_PARALLEL_ENGINES: "1"
           TA_ENGINE_WORKERS: "2"
-          TA_REQUIRE_ALL_ENGINES: "1"
+          # a failing engine no longer stops the whole signal
+          TA_REQUIRE_ALL_ENGINES: "0"
           TA_RUN_ALL: "1"
 
           # X context optional (won't fail when token missing)
@@ -171,7 +173,7 @@ jobs:
           TA_ALLOWED_PROVIDERS_NORMAL: ${{ vars.TA_ALLOWED_PROVIDERS_NORMAL || 'anthropic,xai,google,openai' }}
           TA_ALLOWED_PROVIDERS_VIP: ${{ vars.TA_ALLOWED_PROVIDERS_VIP || 'anthropic,xai,google,openai' }}
 
-          # cheap model defaults for both plans
+          # model defaults for both plans
           TA_MODEL_NORMAL_ANTHROPIC_DEEP: ${{ vars.TA_MODEL_NORMAL_ANTHROPIC_DEEP || vars.TA_CLAUDE_HAIKU_55_MODEL || 'claude-haiku-4-5' }}
           TA_MODEL_NORMAL_ANTHROPIC_QUICK: ${{ vars.TA_MODEL_NORMAL_ANTHROPIC_QUICK || vars.TA_CLAUDE_HAIKU_55_MODEL || 'claude-haiku-4-5' }}
           TA_MODEL_NORMAL_XAI_DEEP: ${{ vars.TA_MODEL_NORMAL_XAI_DEEP || vars.TA_GROK_4_MODEL || vars.TA_GROK_41_MODEL || 'grok-4' }}
