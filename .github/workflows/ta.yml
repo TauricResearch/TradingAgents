@@ -105,6 +105,7 @@ jobs:
           TA_ALLOWED_PROVIDERS_VIP: ${{ vars.TA_ALLOWED_PROVIDERS_VIP || 'anthropic,xai,google,openai' }}
           TA_BACKTEST_PASSES_NORMAL: "1"
           TA_BACKTEST_PASSES_VIP: "1"
+          TA_REQUIRE_ALL_ENGINES: "1"
 
           # NORMAL (cheap + good)
           TA_MODEL_NORMAL_ANTHROPIC_DEEP: ${{ vars.TA_MODEL_NORMAL_ANTHROPIC_DEEP || vars.TA_CLAUDE_HAIKU_55_MODEL || 'claude-haiku-4-5' }}
@@ -176,7 +177,7 @@ jobs:
           TA_BACKTEST_PASSES_VIP: "1"
           TA_MAX_CYCLE_COST_TOMAN_NORMAL: ${{ vars.TA_MAX_CYCLE_COST_TOMAN_NORMAL || '300000' }}
           TA_MAX_CYCLE_COST_TOMAN_VIP: ${{ vars.TA_MAX_CYCLE_COST_TOMAN_VIP || '700000' }}
-          TA_USAGE_CSV_PATH: ${{ vars.TA_USAGE_CSV_PATH }}
+          TA_USAGE_CSV_PATH: ${{ vars.TA_USAGE_CSV_PATH || '/tmp/ta_usage.csv' }}
           TA_EMIT_REAL_COST_IN_SIGNAL: "1"
 
           # NORMAL (cheap + good)
@@ -212,6 +213,7 @@ jobs:
           TA_PARALLEL_TIMEFRAMES: "1"
           TA_PARALLEL_AGENTS: "1"
           TA_PARALLEL_ENGINES: "1"
+          TA_REQUIRE_ALL_ENGINES: "1"
           TRADINGAGENTS_OUTPUT_LANGUAGE: Persian
           TRADINGAGENTS_NO_UPDATE_CHECK: "1"
         run: python run_signal.py
