@@ -140,9 +140,10 @@ jobs:
           TA_SIGNAL_WINDOW_MINUTES: ${{ github.event.inputs.minutes || '30' }}
           TA_TIMEFRAME: "30m"
           TA_TIMEFRAMES: "30m"
-          # cost cap removed: no per-cycle toman limit
-          TA_MAX_CYCLE_COST_TOMAN_NORMAL: ${{ vars.TA_MAX_CYCLE_COST_TOMAN_NORMAL || '1000000000' }}
-          TA_MAX_CYCLE_COST_TOMAN_VIP: ${{ vars.TA_MAX_CYCLE_COST_TOMAN_VIP || '1000000000' }}
+
+          # budget per cycle (toman): VIP up to 150,000 and NORMAL up to 60,000
+          TA_MAX_CYCLE_COST_TOMAN_NORMAL: ${{ vars.TA_MAX_CYCLE_COST_TOMAN_NORMAL || '60000' }}
+          TA_MAX_CYCLE_COST_TOMAN_VIP: ${{ vars.TA_MAX_CYCLE_COST_TOMAN_VIP || '150000' }}
           TA_AUTO_TUNE_COSTS: "1"
           TA_BACKTEST_PASSES_NORMAL: "1"
           TA_BACKTEST_PASSES_VIP: "1"
