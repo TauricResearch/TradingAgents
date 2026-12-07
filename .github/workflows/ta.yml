@@ -214,6 +214,7 @@ jobs:
           TA_PARALLEL_AGENTS: "1"
           TA_PARALLEL_ENGINES: "1"
           TA_REQUIRE_ALL_ENGINES: "1"
+          TA_RUN_ALL: "1"
           TRADINGAGENTS_OUTPUT_LANGUAGE: Persian
           TRADINGAGENTS_NO_UPDATE_CHECK: "1"
         run: python run_signal.py
