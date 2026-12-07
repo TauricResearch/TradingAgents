@@ -46,6 +46,37 @@ NORMAL_MAX_USD = float(os.getenv('TA_COST_NORMAL_MAX_USD', '0.59'))
 VIP_MIN_USD = float(os.getenv('TA_COST_VIP_MIN_USD', '0.70'))
 VIP_MAX_USD = float(os.getenv('TA_COST_VIP_MAX_USD', '1.76'))
 
+# Hard cycle budget caps by plan (toman). Used for execution-plan optimization.
+MAX_CYCLE_COST_TOMAN = {
+    'NORMAL': int(os.getenv('TA_MAX_CYCLE_COST_TOMAN_NORMAL', '50000') or '50000'),
+    'VIP': int(os.getenv('TA_MAX_CYCLE_COST_TOMAN_VIP', '150000') or '150000'),
+}
+
+# Estimated per-provider per-pass cost (toman). Tuned from real usage and configurable.
+EST_CALL_COST_TOMAN = {
+    'openai': int(os.getenv('TA_EST_CALL_TMN_OPENAI', '9000') or '9000'),
+    'google': int(os.getenv('TA_EST_CALL_TMN_GOOGLE', '7000') or '7000'),
+    'anthropic': int(os.getenv('TA_EST_CALL_TMN_ANTHROPIC', '12000') or '12000'),
+    'xai': int(os.getenv('TA_EST_CALL_TMN_XAI', '11000') or '11000'),
+}
+
+# Provider priority per plan for optimization when budget cap is tight.
+PLAN_PROVIDER_PRIORITY = {
+    'NORMAL': ('google', 'openai', 'anthropic', 'xai'),
+    'VIP': ('openai', 'google', 'anthropic', 'xai'),
+}
+
+# Timeframe priority for cost-down trimming (drop from end first).
+TF_PRIORITY = {
+    '30m': 100,
+    '60m': 95,
+    '1h': 95,
+    '15m': 90,
+    '5m': 85,
+    '4h': 80,
+    '1d': 75,
+}
+
 # Plan based provider throttling to control API spend in real runs.
 # NORMAL default: cheap/fast providers only.
 PLAN_DEFAULT_PROVIDERS = {
@@ -129,14 +160,70 @@ def allowed_providers_for_plan(plan: str) -> set[str]:
     return set(PLAN_DEFAULT_PROVIDERS.get(plan, PLAN_DEFAULT_PROVIDERS['NORMAL']))
 
 
-def apply_provider_policy(base_env: dict, plan: str) -> tuple[dict, set[str]]:
-    """Disable providers outside the selected plan by removing their API keys from child env."""
+def sort_providers_by_plan(plan: str, providers: set[str]) -> list[str]:
+    p = (plan or 'NORMAL').strip().upper()
+    order = PLAN_PROVIDER_PRIORITY.get(p, PLAN_PROVIDER_PRIORITY['NORMAL'])
+    rank = {name: i for i, name in enumerate(order)}
+    return sorted(list(providers), key=lambda x: rank.get(x, 999))
+
+
+def sort_timeframes_for_budget(tfs: list[str]) -> list[str]:
+    # High priority first, lower goes to tail and can be trimmed first.
+    return sorted(list(tfs), key=lambda tf: TF_PRIORITY.get(tf, 50), reverse=True)
+
+
+def estimate_cycle_cost_toman(tfs: list[str], passes: int, providers: list[str]) -> int:
+    if not tfs or not providers or passes <= 0:
+        return 0
+    per_tf = sum(max(0, EST_CALL_COST_TOMAN.get(p, 10000)) for p in providers)
+    return int(len(tfs) * passes * per_tf)
+
+
+def optimize_execution_plan(plan: str, requested_tfs: list[str], passes: int, allowed_providers: set[str]) -> tuple[list[str], int, list[str], int, int]:
+    """Return (selected_tfs, selected_passes, selected_providers, est_cost, cap).
+
+    Strategy:
+      1) Reduce passes down to 1
+      2) Reduce provider set (keep cheapest priority first)
+      3) Trim lowest-priority timeframes
+    """
+    p = (plan or 'NORMAL').strip().upper()
+    cap = int(MAX_CYCLE_COST_TOMAN.get(p, MAX_CYCLE_COST_TOMAN['NORMAL']))
+
+    selected_tfs = sort_timeframes_for_budget(requested_tfs)
+    selected_passes = max(1, int(passes))
+    selected_providers = sort_providers_by_plan(p, allowed_providers)
+
+    est = estimate_cycle_cost_toman(selected_tfs, selected_passes, selected_providers)
+
+    while est > cap:
+        if selected_passes > 1:
+            selected_passes -= 1
+            est = estimate_cycle_cost_toman(selected_tfs, selected_passes, selected_providers)
+            continue
+
+        if len(selected_providers) > 1:
+            selected_providers = selected_providers[:-1]
+            est = estimate_cycle_cost_toman(selected_tfs, selected_passes, selected_providers)
+            continue
+
+        if len(selected_tfs) > 1:
+            selected_tfs = selected_tfs[:-1]
+            est = estimate_cycle_cost_toman(selected_tfs, selected_passes, selected_providers)
+            continue
+
+        break
+
+    return selected_tfs, selected_passes, selected_providers, est, cap
+
+
+def apply_provider_policy(base_env: dict, enabled_providers: set[str]) -> dict:
+    """Disable providers outside enabled set by removing their API keys from child env."""
     child = dict(base_env)
-    allowed = allowed_providers_for_plan(plan)
     for provider, key_var in PROVIDER_KEY_VARS.items():
-        if provider not in allowed and key_var in child:
+        if provider not in enabled_providers and key_var in child:
             child.pop(key_var, None)
-    return child, allowed
+    return child
 
 
 def notify_ntfy(title, body, priority='default', tag='bell'):
@@ -222,7 +309,7 @@ def budget_report(plan, elapsed_sec, minutes):
     )
 
 
-def pre_notice(asset, requested_tfs, active_tfs, unsupported_tfs, plan, allowed_providers, passes):
+def pre_notice(asset, requested_tfs, active_tfs, unsupported_tfs, plan, selected_providers, passes, est_cost, cap):
     minutes = int(os.getenv('TA_SIGNAL_WINDOW_MINUTES', '30') or '30')
     wait_min = max(1, PRE_NOTICE_SECONDS // 60)
     body = (
@@ -232,7 +319,8 @@ def pre_notice(asset, requested_tfs, active_tfs, unsupported_tfs, plan, allowed_
         f'✅ اجرا: {", ".join(active_tfs)}\n'
         + (f'⏸ اسکیپ: {", ".join(unsupported_tfs)}\n' if unsupported_tfs else '')
         + f'🔁 تکرار هر تایم‌فریم: {passes}\n'
-        + f'🧠 موتورهای مجاز {plan}: {", ".join(sorted(allowed_providers))}\n'
+        + f'🧠 موتورهای فعال {plan}: {", ".join(selected_providers)}\n'
+        + f'💰 برآورد چرخه: ~{est_cost:,} تومان | سقف {plan}: {cap:,} تومان\n'
         + f'⏳ حدود {wait_min} دقیقه تا شروع اجرای نهایی\n'
         f'⌛ انتظار دریافت سیگنال: {minutes} دقیقه\n\n'
         '📱 خروجی نهایی خلاصه و مدیریتی ارسال می‌شود.'
@@ -255,7 +343,6 @@ def parse_engine_decisions(text: str) -> dict[str, tuple[str, str]]:
             side = m.group(2).strip().upper()
             reason = (m.group(4) or '').strip()
             if not reason:
-                # try Persian short reason in same line
                 m_reason = re.search(r'دلیل\s*[:：]\s*(.+)$', clean)
                 reason = m_reason.group(1).strip() if m_reason else 'سیگنال مستقیم'
             reason = re.sub(r'\s+', ' ', reason)
@@ -291,13 +378,24 @@ def run_one_cycle(asset):
     passes = int((os.getenv('TA_BACKTEST_PASSES') or os.getenv(f'TA_BACKTEST_PASSES_{plan}') or passes_default).strip() or passes_default)
     passes = max(1, min(5, passes))
 
-    child_env, allowed = apply_provider_policy(base_env, plan)
+    allowed = allowed_providers_for_plan(plan)
+    selected_tfs, selected_passes, selected_providers, est_cost, cap = optimize_execution_plan(plan, active_tfs, passes, allowed)
+    child_env = apply_provider_policy(base_env, set(selected_providers))
 
     if PRE_NOTICE_ENABLED and PRE_NOTICE_SECONDS > 0:
-        pre_notice(asset, requested_tfs, active_tfs, unsupported_tfs, plan, allowed, passes)
+        pre_notice(
+            asset,
+            requested_tfs,
+            selected_tfs,
+            unsupported_tfs,
+            plan,
+            selected_providers,
+            selected_passes,
+            est_cost,
+            cap,
+        )
         # If run_signal.py supports this flag, it suppresses its own start notice to avoid duplicates.
         child_env['TA_SUPPRESS_START_NOTIFY'] = '1'
-        # request compact mode from downstream if supported
         child_env['TA_COMPACT_REPORT'] = child_env.get('TA_COMPACT_REPORT', '1')
         time.sleep(PRE_NOTICE_SECONDS)
 
@@ -311,16 +409,16 @@ def run_one_cycle(asset):
     # aggregate per-engine side and short reason for manager view
     engine_stats: dict[str, dict[str, object]] = {}
 
-    for tf in active_tfs:
+    for tf in selected_tfs:
         pass_labels = []
         tf_engine_rollup[tf] = {}
 
-        for p in range(1, passes + 1):
+        for p in range(1, selected_passes + 1):
             env_tf = dict(child_env)
             env_tf['TA_TIMEFRAME'] = tf
-            env_tf['TA_TIMEFRAMES_ACTIVE'] = ','.join(active_tfs)
+            env_tf['TA_TIMEFRAMES_ACTIVE'] = ','.join(selected_tfs)
             env_tf['TA_CYCLE_PASS'] = str(p)
-            print(f'=== {asset} @ {tf} pass={p}/{passes} ===', flush=True)
+            print(f'=== {asset} @ {tf} pass={p}/{selected_passes} ===', flush=True)
 
             proc = subprocess.run(
                 [sys.executable, 'run_signal.py'],
@@ -357,7 +455,7 @@ def run_one_cycle(asset):
 
         # short status per timeframe
         ok_count = sum(1 for x in pass_labels if x.endswith(':OK'))
-        tf_lines.append(f'✅ {tf}: {ok_count}/{passes} پاس موفق')
+        tf_lines.append(f'✅ {tf}: {ok_count}/{selected_passes} پاس موفق')
 
         r = tf_engine_rollup[tf]
         manager_lines.append(
@@ -386,10 +484,11 @@ def run_one_cycle(asset):
     head = (
         'خروجی چندتایم‌فریم تکمیل شد.\n'
         f'🧩 درخواست‌شده: {", ".join(requested_tfs)}\n'
-        f'✅ اجراشده: {", ".join(active_tfs)}\n'
+        f'✅ اجراشده: {", ".join(selected_tfs)}\n'
         + (f'⏸ اسکیپ‌شده: {", ".join(unsupported_tfs)}\n' if unsupported_tfs else '')
-        + f'🔁 تکرار هر تایم‌فریم: {passes}\n'
-        + f'🧭 پلن: {plan} | 🧠 موتورهای فعال: {", ".join(sorted(allowed))}\n'
+        + f'🔁 تکرار هر تایم‌فریم: {selected_passes}\n'
+        + f'🧭 پلن: {plan} | 🧠 موتورهای فعال: {", ".join(selected_providers)}\n'
+        + f'💰 برآورد اجرای این چرخه: ~{est_cost:,} / سقف: {cap:,} تومان\n'
         + '\n'.join(tf_lines)
     )
 
