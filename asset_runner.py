@@ -7,12 +7,13 @@ Every run sends ntfy messages:
   - market closed  -> skip notice (no model is called)
   - pre-notice     -> optional single ready alert before a multi-timeframe cycle
   - model run      -> run_signal.py
-  - final report   -> success/failure + cost snapshot (NORMAL/VIP) + final live price refresh
+  - final report   -> success/failure + compact manager summary + cost snapshot
   - group          -> one summary notice at the end
 """
 import datetime as dt
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -44,6 +45,19 @@ NORMAL_MIN_USD = float(os.getenv('TA_COST_NORMAL_MIN_USD', '0.20'))
 NORMAL_MAX_USD = float(os.getenv('TA_COST_NORMAL_MAX_USD', '0.59'))
 VIP_MIN_USD = float(os.getenv('TA_COST_VIP_MIN_USD', '0.70'))
 VIP_MAX_USD = float(os.getenv('TA_COST_VIP_MAX_USD', '1.76'))
+
+# Plan based provider throttling to control API spend in real runs.
+# NORMAL default: cheap/fast providers only.
+PLAN_DEFAULT_PROVIDERS = {
+    'NORMAL': ('google', 'openai'),
+    'VIP': ('anthropic', 'xai', 'google', 'openai'),
+}
+PROVIDER_KEY_VARS = {
+    'anthropic': 'ANTHROPIC_API_KEY',
+    'xai': 'XAI_API_KEY',
+    'google': 'GOOGLE_API_KEY',
+    'openai': 'OPENAI_API_KEY',
+}
 
 BIQUOTE = 'https://biquote.io/api'
 TEHRAN = ZoneInfo('Asia/Tehran')
@@ -107,6 +121,30 @@ def parse_timeframes() -> tuple[list[str], list[str], list[str]]:
     if not active:
         active = list(SUPPORTED_TIMEFRAMES)
     return requested, active, unsupported
+
+
+def parse_provider_set(raw: str) -> set[str]:
+    values = [x.strip().lower() for x in (raw or '').replace('،', ',').split(',') if x.strip()]
+    return {v for v in values if v in PROVIDER_KEY_VARS}
+
+
+def allowed_providers_for_plan(plan: str) -> set[str]:
+    plan = (plan or 'NORMAL').strip().upper()
+    override = os.getenv(f'TA_ALLOWED_PROVIDERS_{plan}', '')
+    parsed = parse_provider_set(override)
+    if parsed:
+        return parsed
+    return set(PLAN_DEFAULT_PROVIDERS.get(plan, PLAN_DEFAULT_PROVIDERS['NORMAL']))
+
+
+def apply_provider_policy(base_env: dict, plan: str) -> tuple[dict, set[str]]:
+    """Disable providers outside the selected plan by removing their API keys from child env."""
+    child = dict(base_env)
+    allowed = allowed_providers_for_plan(plan)
+    for provider, key_var in PROVIDER_KEY_VARS.items():
+        if provider not in allowed and key_var in child:
+            child.pop(key_var, None)
+    return child, allowed
 
 
 def notify_ntfy(title, body, priority='default', tag='bell'):
@@ -173,6 +211,14 @@ def budget_report(plan, elapsed_sec, minutes):
 
     diff_mid = max(0.0, v_mid - n_mid)
 
+    compact = (os.getenv('TA_COMPACT_REPORT', '1') or '1').strip().lower() in ('1', 'true', 'yes')
+    if compact:
+        return (
+            f'⏱ {elapsed_sec:.1f}s | ⌛ پنجره: {minutes}m | 🧭 پلن: {plan}\n'
+            f'💸 تخمینی اجرا: {money_line(selected_est)}\n'
+            f'🎯 سقف هدف NORMAL≈۵۰٬۰۰۰ | VIP≈۱۵۰٬۰۰۰ تومان'
+        )
+
     return (
         f'⏱ زمان اجرای همین سیکل: {elapsed_sec:.1f} ثانیه\n'
         f'⌛ پنجره انتظار سیگنال: {minutes} دقیقه\n'
@@ -185,9 +231,8 @@ def budget_report(plan, elapsed_sec, minutes):
     )
 
 
-def pre_notice(asset, requested_tfs, active_tfs, unsupported_tfs):
+def pre_notice(asset, requested_tfs, active_tfs, unsupported_tfs, plan, allowed_providers, passes):
     minutes = int(os.getenv('TA_SIGNAL_WINDOW_MINUTES', '30') or '30')
-    plan = (os.getenv('TA_PLAN') or 'NORMAL').strip().upper()
     wait_min = max(1, PRE_NOTICE_SECONDS // 60)
     body = (
         '🚨 آماده‌باش سیگنال چندتایم‌فریم\n\n'
@@ -195,23 +240,68 @@ def pre_notice(asset, requested_tfs, active_tfs, unsupported_tfs):
         f'🧩 درخواست‌شده: {", ".join(requested_tfs)}\n'
         f'✅ قابل‌اجرا فعلی: {", ".join(active_tfs)}\n'
         + (f'⏸ فعلاً پشتیبانی‌نشده: {", ".join(unsupported_tfs)}\n' if unsupported_tfs else '')
+        + f'🔁 تکرار هر تایم‌فریم (Backtest/Pass): {passes}\n'
+        + f'🧠 موتورهای مجاز {plan}: {", ".join(sorted(allowed_providers))}\n'
         + f'⏳ حدود {wait_min} دقیقه تا شروع اجرای نهایی\n'
-        f'⌛ انتظار دریافت سیگنال: {minutes} دقیقه\n'
-        f'🧭 پلن: {plan}\n\n'
-        '📱 گوشی دستت باشه؛ خروجی نهایی به‌زودی می‌رسه.'
+        f'⌛ انتظار دریافت سیگنال: {minutes} دقیقه\n\n'
+        '📱 خروجی نهایی خلاصه و مدیریتی ارسال می‌شود.'
     )
     notify_ntfy(f'🚀 شروع سیکل چندتایم‌فریم | {asset}', body, 'high', 'rotating_light')
 
 
+def parse_engine_decisions(text: str) -> dict[str, tuple[str, str]]:
+    """Extract per-engine side and short reason from run_signal output text."""
+    out: dict[str, tuple[str, str]] = {}
+    for line in str(text or '').splitlines():
+        clean = line.strip()
+        if not clean:
+            continue
+
+        # success pattern: ✅ Gemini | model | SELL | 128.3s
+        m = re.search(r'✅\s*([A-Za-z]+)\s*\|\s*[^|]+\|\s*(BUY|SELL|HOLD)\s*\|', clean)
+        if m:
+            engine = m.group(1).strip().title()
+            side = m.group(2).strip().upper()
+            out[engine] = (side, 'سیگنال مستقیم')
+            continue
+
+        # fail pattern: ❌ Claude | PaymentRequiredError: 402 ...
+        m2 = re.search(r'❌\s*([A-Za-z]+)\s*\|\s*(.+)$', clean)
+        if m2:
+            engine = m2.group(1).strip().title()
+            reason = m2.group(2).strip()
+            reason = re.sub(r'\s+', ' ', reason)
+            out[engine] = ('ERR', reason[:80] + ('…' if len(reason) > 80 else ''))
+
+    return out
+
+
+def summarize_tf_pass(tf: str, p: int, rc: int, txt: str) -> tuple[str, dict[str, tuple[str, str]]]:
+    decisions = parse_engine_decisions(txt)
+    if rc == 0:
+        state = 'OK'
+    else:
+        state = 'FAIL'
+    label = f'{tf}#P{p}:{state}'
+    return label, decisions
+
+
 def run_one_cycle(asset):
     """Runs one asset through run_signal.py across requested timeframes in one cycle."""
-    child_env = dict(os.environ, TA_ASSET=asset)
-    plan = (child_env.get('TA_PLAN') or 'NORMAL').strip().upper()
-    minutes = int(child_env.get('TA_SIGNAL_WINDOW_MINUTES', '30') or '30')
+    base_env = dict(os.environ, TA_ASSET=asset)
+    plan = (base_env.get('TA_PLAN') or 'NORMAL').strip().upper()
+    minutes = int(base_env.get('TA_SIGNAL_WINDOW_MINUTES', '30') or '30')
+
     requested_tfs, active_tfs, unsupported_tfs = parse_timeframes()
 
+    passes_default = '1' if plan == 'NORMAL' else '2'
+    passes = int((os.getenv('TA_BACKTEST_PASSES') or os.getenv(f'TA_BACKTEST_PASSES_{plan}') or passes_default).strip() or passes_default)
+    passes = max(1, min(5, passes))
+
+    child_env, allowed = apply_provider_policy(base_env, plan)
+
     if PRE_NOTICE_ENABLED and PRE_NOTICE_SECONDS > 0:
-        pre_notice(asset, requested_tfs, active_tfs, unsupported_tfs)
+        pre_notice(asset, requested_tfs, active_tfs, unsupported_tfs, plan, allowed, passes)
         # If run_signal.py supports this flag, it suppresses its own start notice to avoid duplicates.
         child_env['TA_SUPPRESS_START_NOTIFY'] = '1'
         time.sleep(PRE_NOTICE_SECONDS)
@@ -229,18 +319,49 @@ def run_one_cycle(asset):
     t0 = time.monotonic()
     tf_lines = []
     tf_failed = []
+    manager_lines = []
+
+    # aggregate quick engine info per timeframe
+    tf_engine_rollup: dict[str, dict[str, int]] = {}
 
     for tf in active_tfs:
-        env_tf = dict(child_env)
-        env_tf['TA_TIMEFRAME'] = tf
-        env_tf['TA_TIMEFRAMES_ACTIVE'] = ','.join(active_tfs)
-        print(f'=== {asset} @ {tf} ===', flush=True)
-        rc = subprocess.run([sys.executable, 'run_signal.py'], env=env_tf).returncode
-        if rc == 0:
-            tf_lines.append(f'✅ {tf}: ارسال شد')
-        else:
-            tf_lines.append(f'⚠️ {tf}: خطا/بدون‌خروجی')
-            tf_failed.append(tf)
+        pass_labels = []
+        tf_engine_rollup[tf] = {}
+
+        for p in range(1, passes + 1):
+            env_tf = dict(child_env)
+            env_tf['TA_TIMEFRAME'] = tf
+            env_tf['TA_TIMEFRAMES_ACTIVE'] = ','.join(active_tfs)
+            env_tf['TA_CYCLE_PASS'] = str(p)
+            print(f'=== {asset} @ {tf} pass={p}/{passes} ===', flush=True)
+
+            proc = subprocess.run(
+                [sys.executable, 'run_signal.py'],
+                env=env_tf,
+                capture_output=True,
+                text=True,
+                errors='ignore',
+            )
+            txt = (proc.stdout or '') + '\n' + (proc.stderr or '')
+            pass_label, decisions = summarize_tf_pass(tf, p, proc.returncode, txt)
+            pass_labels.append(pass_label)
+
+            if proc.returncode != 0:
+                tf_failed.append(f'{tf}#P{p}')
+
+            # Rollup short manager stats: BUY/SELL/HOLD/ERR count per timeframe.
+            for _engine, (side, _reason) in decisions.items():
+                key = side if side in ('BUY', 'SELL', 'HOLD') else 'ERR'
+                tf_engine_rollup[tf][key] = tf_engine_rollup[tf].get(key, 0) + 1
+
+        # short status per timeframe
+        ok_count = sum(1 for x in pass_labels if x.endswith(':OK'))
+        tf_lines.append(f'✅ {tf}: {ok_count}/{passes} پاس موفق')
+
+        r = tf_engine_rollup[tf]
+        manager_lines.append(
+            f'🧠 {tf} | BUY:{r.get("BUY", 0)} SELL:{r.get("SELL", 0)} HOLD:{r.get("HOLD", 0)} ERR:{r.get("ERR", 0)}'
+        )
 
     elapsed = time.monotonic() - t0
     cost_text = budget_report(plan, elapsed, minutes)
@@ -252,12 +373,16 @@ def run_one_cycle(asset):
         f'🧩 درخواست‌شده: {", ".join(requested_tfs)}\n'
         f'✅ اجراشده: {", ".join(active_tfs)}\n'
         + (f'⏸ اسکیپ‌شده: {", ".join(unsupported_tfs)}\n' if unsupported_tfs else '')
+        + f'🔁 تکرار هر تایم‌فریم: {passes}\n'
+        + f'🧭 پلن: {plan} | 🧠 موتورهای فعال: {", ".join(sorted(allowed))}\n'
         + '\n'.join(tf_lines)
     )
 
+    manager_block = '👔 جمع‌بندی مدیریتی\n' + '\n'.join(manager_lines)
+
     notify_ntfy(
         title,
-        head + '\n\n' + live_text + '\n\n' + cost_text,
+        head + '\n\n' + manager_block + '\n\n' + live_text + '\n\n' + cost_text,
         'default' if not tf_failed else 'high',
         'money_with_wings' if not tf_failed else 'warning',
     )
