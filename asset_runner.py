@@ -61,16 +61,12 @@ PROVIDER_KEY_VARS = {
 
 BIQUOTE = 'https://biquote.io/api'
 TEHRAN = ZoneInfo('Asia/Tehran')
-# User-facing defaults asked by user. Runner normalizes this set to what run_signal currently supports.
 DEFAULT_TIMEFRAMES = ('5m', '30m', '1h', '4h', '1d')
-# Current run_signal.py supports only these three canonical keys.
-SUPPORTED_TIMEFRAMES = ('15m', '30m', '60m')
+# Optional canonical aliases for engines that use m-based keys.
 TIMEFRAME_ALIASES = {
-    '15m': '15m',
-    '30m': '30m',
-    '60m': '60m',
     '1h': '60m',
 }
+
 SYMBOL_CANDIDATES = {
     'GOLD': ('XAUUSD',),
     'XAUT': ('XAUTUSDT', 'XAUTUSD'),
@@ -98,29 +94,25 @@ def session_open(asset):
 
 
 def parse_timeframes() -> tuple[list[str], list[str], list[str]]:
-    """Return (requested, active_supported, unsupported).
+    """Return (requested, active, unsupported).
 
-    requested: what user asked in TA_TIMEFRAMES (or defaults)
-    active_supported: normalized frames executable by current run_signal.py
-    unsupported: requested frames that are not supported yet (e.g., 5m/4h/1d currently)
+    By default this runner now passes through all requested timeframes.
+    Optional canonicalization can map synonyms (e.g. 1h -> 60m).
     """
     raw = (os.getenv('TA_TIMEFRAMES') or '').strip()
     requested = [x.strip().lower() for x in (raw.replace('،', ',').split(',') if raw else DEFAULT_TIMEFRAMES) if x and x.strip()]
+    requested = requested or list(DEFAULT_TIMEFRAMES)
+
+    canon = (os.getenv('TA_CANONICALIZE_TIMEFRAMES', '1') or '1').strip().lower() in ('1', 'true', 'yes')
 
     active = []
-    unsupported = []
     for tf in requested:
-        canon = TIMEFRAME_ALIASES.get(tf)
-        if canon and canon in SUPPORTED_TIMEFRAMES:
-            if canon not in active:
-                active.append(canon)
-        else:
-            if tf not in unsupported:
-                unsupported.append(tf)
+        t = TIMEFRAME_ALIASES.get(tf, tf) if canon else tf
+        if t not in active:
+            active.append(t)
 
-    if not active:
-        active = list(SUPPORTED_TIMEFRAMES)
-    return requested, active, unsupported
+    # pass-through mode: no forced unsupported list in runner
+    return requested, active, []
 
 
 def parse_provider_set(raw: str) -> set[str]:
@@ -209,8 +201,6 @@ def budget_report(plan, elapsed_sec, minutes):
     extra = max(0.0, min(0.15, (elapsed_sec - 120.0) / 1200.0))
     selected_est = selected_mid * (1.0 + extra)
 
-    diff_mid = max(0.0, v_mid - n_mid)
-
     compact = (os.getenv('TA_COMPACT_REPORT', '1') or '1').strip().lower() in ('1', 'true', 'yes')
     if compact:
         return (
@@ -219,6 +209,7 @@ def budget_report(plan, elapsed_sec, minutes):
             f'🎯 سقف هدف NORMAL≈۵۰٬۰۰۰ | VIP≈۱۵۰٬۰۰۰ تومان'
         )
 
+    diff_mid = max(0.0, v_mid - n_mid)
     return (
         f'⏱ زمان اجرای همین سیکل: {elapsed_sec:.1f} ثانیه\n'
         f'⌛ پنجره انتظار سیگنال: {minutes} دقیقه\n'
@@ -238,9 +229,9 @@ def pre_notice(asset, requested_tfs, active_tfs, unsupported_tfs, plan, allowed_
         '🚨 آماده‌باش سیگنال چندتایم‌فریم\n\n'
         f'📌 دارایی: {asset}\n'
         f'🧩 درخواست‌شده: {", ".join(requested_tfs)}\n'
-        f'✅ قابل‌اجرا فعلی: {", ".join(active_tfs)}\n'
-        + (f'⏸ فعلاً پشتیبانی‌نشده: {", ".join(unsupported_tfs)}\n' if unsupported_tfs else '')
-        + f'🔁 تکرار هر تایم‌فریم (Backtest/Pass): {passes}\n'
+        f'✅ اجرا: {", ".join(active_tfs)}\n'
+        + (f'⏸ اسکیپ: {", ".join(unsupported_tfs)}\n' if unsupported_tfs else '')
+        + f'🔁 تکرار هر تایم‌فریم: {passes}\n'
         + f'🧠 موتورهای مجاز {plan}: {", ".join(sorted(allowed_providers))}\n'
         + f'⏳ حدود {wait_min} دقیقه تا شروع اجرای نهایی\n'
         f'⌛ انتظار دریافت سیگنال: {minutes} دقیقه\n\n'
@@ -257,12 +248,18 @@ def parse_engine_decisions(text: str) -> dict[str, tuple[str, str]]:
         if not clean:
             continue
 
-        # success pattern: ✅ Gemini | model | SELL | 128.3s
-        m = re.search(r'✅\s*([A-Za-z]+)\s*\|\s*[^|]+\|\s*(BUY|SELL|HOLD)\s*\|', clean)
+        # success pattern extended: ✅ Gemini | model | SELL | 128.3s | reason...
+        m = re.search(r'✅\s*([A-Za-z]+)\s*\|\s*[^|]+\|\s*(BUY|SELL|HOLD)\s*\|\s*([^|]+)(?:\|\s*(.+))?$', clean)
         if m:
             engine = m.group(1).strip().title()
             side = m.group(2).strip().upper()
-            out[engine] = (side, 'سیگنال مستقیم')
+            reason = (m.group(4) or '').strip()
+            if not reason:
+                # try Persian short reason in same line
+                m_reason = re.search(r'دلیل\s*[:：]\s*(.+)$', clean)
+                reason = m_reason.group(1).strip() if m_reason else 'سیگنال مستقیم'
+            reason = re.sub(r'\s+', ' ', reason)
+            out[engine] = (side, reason[:80] + ('…' if len(reason) > 80 else ''))
             continue
 
         # fail pattern: ❌ Claude | PaymentRequiredError: 402 ...
@@ -278,12 +275,8 @@ def parse_engine_decisions(text: str) -> dict[str, tuple[str, str]]:
 
 def summarize_tf_pass(tf: str, p: int, rc: int, txt: str) -> tuple[str, dict[str, tuple[str, str]]]:
     decisions = parse_engine_decisions(txt)
-    if rc == 0:
-        state = 'OK'
-    else:
-        state = 'FAIL'
-    label = f'{tf}#P{p}:{state}'
-    return label, decisions
+    state = 'OK' if rc == 0 else 'FAIL'
+    return f'{tf}#P{p}:{state}', decisions
 
 
 def run_one_cycle(asset):
@@ -304,17 +297,9 @@ def run_one_cycle(asset):
         pre_notice(asset, requested_tfs, active_tfs, unsupported_tfs, plan, allowed, passes)
         # If run_signal.py supports this flag, it suppresses its own start notice to avoid duplicates.
         child_env['TA_SUPPRESS_START_NOTIFY'] = '1'
+        # request compact mode from downstream if supported
+        child_env['TA_COMPACT_REPORT'] = child_env.get('TA_COMPACT_REPORT', '1')
         time.sleep(PRE_NOTICE_SECONDS)
-
-    if unsupported_tfs:
-        notify_ntfy(
-            f'ℹ️ محدودیت تایم‌فریم فعلی | {asset}',
-            'در نسخهٔ فعلی run_signal.py این تایم‌فریم‌ها پشتیبانی نمی‌شوند و اسکیپ شدند:\n'
-            + ', '.join(unsupported_tfs) + '\n\n'
-            + 'تایم‌فریم‌های اجراشده در این سیکل: ' + ', '.join(active_tfs),
-            'default',
-            'information_source',
-        )
 
     t0 = time.monotonic()
     tf_lines = []
@@ -323,6 +308,8 @@ def run_one_cycle(asset):
 
     # aggregate quick engine info per timeframe
     tf_engine_rollup: dict[str, dict[str, int]] = {}
+    # aggregate per-engine side and short reason for manager view
+    engine_stats: dict[str, dict[str, object]] = {}
 
     for tf in active_tfs:
         pass_labels = []
@@ -350,9 +337,23 @@ def run_one_cycle(asset):
                 tf_failed.append(f'{tf}#P{p}')
 
             # Rollup short manager stats: BUY/SELL/HOLD/ERR count per timeframe.
-            for _engine, (side, _reason) in decisions.items():
+            for engine, (side, reason) in decisions.items():
                 key = side if side in ('BUY', 'SELL', 'HOLD') else 'ERR'
                 tf_engine_rollup[tf][key] = tf_engine_rollup[tf].get(key, 0) + 1
+
+                if engine not in engine_stats:
+                    engine_stats[engine] = {
+                        'BUY': 0,
+                        'SELL': 0,
+                        'HOLD': 0,
+                        'ERR': 0,
+                        'reason': '',
+                        'last_side': 'HOLD',
+                    }
+                engine_stats[engine][key] = int(engine_stats[engine][key]) + 1
+                engine_stats[engine]['last_side'] = side
+                if reason:
+                    engine_stats[engine]['reason'] = reason
 
         # short status per timeframe
         ok_count = sum(1 for x in pass_labels if x.endswith(':OK'))
@@ -361,6 +362,20 @@ def run_one_cycle(asset):
         r = tf_engine_rollup[tf]
         manager_lines.append(
             f'🧠 {tf} | BUY:{r.get("BUY", 0)} SELL:{r.get("SELL", 0)} HOLD:{r.get("HOLD", 0)} ERR:{r.get("ERR", 0)}'
+        )
+
+    # compact per-engine manager summary
+    engine_lines = []
+    for engine in sorted(engine_stats.keys()):
+        s = engine_stats[engine]
+        # majority side excluding ERR, fallback to last_side
+        trio = {'BUY': int(s['BUY']), 'SELL': int(s['SELL']), 'HOLD': int(s['HOLD'])}
+        majority = max(trio, key=trio.get)
+        if trio[majority] == 0:
+            majority = str(s.get('last_side') or 'HOLD')
+        reason = str(s.get('reason') or 'بدون توضیح کوتاه')
+        engine_lines.append(
+            f'• {engine}: {majority} | دلیل: {reason}'
         )
 
     elapsed = time.monotonic() - t0
@@ -379,6 +394,8 @@ def run_one_cycle(asset):
     )
 
     manager_block = '👔 جمع‌بندی مدیریتی\n' + '\n'.join(manager_lines)
+    if engine_lines:
+        manager_block += '\n\n🤖 وضعیت ایجنت‌ها\n' + '\n'.join(engine_lines)
 
     notify_ntfy(
         title,
