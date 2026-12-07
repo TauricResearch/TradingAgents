@@ -38,11 +38,12 @@ jobs:
     # Model rule for Claude and Grok only (see the picker step):
     # VIP: the first CALL_LIMIT signal runs per engine per Tehran day use the strong model, then the cheap one.
     # NORMAL: always the cheap model. Gemini and OpenAI keep their fixed model in both plans.
+    # Claude: claude-haiku-5-5 only. Grok: grok-4.20-multi-agent only.
     env:
-      STRONG_CLAUDE: ${{ vars.TA_STRONG_CLAUDE_MODEL || 'claude-sonnet-5' }}
+      STRONG_CLAUDE: ${{ vars.TA_STRONG_CLAUDE_MODEL || 'claude-haiku-5-5' }}
       CHEAP_CLAUDE: ${{ vars.TA_MODEL_NORMAL_ANTHROPIC_DEEP || 'claude-haiku-5-5' }}
-      STRONG_GROK: ${{ vars.TA_MODEL_VIP_XAI_DEEP || 'grok-4.7' }}
-      CHEAP_GROK: ${{ vars.TA_MODEL_NORMAL_XAI_DEEP || vars.TA_GROK_4_MODEL || 'grok-4.20-multi-agent' }}
+      STRONG_GROK: ${{ vars.TA_MODEL_VIP_XAI_DEEP || 'grok-4.20-multi-agent' }}
+      CHEAP_GROK: ${{ vars.TA_MODEL_NORMAL_XAI_DEEP || 'grok-4.20-multi-agent' }}
       CALL_LIMIT: "5"
     steps:
       - uses: actions/checkout@v5
@@ -161,8 +162,8 @@ jobs:
           TA_PLAN: ${{ github.event.inputs.plan || 'NORMAL' }}
 
           # Claude and Grok models come from the picker step (GITHUB_ENV).
-          TA_GEMINI_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_MODEL_VIP_GOOGLE_DEEP || vars.TA_GEMINI_31_MODEL || vars.TA_GEMINI_32_MODEL || 'gemini-3-flash-preview')) || (vars.TA_MODEL_NORMAL_GOOGLE_DEEP || vars.TA_GEMINI_31_MODEL || vars.TA_GEMINI_32_MODEL || 'gemini-3-flash-preview') }}
-          TA_GEMINI_QUICK_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_MODEL_VIP_GOOGLE_QUICK || vars.TA_GEMINI_31_MODEL || vars.TA_GEMINI_32_MODEL || 'gemini-3-flash-preview')) || (vars.TA_MODEL_NORMAL_GOOGLE_QUICK || vars.TA_GEMINI_31_MODEL || vars.TA_GEMINI_32_MODEL || 'gemini-3-flash-preview') }}
+          TA_GEMINI_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_MODEL_VIP_GOOGLE_DEEP || 'gemini-3.1-flash-preview')) || (vars.TA_MODEL_NORMAL_GOOGLE_DEEP || 'gemini-3.5-flash-lite') }}
+          TA_GEMINI_QUICK_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_MODEL_VIP_GOOGLE_QUICK || 'gemini-3.1-flash-preview')) || (vars.TA_MODEL_NORMAL_GOOGLE_QUICK || 'gemini-3.5-flash-lite') }}
           TA_OPENAI_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_MODEL_VIP_OPENAI_DEEP || 'gpt-5-mini')) || (vars.TA_MODEL_NORMAL_OPENAI_DEEP || 'gpt-5-mini') }}
           TA_OPENAI_QUICK_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_MODEL_VIP_OPENAI_QUICK || 'gpt-5-mini')) || (vars.TA_MODEL_NORMAL_OPENAI_QUICK || 'gpt-5-mini') }}
         run: python run_signal.py --test-engines
@@ -236,18 +237,18 @@ jobs:
           TA_ALLOWED_PROVIDERS_VIP: ${{ vars.TA_ALLOWED_PROVIDERS_VIP || 'anthropic,xai,google,openai' }}
 
           # Gemini and OpenAI: fixed model per plan (Claude and Grok come from the picker step)
-          TA_MODEL_NORMAL_GOOGLE_DEEP: ${{ vars.TA_MODEL_NORMAL_GOOGLE_DEEP || vars.TA_GEMINI_31_MODEL || vars.TA_GEMINI_32_MODEL || 'gemini-3-flash-preview' }}
-          TA_MODEL_NORMAL_GOOGLE_QUICK: ${{ vars.TA_MODEL_NORMAL_GOOGLE_QUICK || vars.TA_GEMINI_31_MODEL || vars.TA_GEMINI_32_MODEL || 'gemini-3-flash-preview' }}
+          TA_MODEL_NORMAL_GOOGLE_DEEP: ${{ vars.TA_MODEL_NORMAL_GOOGLE_DEEP || 'gemini-3.5-flash-lite' }}
+          TA_MODEL_NORMAL_GOOGLE_QUICK: ${{ vars.TA_MODEL_NORMAL_GOOGLE_QUICK || 'gemini-3.5-flash-lite' }}
           TA_MODEL_NORMAL_OPENAI_DEEP: ${{ vars.TA_MODEL_NORMAL_OPENAI_DEEP || 'gpt-5-mini' }}
           TA_MODEL_NORMAL_OPENAI_QUICK: ${{ vars.TA_MODEL_NORMAL_OPENAI_QUICK || 'gpt-5-mini' }}
 
-          TA_MODEL_VIP_GOOGLE_DEEP: ${{ vars.TA_MODEL_VIP_GOOGLE_DEEP || vars.TA_GEMINI_31_MODEL || vars.TA_GEMINI_32_MODEL || 'gemini-3-flash-preview' }}
-          TA_MODEL_VIP_GOOGLE_QUICK: ${{ vars.TA_MODEL_VIP_GOOGLE_QUICK || vars.TA_GEMINI_31_MODEL || vars.TA_GEMINI_32_MODEL || 'gemini-3-flash-preview' }}
+          TA_MODEL_VIP_GOOGLE_DEEP: ${{ vars.TA_MODEL_VIP_GOOGLE_DEEP || 'gemini-3.1-flash-preview' }}
+          TA_MODEL_VIP_GOOGLE_QUICK: ${{ vars.TA_MODEL_VIP_GOOGLE_QUICK || 'gemini-3.1-flash-preview' }}
           TA_MODEL_VIP_OPENAI_DEEP: ${{ vars.TA_MODEL_VIP_OPENAI_DEEP || 'gpt-5-mini' }}
           TA_MODEL_VIP_OPENAI_QUICK: ${{ vars.TA_MODEL_VIP_OPENAI_QUICK || 'gpt-5-mini' }}
 
-          TA_GEMINI_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_MODEL_VIP_GOOGLE_DEEP || vars.TA_GEMINI_31_MODEL || vars.TA_GEMINI_32_MODEL || 'gemini-3-flash-preview')) || (vars.TA_MODEL_NORMAL_GOOGLE_DEEP || vars.TA_GEMINI_31_MODEL || vars.TA_GEMINI_32_MODEL || 'gemini-3-flash-preview') }}
-          TA_GEMINI_QUICK_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_MODEL_VIP_GOOGLE_QUICK || vars.TA_GEMINI_31_MODEL || vars.TA_GEMINI_32_MODEL || 'gemini-3-flash-preview')) || (vars.TA_MODEL_NORMAL_GOOGLE_QUICK || vars.TA_GEMINI_31_MODEL || vars.TA_GEMINI_32_MODEL || 'gemini-3-flash-preview') }}
+          TA_GEMINI_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_MODEL_VIP_GOOGLE_DEEP || 'gemini-3.1-flash-preview')) || (vars.TA_MODEL_NORMAL_GOOGLE_DEEP || 'gemini-3.5-flash-lite') }}
+          TA_GEMINI_QUICK_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_MODEL_VIP_GOOGLE_QUICK || 'gemini-3.1-flash-preview')) || (vars.TA_MODEL_NORMAL_GOOGLE_QUICK || 'gemini-3.5-flash-lite') }}
           TA_OPENAI_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_MODEL_VIP_OPENAI_DEEP || 'gpt-5-mini')) || (vars.TA_MODEL_NORMAL_OPENAI_DEEP || 'gpt-5-mini') }}
           TA_OPENAI_QUICK_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_MODEL_VIP_OPENAI_QUICK || 'gpt-5-mini')) || (vars.TA_MODEL_NORMAL_OPENAI_QUICK || 'gpt-5-mini') }}
 
