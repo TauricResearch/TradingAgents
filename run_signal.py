@@ -4,6 +4,7 @@
 - Unlocked Gemini & OpenAI (Full Multi-Agent suite: Technical, Sentiment, Bull/Bear, Risk)
 - Strictly capped Grok & Claude (Max 4-5 calls, auto-switch to budget models)
 - Millisecond-precise timer matching the user-selected signal window.
+- Fast engine test probe for CI/CD checks.
 """
 from __future__ import annotations
 
@@ -82,7 +83,6 @@ PROVIDERS = (
 )
 ENGINE_NAMES = {'anthropic': 'Claude', 'xai': 'Grok', 'google': 'Gemini', 'openai': 'OpenAI'}
 
-# ردیابی و سقف تماس‌های گران‌قیمت
 EXPENSIVE_CALLS = {'anthropic': 0, 'xai': 0}
 MAX_EXPENSIVE_CALLS = int(env('TA_MAX_EXPENSIVE_CALLS', '5'))
 
@@ -110,7 +110,7 @@ def notify(title, body, priority='default', tags=''):
             time.sleep(2)
     return False
 
-def http_post(url, headers, body, timeout=35):
+def http_post(url, headers, body, timeout=25):
     req = Request(url, data=json.dumps(body).encode('utf-8'), method='POST',
                   headers={'Content-Type': 'application/json', 'User-Agent': 'TradingAgents/1.0', **headers})
     try:
@@ -120,6 +120,46 @@ def http_post(url, headers, body, timeout=35):
         return exc.code, exc.read().decode('utf-8', 'replace')
     except Exception as exc:
         return 0, str(exc)
+
+def test_engines():
+    """تست سریع و فوق سبک بدون معطلی برای استپ test-engines در گیت‌هاب"""
+    print("Testing API engine connections quickly...")
+    lines, bad = [], 0
+    for prov, key_var, model_var, default_model, _fallback in PROVIDERS:
+        name = ENGINE_NAMES[prov]
+        key = get_key(key_var)
+        if not key:
+            lines.append(f"❌ {name} | کلید یافت نشد ({key_var})")
+            bad += 1
+            continue
+        model = env(model_var) or default_model
+        ping = [{"role": "user", "content": "hi"}]
+        t0 = time.monotonic()
+        if prov == 'anthropic':
+            base = GATEWAY_URLS['anthropic'] or 'https://api.anthropic.com'
+            url = base + '/v1/messages'
+            headers = {'x-api-key': key, 'anthropic-version': '2023-06-01'}
+            body = {'model': model, 'max_tokens': 5, 'messages': ping}
+        elif prov == 'google' and GEMINI_GATEWAY:
+            url = GEMINI_GATEWAY + '/chat/completions'
+            headers = {'Authorization': 'Bearer ' + key}
+            body = {'model': model, 'messages': ping, 'max_tokens': 5}
+        else:
+            base = GATEWAY_URLS.get(prov) or env('ONE_XAI_BASE_URL', 'https://1xai.ir/v1')
+            url = base + '/chat/completions'
+            headers = {'Authorization': 'Bearer ' + key}
+            body = {'model': model, 'messages': ping, 'max_tokens': 5}
+        
+        status, _ = http_post(url, headers, body, timeout=10)
+        sec = round(time.monotonic() - t0, 1)
+        if 200 <= status < 300:
+            lines.append(f"✅ {name} | {model} | {sec}s")
+            print(f"✅ {name} is OK ({sec}s)")
+        else:
+            bad += 1
+            lines.append(f"❌ {name} | {model} | خطا {status}")
+            print(f"❌ {name} failed with status {status}")
+    return bad == 0
 
 def call_ai(provider, model, system_prompt, user_prompt, key, max_tokens=250):
     messages = [
@@ -141,7 +181,7 @@ def call_ai(provider, model, system_prompt, user_prompt, key, max_tokens=250):
         headers = {'Authorization': 'Bearer ' + key}
         body = {'model': model, 'messages': messages, 'max_tokens': max_tokens}
 
-    status, raw = http_post(url, headers, body)
+    status, raw = http_post(url, headers, body, timeout=35)
     if 200 <= status < 300:
         data = json.loads(raw)
         if 'choices' in data:
@@ -205,6 +245,14 @@ def market_data(symbol, timeframe):
     }
 
 def main():
+    if '--test-ntfy' in sys.argv:
+        ok = notify('TradingAgents test', '✅ اتصال ntfy برقرار است.', tags='white_check_mark')
+        sys.exit(0 if ok else 1)
+
+    if '--test-engines' in sys.argv:
+        ok = test_engines()
+        sys.exit(0 if ok else 1)
+
     started = time.monotonic()
     asset = env('TA_ASSET', 'GOLD').upper()
     timeframe = env('TA_TIMEFRAME', '30m').lower()
@@ -245,16 +293,12 @@ def main():
         model = env(model_var) or default_model
         print(f"Running Full Agent Team on {prov} ({model})...")
         try:
-            # ایجنت ۱: تحلیل تکنیکال و ساختار بازار
             r1 = call_ai(prov, model, "You are a quantitative technical analyst.",
                          f"{market_summary}\nAnalyze momentum and key support/resistance. Reply BUY, SELL, or HOLD with 1-line reason.", key)
-            # ایجنت ۲: تحلیل تریدر گاو (دیدگاه صعودی)
             r2 = call_ai(prov, model, "You are a bullish gold trader looking for buy triggers.",
                          f"{market_summary}\nHighlight the strongest bullish arguments.", key)
-            # ایجنت ۳: تحلیل تریدر خرس (دیدگاه نزولی)
             r3 = call_ai(prov, model, "You are a bearish gold trader looking for sell/short setups.",
                          f"{market_summary}\nHighlight the strongest bearish risks.", key)
-            # ایجنت ۴: داور نهایی و مدیریت ریسک
             r4 = call_ai(prov, model, "You are the Chief Risk Officer and Lead Portfolio Manager.",
                          f"Market: {market_summary}\nTech: {r1}\nBull: {r2}\nBear: {r3}\n"
                          f"Give FINAL DECISION strictly as JSON: {{\"side\": \"BUY\"|\"SELL\"|\"HOLD\", \"confidence\": 50-100, \"summary\": \"Persian explanation\"}}", key)
@@ -274,7 +318,6 @@ def main():
         key = get_key(key_var)
         if not key:
             continue
-        # کنترل سقف تماس
         if EXPENSIVE_CALLS[prov] >= MAX_EXPENSIVE_CALLS:
             model = fallback_m
         else:
@@ -308,7 +351,6 @@ def main():
         score += 8
     score = min(98, score)
 
-    # سطوح ورود و تارگت‌ها
     entry = q['ask'] if final_side == 'BUY' else q['bid']
     risk = max(q['atr'], entry * 0.0006)
     sl = entry - risk if final_side == 'BUY' else entry + risk
@@ -342,23 +384,19 @@ def main():
     # ۴. زمان‌بندی دقیق میلی‌ثانیه‌ای با تایمر انتخابی کاربر
     warn_checkpoint = max(10.0, window_seconds - (4.5 * 60.0))
     
-    # خواب دقیق تا زمان رسیدن به ۴.۵ دقیقه مانده به پایان
     elapsed = time.monotonic() - started
     if elapsed < warn_checkpoint:
         time.sleep(warn_checkpoint - elapsed)
 
-    # ارسال پیام آماده‌باش راس ۴.۵ دقیقه مانده
     notify(f'⏳ آماده‌باش | ۴.۵ دقیقه تا انتشار سیگنال {label}',
            f'🗳 تمام ایجنت‌ها تحلیل خود را به پایان رساندند.\n'
            f'🎯 سیگنال نهایی رأس دقیقه {int(window_minutes)} منتشر خواهد شد.',
            'default', 'hourglass')
 
-    # خواب دقیق تا اتمام کل پنجره انتخابی کاربر
     elapsed = time.monotonic() - started
     if elapsed < window_seconds:
         time.sleep(window_seconds - elapsed)
 
-    # انتشار کارت سیگنال دقیقاً در ثانیه پایانی
     print(card)
     notify(f'🥇 GOLD SIGNAL | {asset} | {score}/100', card, 'default', 'chart_with_upwards_trend')
 
