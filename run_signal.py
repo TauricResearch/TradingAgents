@@ -4,7 +4,7 @@
 - Unlocked Gemini & OpenAI (Full Multi-Agent suite: Technical, Sentiment, Bull/Bear, Risk)
 - Strictly capped Grok & Claude (Max 4-5 calls, auto-switch to budget models)
 - Millisecond-precise timer matching the user-selected signal window.
-- Fast engine test probe for CI/CD checks.
+- Fast engine test probe for CI/CD checks WITH full ntfy notification.
 """
 from __future__ import annotations
 
@@ -122,8 +122,9 @@ def http_post(url, headers, body, timeout=25):
         return 0, str(exc)
 
 def test_engines():
-    """تست سریع و فوق سبک بدون معطلی برای استپ test-engines در گیت‌هاب"""
-    print("Testing API engine connections quickly...")
+    """تست سریع وضعیت و سلامت موتورها و ارسال گزارش کامل به ntfy گوشی"""
+    print("Testing API engine connections...")
+    notify('🔌 در حال تست وضعیت موتورها...', 'بررسی اتصال و وضعیت مدل‌های AI...', 'default', 'satellite')
     lines, bad = [], 0
     for prov, key_var, model_var, default_model, _fallback in PROVIDERS:
         name = ENGINE_NAMES[prov]
@@ -150,15 +151,27 @@ def test_engines():
             headers = {'Authorization': 'Bearer ' + key}
             body = {'model': model, 'messages': ping, 'max_tokens': 5}
         
-        status, _ = http_post(url, headers, body, timeout=10)
+        status, _ = http_post(url, headers, body, timeout=12)
         sec = round(time.monotonic() - t0, 1)
         if 200 <= status < 300:
             lines.append(f"✅ {name} | {model} | {sec}s")
             print(f"✅ {name} is OK ({sec}s)")
         else:
             bad += 1
-            lines.append(f"❌ {name} | {model} | خطا {status}")
+            lines.append(f"❌ {name} | {model} | خطا: {status}")
             print(f"❌ {name} failed with status {status}")
+
+    verdict = "همهٔ موتورها آماده و فعال هستند." if not bad else f"{bad} مورد نیاز به بررسی دارد."
+    report = (
+        f"{BAR}\n"
+        f"🔌 تست اتصال و سلامت موتورها\n"
+        f"{BAR}\n"
+        + '\n'.join(lines) + f"\n"
+        f"{BAR}\n"
+        f"{verdict}"
+    )
+    print(report)
+    notify('🔌 وضعیت سلامت موتورها', report, 'high' if bad else 'default', 'warning' if bad else 'white_check_mark')
     return bad == 0
 
 def call_ai(provider, model, system_prompt, user_prompt, key, max_tokens=250):
@@ -245,14 +258,6 @@ def market_data(symbol, timeframe):
     }
 
 def main():
-    if '--test-ntfy' in sys.argv:
-        ok = notify('TradingAgents test', '✅ اتصال ntfy برقرار است.', tags='white_check_mark')
-        sys.exit(0 if ok else 1)
-
-    if '--test-engines' in sys.argv:
-        ok = test_engines()
-        sys.exit(0 if ok else 1)
-
     started = time.monotonic()
     asset = env('TA_ASSET', 'GOLD').upper()
     timeframe = env('TA_TIMEFRAME', '30m').lower()
@@ -401,6 +406,15 @@ def main():
     notify(f'🥇 GOLD SIGNAL | {asset} | {score}/100', card, 'default', 'chart_with_upwards_trend')
 
 if __name__ == '__main__':
+    # پردازش سریع آرگومان‌های خط فرمان پیش از ورود به چرخه اصلی
+    if '--test-ntfy' in sys.argv:
+        ok = notify('TradingAgents test', '✅ اتصال ntfy برقرار است.', tags='white_check_mark')
+        sys.exit(0 if ok else 1)
+
+    if '--test-engines' in sys.argv:
+        ok = test_engines()
+        sys.exit(0 if ok else 1)
+
     try:
         main()
     except Exception as exc:
