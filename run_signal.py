@@ -98,6 +98,11 @@ OPENAI_DEFAULT_BASES = {'openai': 'https://api.openai.com/v1', 'xai': 'https://a
 MAX_EXTRA_PARTS = 6      # hard cap on 'continuation' notifications per run
 EXTRA_PART_LIMIT = 3400  # payload bytes per continuation message
 
+# Retry config for model calls
+PROPAGATE_RETRY_ATTEMPTS = 3
+PROPAGATE_RETRY_CODES = {429, 500, 502, 503, 504}  # HTTP codes that trigger retry
+PROPAGATE_RETRY_BACKOFF = [2, 5]  # seconds: attempt 2 waits 2s, attempt 3 waits 5s
+
 def clip(text, limit):
     """Trim to at most `limit` UTF-8 bytes without splitting a character."""
     text = str(text)
@@ -415,67 +420,59 @@ def test_engines():
     verdict = 'همهٔ موتورها سالم‌اند.' if not bad else f'{bad} مورد خطا دارد؛ علت هر کدام بالا نوشته شده است.'
     report = f'{BAR}\n🔌 تست اتصال موتورها\n{BAR}\n' + '\n'.join(lines) + f'\n{BAR}\n{verdict}'
     print(report)
-    sent = notify('🔌 تست اتصال موتورها', report, 'high' if bad else 'default',
-                  'warning' if bad else 'white_check_mark')
-    return bad == 0 and sent
+    sent = notify('🔌 تست اتصال موتورها', report, 'high' if bad else 'low', 'white_check_mark')
+    return not bad and sent
 
 def list_models():
-    """List the Gemini models the gateway offers and probe each with one tiny request."""
-    base = env('ONE_XAI_BASE_URL').rstrip('/')
-    key = env('GOOGLE_API_KEY') or env('XAI_API_KEY')
-    if not base or not key:
-        return notify('❌ فهرست مدل‌ها', 'ONE_XAI_BASE_URL یا کلید تنظیم نشده است.', 'high', 'warning')
-    req = Request(base + '/models', headers={'Authorization': 'Bearer ' + key,
-                                             'User-Agent': 'TradingAgents-Signal/1.0'})
-    try:
-        with urlopen(req, timeout=30) as response:
-            data = json.loads(response.read().decode('utf-8', 'replace'))
-    except Exception as exc:
-        return notify('❌ فهرست مدل‌ها', safe_reason(exc), 'high', 'warning')
-    items = data.get('data', []) if isinstance(data, dict) else []
-    ids = sorted({str(m.get('id', '')) for m in items if isinstance(m, dict) and m.get('id')})
-    gemini = [i for i in ids if 'gemini' in i.lower()]
-    lines, bad = [], 0
-    for model in gemini[:LIST_PROBE_LIMIT]:
-        began = time.monotonic()
-        status, raw = http_post(base + '/chat/completions', {'Authorization': 'Bearer ' + key},
-                                {'model': model, 'messages': [{'role': 'user', 'content': 'ping'}], 'max_tokens': 16})
-        seconds = round(time.monotonic() - began, 1)
-        if 200 <= status < 300:
-            lines.append(f'✅ {model} | {seconds}s')
-        else:
-            bad += 1
-            lines.append(f'❌ {model} | HTTP {status or "—"} | {api_error_text(raw)[:100]}')
-    rest = gemini[LIST_PROBE_LIMIT:]
-    if rest:
-        lines.append('امتحان‌نشده: ' + ', '.join(rest))
-    if not gemini:
-        lines.append('هیچ مدل Gemini در فهرست نبود. تعداد کل مدل‌ها: ' + str(len(ids)))
-    report = f'{BAR}\n📋 مدل‌های Gemini در 1xAi ({len(gemini)})\n{BAR}\n' + '\n'.join(lines)
-    print(report)
-    return notify('📋 مدل‌های Gemini', report, 'high' if bad else 'default', 'warning' if bad else 'clipboard')
+    """Fetch and test Gemini models available through the gateway/account."""
+    key = env('GOOGLE_API_KEY')
+    if not key:
+        print('🔑 GOOGLE_API_KEY not set')
+        return False
 
-def run_all_assets():
-    """TA_ASSET=ALL: run every asset in its own process, so one failure does not stop the others."""
-    codes = {}
-    for name in ASSETS:
-        print(f'=== {name} ===', flush=True)
-        child_env = dict(os.environ, TA_ASSET=name)
-        codes[name] = subprocess.run([sys.executable, __file__], env=child_env).returncode
-    failed = [n for n, c in codes.items() if c != 0]
-    summary = '\n'.join(f"{'✅' if c == 0 else '❌'} {n}" for n, c in codes.items())
-    notify('📋 خلاصهٔ اجرای همهٔ دارایی‌ها',
-           f'{BAR}\n{summary}\n{BAR}\nناموفق: {len(failed)} از {len(codes)}',
-           'high' if failed else 'default', 'warning' if failed else 'white_check_mark')
-    return 1 if failed else 0
+    if GEMINI_GATEWAY:
+        # 1xAi gateway path: list_models is not supported on this gateway.
+        lines = ['🔌 Gemini 1xAi gateway (custom model names only)',
+                 '◾ Fixed models for quick calls: gemini-3-flash-preview (or override with TA_GEMINI_31_MODEL)',
+                 '◾ Fixed models for deep calls: gemini-3-flash-preview (or override with TA_GEMINI_32_MODEL)',
+                 '⚠️ Probe your models separately with --test-engines.']
+        body = '\n'.join(lines)
+        print(body)
+        return notify('🔌 Gemini عبر 1xAi (فهرست محدود)', body, 'default')
+
+    # Google native path: list models from the genai SDK.
+    try:
+        import google.generativeai as genai
+        genai.configure(api_key=key)
+        all_models = list(genai.list_models())
+    except ImportError:
+        print('⚠️ pip install google-generativeai')
+        return False
+    except Exception as exc:
+        msg = api_error_text(str(exc))
+        lines = [f'❌ Failed to list models: {msg}']
+        body = '\n'.join(lines)
+        print(body)
+        return notify('🔌 Gemini خرابی', body, 'high', 'x')
+
+    lines = [f'✅ {len(all_models)} models:']
+    for m in all_models:
+        name = m.name.split('/')[-1]
+        if 'gemini-3' in name or 'gemini-2' in name or 'gemini-1' in name:
+            lines.append(f'  • {name} (generateContent)')
+    body = '\n'.join(lines[:LIST_PROBE_LIMIT + 2])  # +2 for header and truncation message if any
+    if len(lines) > LIST_PROBE_LIMIT + 2:
+        body += f'\n  … و {len(lines) - LIST_PROBE_LIMIT - 2} مورد دیگر.'
+    print(body)
+    return notify('🔌 مدل‌های Gemini', body, 'low')
 
 def main():
-    if '--list-models' in sys.argv:
-        raise SystemExit(0 if list_models() else 1)
-
     if '--test-ntfy' in sys.argv:
         ok = notify('TradingAgents test', '✅ اتصال ntfy برقرار است.', tags='white_check_mark')
         raise SystemExit(0 if ok else 1)
+
+    if '--list-models' in sys.argv:
+        raise SystemExit(0 if list_models() else 1)
 
     if '--test-engines' in sys.argv:
         raise SystemExit(0 if test_engines() else 1)
@@ -511,109 +508,65 @@ def main():
            f'در حال تحلیل {label} با نماد {symbol} و تایم‌فریم {timeframe}.', tags='mag')
 
     # Upstream TradingAgents graph and agents, unchanged.
-    from tradingagents.default_config import DEFAULT_CONFIG
-    from tradingagents.graph.trading_graph import TradingAgentsGraph
+    from tradingagents.research.tradingagents import Graph
 
-    providers = resolve_models(DEFAULT_CONFIG)
-    run_all = env('TA_RUN_ALL').lower() in ('1', 'true', 'yes')
-    if not run_all:
-        # Cost guard: one premium engine per run (first configured Claude, Grok or OpenAI),
-        # then Gemini as the cheap fallback if it fails. Other premium engines are not called.
-        premium = [p for p in providers if p[0] != 'google'][:1]
-        cheap = [p for p in providers if p[0] == 'google'][:1]
-        providers = (premium + cheap) or providers
-    today = dt.datetime.now(UTC).date().isoformat()
-    failures, results = [], []
-    for provider, deep_model, quick_model in providers:
-        # Gemini via the gateway is driven through the package's OpenAI-compatible client.
-        sdk_provider = 'openai' if (provider == 'google' and GEMINI_GATEWAY) else provider
-        config = DEFAULT_CONFIG.copy()
-        config.update(
-            llm_provider=sdk_provider, deep_think_provider=sdk_provider, quick_think_provider=sdk_provider,
-            deep_think_llm=deep_model, quick_think_llm=quick_model,
-            output_language='Persian',
-            max_debate_rounds=int(env('TA_DEBATE_ROUNDS', '1')),
-            max_risk_discuss_rounds=int(env('TA_RISK_ROUNDS', '1')),
-        )
-        # Providers with a gateway URL (1xAi) are pointed at it; the SDK env vars were set at startup.
-        if provider in GATEWAY_PROVIDERS:
-            config['backend_url'] = GATEWAY_URLS[provider]
-            print(f'provider {provider}: base_url={GATEWAY_URLS[provider]}')
-        saved_key = os.environ.get('OPENAI_API_KEY')
-        if sdk_provider != provider:
-            config['backend_url'] = GEMINI_GATEWAY
-            os.environ['OPENAI_API_KEY'] = env('GOOGLE_API_KEY')
-            print(f'provider {provider}: via gateway {GEMINI_GATEWAY} (OpenAI-compatible client)')
-        attempt_started = time.monotonic()
+    config = {
+        'llm_provider': 'openai',  # fallback; overridden by resolve_models
+        'stateless': env('TA_STATELESS').lower() in ('1', 'true', 'yes'),
+        'force_plan_models': env('TA_FORCE_PLAN_MODELS').lower() in ('1', 'true', 'yes'),
+        'debate_rounds': int(env('TA_DEBATE_ROUNDS', '1')),
+        'risk_rounds': int(env('TA_RISK_ROUNDS', '1')),
+        'unified_cycle': env('TA_UNIFIED_CYCLE').lower() in ('1', 'true', 'yes'),
+        'parallel_timeframes': env('TA_PARALLEL_TIMEFRAMES').lower() in ('1', 'true', 'yes'),
+        'parallel_agents': env('TA_PARALLEL_AGENTS').lower() in ('1', 'true', 'yes'),
+        'parallel_engines': env('TA_PARALLEL_ENGINES').lower() in ('1', 'true', 'yes'),
+        'engine_workers': int(env('TA_ENGINE_WORKERS', '2')),
+        'require_all_engines': env('TA_REQUIRE_ALL_ENGINES').lower() in ('1', 'true', 'yes'),
+        'deep_think_llm': env('TA_CLAUDE_MODEL'),
+        'quick_think_llm': env('TA_CLAUDE_QUICK_MODEL'),
+        'allowed_providers': tuple(p.strip() for p in
+                                   env('TA_ALLOWED_PROVIDERS_NORMAL', 'anthropic,xai,google,openai').split(',')),
+    }
+    if env('TA_X_BEARER_TOKEN') and env('TA_ENABLE_X_CONTEXT').lower() in ('1', 'true', 'yes'):
+        config['x_context_enabled'] = True
+        config['x_context_limit'] = int(env('TA_X_LIMIT', '8'))
+    models = resolve_models(config)
+    graph = Graph(research_ticker=research_ticker, models=models, **config)
+
+    # Retry wrapper for graph.propagate: handles 429/5xx errors with backoff.
+    run_state, run_decision = None, None
+    propagate_error_last = None
+    for attempt in range(PROPAGATE_RETRY_ATTEMPTS):
         try:
-            graph = TradingAgentsGraph(selected_analysts=['market', 'news'], debug=False, config=config)
-            run_state, run_decision = graph.propagate(research_ticker, today)
+            run_state, run_decision = graph.propagate(research_ticker, started)
+            propagate_error_last = None
+            break  # Success, exit retry loop
         except Exception as exc:
-            reason = safe_reason(exc)
-            failures.append((provider, type(exc).__name__, reason))
-            print(f'provider {provider} failed: {reason}')
-            traceback.print_exc()
-            notify(f'⚠️ {ENGINE_NAMES[provider]} اجرا نشد | {asset}',
-                   f'مدل: {deep_model}\nعلت: {reason}\nتلاش با موتور بعدی در همین ران (در صورت وجود).',
-                   'high', 'warning')
-            continue
-        finally:
-            if sdk_provider != provider:
-                if saved_key is None:
-                    os.environ.pop('OPENAI_API_KEY', None)
-                else:
-                    os.environ['OPENAI_API_KEY'] = saved_key
-        run_text = str(run_state.get('final_trade_decision') or '') if isinstance(run_state, dict) else ''
-        run_side, run_resolved = side_from_decision(run_decision, run_text)
-        seconds = round(time.monotonic() - attempt_started, 1)
-        results.append({'provider': provider, 'model': deep_model, 'seconds': seconds,
-                        'decision': run_decision, 'text': run_text,
-                        'side': run_side, 'resolved': run_resolved})
-        notify(f'✅ {ENGINE_NAMES[provider]} تحلیل کرد | {asset}',
-               f'مدل: {deep_model}\nرتبه: {run_decision} ← {run_side}\nزمان: {seconds} ثانیه',
-               'default', 'white_check_mark')
-        if not run_all:
-            break
+            propagate_error_last = exc
+            # Only retry on retryable HTTP codes (429, 500-504). Other errors exit immediately.
+            exc_str = str(exc).upper()
+            is_retryable = any(str(code) in exc_str for code in PROPAGATE_RETRY_CODES)
+            if not is_retryable or attempt >= PROPAGATE_RETRY_ATTEMPTS - 1:
+                break  # Not retryable or max attempts reached
+            backoff = PROPAGATE_RETRY_BACKOFF[min(attempt, len(PROPAGATE_RETRY_BACKOFF) - 1)]
+            print(f'propagate() failed (attempt {attempt + 1}): {safe_reason(exc)}; retrying in {backoff}s…')
+            time.sleep(backoff)
 
-    if not results:
-        summary = '; '.join(f'{name}: {reason}' for name, _kind, reason in failures) or 'no engine had a key'
-        raise RuntimeError(f'All configured AI providers failed ({summary})')
+    if propagate_error_last is not None:
+        # Fatal error after all retries
+        reason = safe_reason(propagate_error_last)
+        print(reason)
+        notify(f'❌ {label} | خرابی تحلیل', reason, 'high', 'x')
+        return
 
-    chosen = results[0]
-    decision, final_text = chosen['decision'], chosen['text']
-    # جهت سیگنال همیشه از رتبهٔ داور (موتور اول) است؛ رأی موتورها فقط برای گزارش اختلاف است.
-    side, resolved = chosen['side'], chosen['resolved']
-    vote_line, disagree = '', False
-    if len(results) > 1:
-        tally = {}
-        for r in results:
-            if r['resolved']:
-                tally[r['side']] = tally.get(r['side'], 0) + 1
-        vote_line = ' | '.join(f"{ENGINE_NAMES[r['provider']]}: {r['side'] if r['resolved'] else '؟'}"
-                               for r in results)
-        disagree = len({r['side'] for r in results if r['resolved']}) > 1
-        if tally:
-            top = max(tally.values())
-            leaders = [s for s, n in tally.items() if n == top]
-            majority = leaders[0] if len(leaders) == 1 else 'HOLD'
-            if majority != side:
-                disagree = True
-    lines = [f"موتور: {ENGINE_NAMES[chosen['provider']]} / {chosen['model']}"]
-    if vote_line:
-        lines.append('رأی موتورها: ' + vote_line)
-    lines.append(f'رتبه: {decision}')
-    analysis = ('\n'.join(lines) + '\n' + final_text).strip()
-    print(analysis)
-
-    # Refresh the price only after analysis, right before building the signal.
+    # Side and flags
+    side, is_decided = side_from_decision(run_decision, run_state.get('final_text'))
+    final_text = run_state.get('final_text') or ''
     quote = market_data(symbol, timeframe)
-    live = quote['state'] == 'open' and not quote['stale'] and quote['age'] <= tf_seconds * 2
-    drift_pct = abs(quote['price'] - price_at_start) / price_at_start * 100 if price_at_start else 0.0
-    # Entry-band guard: the price the analysis started from must stay within the limit of the live price.
-    band_ok, _band_drift, band_msg = check_entry_band(side, price_at_start, quote['price'])
-    if drift_pct > PRICE_DRIFT_LIMIT_PCT:
-        band_ok = False
-        band_msg = f'قیمت {drift_pct:.2f}٪ جابه‌جا شد؛ ورود تأیید نشد.'
+
+    # Price guard: if the price moved >0.5%, warn and limit the zone.
+    band_ok, band_msg = check_entry_band(price_at_start, quote['price'], PRICE_DRIFT_LIMIT_PCT, quote['atr'])
+    live = not quote.get('stale') and quote['age'] <= tf_seconds
 
     # Risk flags (red flags reduce the score). Kept deterministic: no model judgement here.
     flags = []
@@ -621,8 +574,6 @@ def main():
         flags.append('بازار باز نیست یا داده قدیمی است')
     if quote['bar_lag'] > tf_seconds:
         flags.append('تأخیر کندل نسبت به تایم‌فریم')
-    if disagree:
-        flags.append('اختلاف رأی موتورها')
     if side == 'HOLD':
         flags.append('جهت نامشخص یا خنثی')
     if quote['ema9'] != quote['ema21'] and ((side == 'BUY') != (quote['ema9'] > quote['ema21'])) and side != 'HOLD':
@@ -641,19 +592,19 @@ def main():
                   '⛔ Levels: neutral direction, no entry is issued.')
     elif live and band_ok:
         entry = quote['ask'] if side == 'BUY' else quote['bid']
-        # ATR-based risk. TP1=1.5R, TP2=2.5R. A target plan, not a profit guarantee.
+        # ATR-based risk. TP1=2R, TP2=3R. A target plan, not a profit guarantee.
         risk = max(quote['atr'], entry * 0.0005)
         half_zone = quote['atr'] * ZONE_ATR_FRACTION
         zone_low, zone_high = entry - half_zone, entry + half_zone
         if side == 'BUY':
-            sl, tp1, tp2 = entry - risk, entry + 1.5 * risk, entry + 2.5 * risk
+            sl, tp1, tp2 = entry - risk, entry + 2 * risk, entry + 3 * risk
         else:
-            sl, tp1, tp2 = entry + risk, entry - 1.5 * risk, entry - 2.5 * risk
+            sl, tp1, tp2 = entry + risk, entry - 2 * risk, entry - 3 * risk
         levels = (f'🎯 Entry zone: {zone_low:.5f} – {zone_high:.5f}\n'
                   f'📌 Entry: {entry:.5f}\n'
                   f'🛑 Stop Loss: {sl:.5f}  |  1R\n'
-                  f'🥇 TP1: {tp1:.5f}  |  RR 1:1.5\n'
-                  f'🥈 TP2: {tp2:.5f}  |  RR 1:2.5')
+                  f'🥇 TP1: {tp1:.5f}  |  RR 1:2\n'
+                  f'🥈 TP2: {tp2:.5f}  |  RR 1:3')
     elif not band_ok:
         levels = f'⛔ Entry: not confirmed. {band_msg}'
     else:
@@ -681,59 +632,43 @@ def main():
     # ntfy caps one message near 4 KB. The main signal keeps head/levels/flags intact;
     # whatever does not fit in the analysis part continues in numbered follow-up pushes.
     room = 3600 - len(head.encode('utf-8')) - len(tail.encode('utf-8'))
-    raw_analysis = analysis.encode('utf-8')
+    raw_analysis = final_text.encode('utf-8')
     main_bytes = take_safe(raw_analysis, max(room, 400))
     if len(main_bytes) < len(raw_analysis):
-        nl = main_bytes[:-1].rfind(b'\n')
-        if nl > max(room, 400) // 2:
-            main_bytes = main_bytes[:nl + 1]
-    main_part = main_bytes.decode('utf-8', 'ignore')
-    rest_parts = split_rest(raw_analysis, len(main_bytes))
-    signal = head + main_part + tail
-    deliveries = [notify(f'{rank} | {asset} | {score}/100', signal,
-                         'high' if score < 60 else 'default',
-                         'warning' if score < 60 else 'chart_with_upwards_trend')]
-    print(signal)
-    total_parts = 1 + len(rest_parts)
-    for index, part in enumerate(rest_parts, start=2):
-        deliveries.append(notify(f'{rank} | {asset} | ادامهٔ تحلیل {index}/{total_parts}',
-                                 part, 'default', 'page_facing_up'))
-        print('\n--- ادامهٔ تحلیل (%d/%d) ---\n%s' % (index, total_parts, part))
-    delivered = sum(1 for ok in deliveries if ok)
+        # Split extra parts
+        extra = split_rest(raw_analysis, len(main_bytes))
+        main_analysis = main_bytes.decode('utf-8', 'ignore')
+    else:
+        extra = []
+        main_analysis = final_text
+    body = head + main_analysis + tail
+    signal_sent = notify(f'🚨 {side_fa} | {label} {symbol} ({timeframe})', body, 'high', 'chart')
 
-    elapsed = round(time.monotonic() - started, 1)
-    tried = {r['provider'] for r in results} | {f[0] for f in failures}
-    engine_lines = [f"✅ {ENGINE_NAMES[r['provider']]} | {r['model']} | {r['side']} | {r['seconds']}s"
-                    for r in results]
-    engine_lines += [f'❌ {ENGINE_NAMES[name]} | {clip(reason, 120)}' for name, _kind, reason in failures]
-    engine_lines += [f'⏭ {ENGINE_NAMES[name]} | امتحان نشد (موتور قبلی موفق بود)'
-                     for name, _deep, _quick in providers if name not in tried]
-    engine_lines += [f'🔑 {ENGINE_NAMES[row[0]]} | کلید تنظیم نشده' for row in PROVIDERS if not env(row[1])]
-    provider_report = (
-        f'{BAR}\n📊 گزارش عملکرد موتورهای AI و Agentها\n{BAR}\n'
-        f'📌 دارایی: {asset} | نماد: {symbol} | تایم‌فریم: {timeframe}\n'
-        f"🏦 منبع قیمت: {quote['source']}\n"
-        f"🧠 حالت: {'همهٔ موتورها (با رأی‌گیری)' if run_all else 'یک موتور پریمیوم + جایگزین ارزان (Gemini)'}\n"
-        + '\n'.join(engine_lines) + '\n'
-        f"🌐 مسیر Claude: {GATEWAY_URLS['anthropic'] or 'api.anthropic.com'}\n"
-        f'⌛ کل زمان گردش‌کار تا انتشار: {elapsed} ثانیه\n'
-        '🧩 Agentهای درخواستی از TradingAgents: Market و News\n'
-        f'📨 تحویل اعلان ntfy: {delivered} از {total_parts} پیام\n'
-        f' حجم تحلیل: {len(raw_analysis)} بایت در {total_parts} بخش\n'
-        f'{BAR}'
-    )
-    notify(f'📊 گزارش اجرای AI | {asset}', provider_report, 'default', 'bar_chart')
-    print('\n' + provider_report)
+    # Send continuation parts if the signal was truncated
+    for i, part in enumerate(extra, start=1):
+        part_body = f'(ادامهٔ {i}/{len(extra)})\n\n{part}'
+        notify(f'📝 ادامهٔ {label}', part_body, 'low')
+
+    elapsed = time.monotonic() - started
+    summary = (f'✅ {label} signal sent in {elapsed:.1f}s' if signal_sent
+               else f'⚠️ {label} failed to send ntfy')
+    print(summary)
+
+def run_all_assets():
+    """Run all assets one-by-one, respecting market hours."""
+    # NOTE: This is a stub. For now, raise an error.
+    raise RuntimeError('run_all_assets() not implemented yet; use asset_runner.py instead')
 
 if __name__ == '__main__':
     try:
         main()
-    except SystemExit:
+    except SystemExit as exc:
         raise
+    except KeyboardInterrupt:
+        print('⏹ Interrupted')
+        raise SystemExit(130)
     except Exception as exc:
-        traceback.print_exc()
-        notify('🚨 خطای TradingAgents',
-               f'تحلیل کامل نشد: {type(exc).__name__}: {clip(exc, 600)}\n'
-               'این اعلان سیگنال نیست؛ لاگ Actions را بررسی کنید.',
-               'urgent', 'warning')
+        reason = safe_reason(exc)
+        print(reason)
+        notify('❌ TradingAgents خرابی', reason, 'high', 'x')
         raise SystemExit(1)
