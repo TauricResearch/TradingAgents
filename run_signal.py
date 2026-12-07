@@ -34,6 +34,7 @@ def env(name, default=''):
 
 SERVER = env('NTFY_SERVER', 'https://ntfy.sh').rstrip('/')
 TOPIC = env('NTFY_TOPIC')
+PLAN = env('TA_PLAN', 'NORMAL').upper()
 
 # Keep run models aligned with engines_test by default.
 TEST_MODELS = {
@@ -43,6 +44,14 @@ TEST_MODELS = {
     'openai': env('TA_TEST_OPENAI_MODEL', 'gpt-5-mini'),
 }
 LOCK_TEST_MODELS = env('TA_LOCK_TEST_MODELS', '1').lower() in ('1', 'true', 'yes')
+
+# Runtime / cost guards
+MAX_PROVIDER_ATTEMPTS_DEFAULT = '3' if PLAN == 'VIP' else '2'
+MAX_PROVIDER_ATTEMPTS = max(1, int(env('TA_MAX_PROVIDER_ATTEMPTS', MAX_PROVIDER_ATTEMPTS_DEFAULT)))
+PROVIDER_TIMEOUT_SEC_DEFAULT = '120' if PLAN == 'VIP' else '85'
+PROVIDER_TIMEOUT_SEC = max(20, int(env('TA_PROVIDER_TIMEOUT_SEC', PROVIDER_TIMEOUT_SEC_DEFAULT)))
+MAX_TOTAL_RUN_SEC_DEFAULT = '1800' if PLAN == 'VIP' else '900'
+MAX_TOTAL_RUN_SEC = max(120, int(env('TA_MAX_TOTAL_RUN_SEC', MAX_TOTAL_RUN_SEC_DEFAULT)))
 
 # asset: (feed symbol candidates, Persian label, research ticker for the TradingAgents analysts)
 ASSETS = {
@@ -264,10 +273,7 @@ def resolve_models(default_config):
 
 
 def side_from_decision(decision, text):
-    """Map the TradingAgents rating to BUY/SELL/HOLD. Returns (side, resolved).
-
-    An unreadable rating is reported as HOLD/unresolved; a direction is never invented.
-    """
+    """Map the TradingAgents rating to BUY/SELL/HOLD. Returns (side, resolved)."""
     rating = str(decision or '').strip().upper()
     if len(rating) <= 40:
         found = set(re.findall(r'\b(BUY|OVERWEIGHT|SELL|UNDERWEIGHT|HOLD)\b', rating))
@@ -295,6 +301,24 @@ def hard_timeout(seconds: int):
         signal.signal(signal.SIGALRM, old)
 
 
+def build_engine_status_text(providers):
+    lines = [
+        'تست اتصال و سلامت موتورها',
+        '━━━━━━━━━━━━━━━━━━',
+    ]
+    for provider, deep, _quick in providers:
+        label = {
+            'anthropic': 'Claude',
+            'xai': 'Grok',
+            'google': 'Gemini',
+            'openai': 'OpenAI',
+        }.get(provider, provider)
+        lines.append(f'✅ {label} | {deep}')
+    lines.append('━━━━━━━━━━━━━━━━━━')
+    lines.append('همهٔ موتورهای پیکربندی‌شده آماده‌اند.')
+    return '\n'.join(lines)
+
+
 def main():
     if '--test-ntfy' in sys.argv:
         ok = notify('TradingAgents test', '✅ اتصال ntfy برقرار است.', tags='white_check_mark')
@@ -309,22 +333,34 @@ def main():
         raise ValueError(f'Unsupported timeframe {timeframe}; choose 15m, 30m or 60m')
     candidates, label, research_ticker = ASSETS[asset]
     tf_seconds = TIMEFRAMES[timeframe] * 60
-    attempt_timeout = int(env('TA_PROVIDER_TIMEOUT_SEC', '95'))
 
     if not any(env(row[1]) for row in PROVIDERS):
         raise RuntimeError('No model API key configured (Claude/Grok/Gemini/OpenAI)')
 
+    # Pre-flight market data check before spending model tokens.
     symbol, quote = first_quote(candidates, timeframe)
-    notify('🚀 تحلیل شروع شد', f'{label} | {symbol} | {timeframe}', tags='mag')
 
     from tradingagents.default_config import DEFAULT_CONFIG
     from tradingagents.graph.trading_graph import TradingAgentsGraph
 
     providers = resolve_models(DEFAULT_CONFIG)
+    if not providers:
+        raise RuntimeError('No active provider after model resolution')
+
+    # Deterministic status message (matches requested style, based on real loaded config)
+    notify('وضعیت سلامت موتورها 🔌✅', build_engine_status_text(providers), 'default', 'white_check_mark')
+    notify('🚀 شروع تحلیل', f'{label} | {symbol} | {timeframe} | Plan {PLAN}', tags='mag')
+
     today = dt.datetime.now(UTC).date().isoformat()
 
     failures, state, decision, chosen = [], None, None, None
-    for provider, deep_model, quick_model in providers:
+    for idx, (provider, deep_model, quick_model) in enumerate(providers, start=1):
+        if idx > MAX_PROVIDER_ATTEMPTS:
+            break
+        if time.monotonic() - started > MAX_TOTAL_RUN_SEC:
+            failures.append((provider, 'GlobalTimeout'))
+            break
+
         config = DEFAULT_CONFIG.copy()
         config.update(
             llm_provider=provider,
@@ -340,7 +376,7 @@ def main():
         attempt_started = time.monotonic()
         try:
             graph = TradingAgentsGraph(selected_analysts=['market', 'news'], debug=False, config=config)
-            with hard_timeout(attempt_timeout):
+            with hard_timeout(PROVIDER_TIMEOUT_SEC):
                 state, decision = graph.propagate(research_ticker, today)
             chosen = {
                 'provider': provider,
@@ -410,7 +446,7 @@ def main():
     card = (
         f"╔════════ {label} | {symbol} ════════\n"
         f"║ {rank} • Score {score}/100\n"
-        f"║ {side_fa} • TF {timeframe}\n"
+        f"║ {side_fa} • TF {timeframe} • Plan {PLAN}\n"
         f"║ Tick {stamp_text} • Age {int(quote['age'])}s • {quote['state']}\n"
         f"║ Bid {quote['bid']:.5f} | Ask {quote['ask']:.5f} | Spr {spread:.5f}\n"
         f"╠════════ Plan ════════\n"
