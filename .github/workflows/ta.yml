@@ -35,11 +35,18 @@ jobs:
   signal:
     runs-on: ubuntu-latest
     timeout-minutes: 150
-    # Models are fixed in this file. Repo Variables named TA_MODEL_* or TA_GROK_* are NOT read any more,
-    # so stale values cannot override them.
-    # Claude: claude-haiku-5-5 only. Grok: grok-4.20-multi-agent, budget per Tehran day
-    # (NORMAL 2 calls, VIP 4 calls) enforced in run_signal.py. Gemini: DEEP gemini-3.8-flash,
-    # QUICK gemini-3.5-flash-lite. OpenAI: gpt-5-mini.
+    # One definition of every model, used by all steps below. Repo Variables named TA_MODEL_* or TA_GROK_* are NOT read.
+    # Claude: claude-haiku-5-5 only.
+    # Grok: grok-4.20-multi-agent. Daily budget (Tehran): NORMAL 2 engine runs, VIP 4, enforced in run_signal.py.
+    # Gemini: DEEP gemini-3.8-flash, QUICK gemini-3.5-flash-lite. OpenAI: gpt-5-mini.
+    env:
+      TA_CLAUDE_MODEL: claude-haiku-5-5
+      TA_CLAUDE_QUICK_MODEL: claude-haiku-5-5
+      TA_GROK_MODEL: grok-4.20-multi-agent
+      TA_GEMINI_MODEL: gemini-3.8-flash
+      TA_GEMINI_QUICK_MODEL: gemini-3.5-flash-lite
+      TA_OPENAI_MODEL: gpt-5-mini
+      TA_OPENAI_QUICK_MODEL: gpt-5-mini
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -101,13 +108,6 @@ jobs:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           NTFY_SERVER: ${{ vars.NTFY_SERVER }}
           TA_PLAN: ${{ github.event.inputs.plan || 'NORMAL' }}
-          TA_CLAUDE_MODEL: claude-haiku-5-5
-          TA_CLAUDE_QUICK_MODEL: claude-haiku-5-5
-          TA_GROK_MODEL: grok-4.20-multi-agent
-          TA_GEMINI_MODEL: gemini-3.8-flash
-          TA_GEMINI_QUICK_MODEL: gemini-3.5-flash-lite
-          TA_OPENAI_MODEL: gpt-5-mini
-          TA_OPENAI_QUICK_MODEL: gpt-5-mini
         run: python run_signal.py --test-engines
 
       - name: List and probe Gemini models on the gateway
@@ -130,7 +130,7 @@ jobs:
           key: grok-usage-${{ github.run_id }}
           restore-keys: grok-usage-
 
-      - name: Run analysis and publish signal plus AI report
+      - name: Run analysis and publish signal card
         if: ${{ github.event.inputs.mode != 'ntfy_test' && github.event.inputs.mode != 'engines_test' && github.event.inputs.mode != 'list_models' && steps.gate.outputs.open != 'false' }}
         env:
           PYTHONUNBUFFERED: "1"
@@ -146,36 +146,15 @@ jobs:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           NTFY_SERVER: ${{ vars.NTFY_SERVER }}
           TA_ASSET: ${{ github.event.inputs.asset || 'GOLD' }}
-
-          # plan and window
           TA_PLAN: ${{ github.event.inputs.plan || 'NORMAL' }}
           TA_SIGNAL_WINDOW_MINUTES: ${{ github.event.inputs.minutes || '30' }}
           TA_TIMEFRAME: "30m"
           TA_TIMEFRAMES: "30m"
-
-          # models (fixed here; Variables are ignored)
-          TA_CLAUDE_MODEL: claude-haiku-5-5
-          TA_CLAUDE_QUICK_MODEL: claude-haiku-5-5
-          TA_GROK_MODEL: grok-4.20-multi-agent
-          TA_GEMINI_MODEL: gemini-3.8-flash
-          TA_GEMINI_QUICK_MODEL: gemini-3.5-flash-lite
-          TA_OPENAI_MODEL: gpt-5-mini
-          TA_OPENAI_QUICK_MODEL: gpt-5-mini
-          TA_MODEL_NORMAL_ANTHROPIC_DEEP: claude-haiku-5-5
-          TA_MODEL_NORMAL_ANTHROPIC_QUICK: claude-haiku-5-5
-          TA_MODEL_VIP_ANTHROPIC_DEEP: claude-haiku-5-5
-          TA_MODEL_VIP_ANTHROPIC_QUICK: claude-haiku-5-5
-
-          # budget: VIP up to 150,000 and NORMAL up to 60,000 toman (reported only; Grok is capped in run_signal.py)
-          TA_MAX_CYCLE_COST_TOMAN_NORMAL: ${{ vars.TA_MAX_CYCLE_COST_TOMAN_NORMAL || '60000' }}
-          TA_MAX_CYCLE_COST_TOMAN_VIP: ${{ vars.TA_MAX_CYCLE_COST_TOMAN_VIP || '150000' }}
           TA_AUTO_TUNE_COSTS: "0"
           TA_BACKTEST_PASSES_NORMAL: "1"
           TA_BACKTEST_PASSES_VIP: "1"
           TA_USAGE_CSV_PATH: ${{ vars.TA_USAGE_CSV_PATH || '/tmp/ta_usage.csv' }}
           TA_EMIT_REAL_COST_IN_SIGNAL: "1"
-
-          # smarter profile: one debate round and one risk round
           TA_STATELESS: "1"
           TA_FORCE_PLAN_MODELS: "1"
           TA_DEBATE_ROUNDS: "1"
@@ -185,20 +164,14 @@ jobs:
           TA_PARALLEL_AGENTS: "1"
           TA_PARALLEL_ENGINES: "1"
           TA_ENGINE_WORKERS: "2"
-          # a failing engine no longer stops the whole signal
           TA_REQUIRE_ALL_ENGINES: "0"
           TA_RUN_ALL: "1"
-
-          # X context optional (won't fail when token missing)
           TA_ENABLE_X_CONTEXT: "1"
           TA_X_LIMIT: "8"
           TA_X_APPEND_SOCIAL_ANALYST: "0"
           X_BEARER_TOKEN: ${{ secrets.X_BEARER_TOKEN }}
-
-          # provider set
           TA_ALLOWED_PROVIDERS_NORMAL: ${{ vars.TA_ALLOWED_PROVIDERS_NORMAL || 'anthropic,xai,google,openai' }}
           TA_ALLOWED_PROVIDERS_VIP: ${{ vars.TA_ALLOWED_PROVIDERS_VIP || 'anthropic,xai,google,openai' }}
-
           TRADINGAGENTS_OUTPUT_LANGUAGE: Persian
           TRADINGAGENTS_NO_UPDATE_CHECK: "1"
         run: python run_signal.py
