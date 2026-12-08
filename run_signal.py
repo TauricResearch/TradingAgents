@@ -83,18 +83,58 @@ TIMEFRAMES = {'15m': 15, '30m': 30, '60m': 60}
 INTERVALS = {'15m': '15m', '30m': '30m', '60m': '1h'}  # biquote interval names
 MIN_BARS = 30
 
+# Cheap fallback model for Gemini (used when the premium engine fails). Override with TA_FALLBACK_MODEL.
+FALLBACK_MODEL = env('TA_FALLBACK_MODEL', 'gemini-3.5-flash-lite')
 # provider, key env, deep-model var, quick-model var, last-resort deep, last-resort quick
 PROVIDERS = (
-    ('anthropic', 'ANTHROPIC_API_KEY', 'TA_CLAUDE_MODEL', 'TA_CLAUDE_QUICK_MODEL', 'claude-sonnet-5', 'claude-haiku-4-5'),
-    ('xai', 'XAI_API_KEY', 'TA_GROK_MODEL', 'TA_GROK_MODEL', 'grok-4', 'grok-4'),
-    ('google', 'GOOGLE_API_KEY', 'TA_GEMINI_MODEL', 'TA_GEMINI_QUICK_MODEL', 'gemini-2.5-pro', 'gemini-2.5-flash'),
+    ('anthropic', 'ANTHROPIC_API_KEY', 'TA_CLAUDE_MODEL', 'TA_CLAUDE_QUICK_MODEL', 'claude-haiku-5-5', 'claude-haiku-5-5'),
+    ('xai', 'XAI_API_KEY', 'TA_GROK_MODEL', 'TA_GROK_MODEL', 'grok-4.20-multi-agent', 'grok-4.20-multi-agent'),
+    ('google', 'GOOGLE_API_KEY', 'TA_GEMINI_MODEL', 'TA_GEMINI_QUICK_MODEL', FALLBACK_MODEL, FALLBACK_MODEL),
     ('openai', 'OPENAI_API_KEY', 'TA_OPENAI_MODEL', 'TA_OPENAI_QUICK_MODEL', 'gpt-5', 'gpt-5-mini'),
 )
+
+# Grok budget: calls per plan per Tehran day. Counted BEFORE the request, because a failed call can still cost.
+GROK_CALLS = {'NORMAL': 2, 'VIP': 4}
+GROK_STATE = 'grok_usage.json'  # kept between runs by an Actions cache step in ta.yml
+# When Grok is over budget or fails: first of these with a key runs in the same cycle (unless one already does).
+GROK_SUBSTITUTES = ('google', 'openai')
+
 RATINGS = {'BUY': 'BUY', 'OVERWEIGHT': 'BUY', 'SELL': 'SELL', 'UNDERWEIGHT': 'SELL', 'HOLD': 'HOLD'}
 ENGINE_NAMES = {'anthropic': 'Claude', 'xai': 'Grok', 'google': 'Gemini', 'openai': 'OpenAI'}
 OPENAI_DEFAULT_BASES = {'openai': 'https://api.openai.com/v1', 'xai': 'https://api.x.ai/v1'}
 MAX_EXTRA_PARTS = 6      # hard cap on 'continuation' notifications per run
 EXTRA_PART_LIMIT = 3400  # payload bytes per continuation message
+
+def grok_allowed(plan):
+    """True if one more Grok call fits today's budget for this plan. Records the call when True."""
+    today = dt.datetime.now(TEHRAN).date().isoformat()
+    key = f'{today}|{plan}'
+    state = {}
+    if os.path.exists(GROK_STATE):
+        try:
+            with open(GROK_STATE, encoding='utf-8') as handle:
+                state = json.load(handle)
+        except (OSError, ValueError):
+            state = {}
+    state = {k: v for k, v in state.items() if k.startswith(today)}  # keep today's counters only
+    used = int(state.get(key, 0))
+    if used >= GROK_CALLS.get(plan, 0):
+        return False
+    state[key] = used + 1
+    with open(GROK_STATE, 'w', encoding='utf-8') as handle:
+        json.dump(state, handle, ensure_ascii=False)
+    return True
+
+def add_substitute(all_providers, providers):
+    """Grok failed or is over budget: schedule one substitute unless a substitute already runs this cycle."""
+    scheduled = {row[0] for row in providers}
+    if any(name in scheduled for name in GROK_SUBSTITUTES):
+        return
+    for row in all_providers:
+        if row[0] in GROK_SUBSTITUTES:
+            providers.append(row)
+            print(f'Grok unavailable: scheduling {row[0]} ({row[2]}) as substitute')
+            return
 
 def clip(text, limit):
     """Trim to at most `limit` UTF-8 bytes without splitting a character."""
@@ -353,7 +393,7 @@ def http_post(url, headers, body, timeout=45):
         return 0, f'{type(exc).__name__}: {exc}'
 
 def probe_request(provider, key, model):
-    """(url, headers, body) of a tiny request, built the way each official SDK would send it."""
+    """(url, headers, body) of a one-token request for this provider and model."""
     ping = [{'role': 'user', 'content': 'ping'}]
     if provider == 'anthropic':
         base = GATEWAY_URLS['anthropic'] or 'https://api.anthropic.com'
@@ -513,10 +553,25 @@ def main():
     from tradingagents.graph.trading_graph import TradingAgentsGraph
 
     providers = resolve_models(DEFAULT_CONFIG)
+    all_providers = list(providers)  # Grok substitutes are picked from here
     run_all = env('TA_RUN_ALL').lower() in ('1', 'true', 'yes')
+    if not run_all:
+        # Cost guard: one premium engine per run (first configured Claude, Grok or OpenAI),
+        # then Gemini as the cheap fallback if it fails. Other premium engines are not called.
+        premium = [p for p in providers if p[0] != 'google'][:1]
+        cheap = [p for p in providers if p[0] == 'google'][:1]
+        providers = (premium + cheap) or providers
+    plan = env('TA_PLAN', 'NORMAL').upper()
     today = dt.datetime.now(UTC).date().isoformat()
     failures, results = [], []
     for provider, deep_model, quick_model in providers:
+        # Grok budget: skip the call once today's allowance for this plan is used up.
+        if provider == 'xai' and not grok_allowed(plan):
+            reason = f'سقف امروز ({GROK_CALLS.get(plan, 0)} تماس برای {plan}) پر شده است'
+            failures.append((provider, 'Budget', reason))
+            notify('⏭ Grok: سقف امروز پر شد', reason + '؛ Grok صدا زده نشد.', 'default', 'hourglass')
+            add_substitute(all_providers, providers)
+            continue
         # Gemini via the gateway is driven through the package's OpenAI-compatible client.
         sdk_provider = 'openai' if (provider == 'google' and GEMINI_GATEWAY) else provider
         config = DEFAULT_CONFIG.copy()
@@ -546,8 +601,10 @@ def main():
             print(f'provider {provider} failed: {reason}')
             traceback.print_exc()
             notify(f'⚠️ {ENGINE_NAMES[provider]} اجرا نشد | {asset}',
-                   f'مدل: {deep_model}\nعلت: {reason}\nتلاش با موتور بعدی (در صورت وجود).',
+                   f'مدل: {deep_model}\nعلت: {reason}\nتلاش با موتور بعدی در همین ران (در صورت وجود).',
                    'high', 'warning')
+            if provider == 'xai':
+                add_substitute(all_providers, providers)
             continue
         finally:
             if sdk_provider != provider:
@@ -633,7 +690,7 @@ def main():
                   '⛔ Levels: neutral direction, no entry is issued.')
     elif live and band_ok:
         entry = quote['ask'] if side == 'BUY' else quote['bid']
-        # ATR-based risk. TP1=1.5R, TP2=2.5R. A target plan, not a profit guarantee.
+        # ATR-based risk. TP1=1.5R, TP2=2.5R. A tight floor keeps the stop from collapsing on flat bars.
         risk = max(quote['atr'], entry * 0.0005)
         half_zone = quote['atr'] * ZONE_ATR_FRACTION
         zone_low, zone_high = entry - half_zone, entry + half_zone
@@ -705,7 +762,7 @@ def main():
         f'{BAR}\n📊 گزارش عملکرد موتورهای AI و Agentها\n{BAR}\n'
         f'📌 دارایی: {asset} | نماد: {symbol} | تایم‌فریم: {timeframe}\n'
         f"🏦 منبع قیمت: {quote['source']}\n"
-        f"🧠 حالت: {'همهٔ موتورها (با رأی‌گیری)' if run_all else 'اولین موتور موفق'}\n"
+        f"🧠 حالت: {'همهٔ موتورها (با رأی‌گیری)' if run_all else 'یک موتور پریمیوم + جایگزین ارزان (Gemini)'}\n"
         + '\n'.join(engine_lines) + '\n'
         f"🌐 مسیر Claude: {GATEWAY_URLS['anthropic'] or 'api.anthropic.com'}\n"
         f'⌛ کل زمان گردش‌کار تا انتشار: {elapsed} ثانیه\n'
