@@ -35,16 +35,16 @@ jobs:
   signal:
     runs-on: ubuntu-latest
     timeout-minutes: 150
-    # Model rule for Claude and Grok only (see the picker step):
+    # Model rule for Claude and the Grok slot (see the picker step):
     # VIP: the first CALL_LIMIT signal runs per engine per Tehran day use the strong model, then the cheap one.
     # NORMAL: always the cheap model.
-    # Claude: claude-haiku-5-5 only. Grok: grok-4.20-multi-agent only.
+    # Claude: claude-haiku-5-5 only. Grok slot: deepseek-v4-pro via 1xai.ir/v1 (replaces Grok).
     # Gemini: DEEP = gemini-3.8-flash (main), QUICK = gemini-3.5-flash-lite (helper), both plans.
     env:
       STRONG_CLAUDE: ${{ vars.TA_STRONG_CLAUDE_MODEL || 'claude-haiku-5-5' }}
       CHEAP_CLAUDE: ${{ vars.TA_MODEL_NORMAL_ANTHROPIC_DEEP || 'claude-haiku-5-5' }}
-      STRONG_GROK: ${{ vars.TA_MODEL_VIP_XAI_DEEP || 'grok-4.20-multi-agent' }}
-      CHEAP_GROK: ${{ vars.TA_MODEL_NORMAL_XAI_DEEP || 'grok-4.20-multi-agent' }}
+      STRONG_GROK: ${{ vars.TA_MODEL_VIP_XAI_DEEP || 'deepseek-v4-pro' }}
+      CHEAP_GROK: ${{ vars.TA_MODEL_NORMAL_XAI_DEEP || 'deepseek-v4-pro' }}
       CALL_LIMIT: "5"
     steps:
       - uses: actions/checkout@v5
@@ -75,12 +75,12 @@ jobs:
           else:
               is_open, msg = True, ''
           with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
-              out.write('open=' + ('true' if is_open else 'false') + '\n')
+              out.write('open=' + ('true' if is_open else 'false') + '\\n')
           print(('OPEN ' if is_open else 'CLOSED ') + asset + ': ' + msg)
           if not is_open:
               from run_signal import notify
               notify('⏸ بازار بسته است | ' + asset,
-                     msg + '\nتحلیل اجرا نشد و هیچ مدلی صدا زده نشد؛ توکنی مصرف نشد.',
+                     msg + '\\nتحلیل اجرا نشد و هیچ مدلی صدا زده نشد؛ توکنی مصرف نشد.',
                      'default', 'hourglass')
           EOF
 
@@ -143,7 +143,7 @@ jobs:
           with open(os.environ['GITHUB_ENV'], 'a') as out:
               for key, value in values.items():
                   out.write(f'{key}={value}\n')
-          print(f"{plan}: claude={claude} (calls so far {counts.get('claude', 0)}) | grok={grok} (calls so far {counts.get('grok', 0)})")
+          print(f"{plan}: claude={claude} (calls so far {counts.get('claude', 0)}) | grok-slot={grok} (calls so far {counts.get('grok', 0)})")
           EOF
 
       - name: Test all engines (one tiny request each)
@@ -162,7 +162,7 @@ jobs:
           NTFY_SERVER: ${{ vars.NTFY_SERVER }}
           TA_PLAN: ${{ github.event.inputs.plan || 'NORMAL' }}
 
-          # Claude and Grok models come from the picker step (GITHUB_ENV).
+          # Claude and Grok-slot models come from the picker step (GITHUB_ENV).
           TA_GEMINI_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_MODEL_VIP_GOOGLE_DEEP || 'gemini-3.8-flash')) || (vars.TA_MODEL_NORMAL_GOOGLE_DEEP || 'gemini-3.8-flash') }}
           TA_GEMINI_QUICK_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_MODEL_VIP_GOOGLE_QUICK || 'gemini-3.5-flash-lite')) || (vars.TA_MODEL_NORMAL_GOOGLE_QUICK || 'gemini-3.5-flash-lite') }}
           TA_OPENAI_MODEL: ${{ (github.event.inputs.plan == 'VIP' && (vars.TA_MODEL_VIP_OPENAI_DEEP || 'gpt-5-mini')) || (vars.TA_MODEL_NORMAL_OPENAI_DEEP || 'gpt-5-mini') }}
@@ -237,7 +237,7 @@ jobs:
           TA_ALLOWED_PROVIDERS_NORMAL: ${{ vars.TA_ALLOWED_PROVIDERS_NORMAL || 'anthropic,xai,google,openai' }}
           TA_ALLOWED_PROVIDERS_VIP: ${{ vars.TA_ALLOWED_PROVIDERS_VIP || 'anthropic,xai,google,openai' }}
 
-          # Gemini and OpenAI: fixed model per plan (Claude and Grok come from the picker step)
+          # Gemini and OpenAI: fixed model per plan (Claude and Grok-slot come from the picker step)
           # Gemini DEEP = main (3.8 flash), QUICK = helper (3.5 flash lite)
           TA_MODEL_NORMAL_GOOGLE_DEEP: ${{ vars.TA_MODEL_NORMAL_GOOGLE_DEEP || 'gemini-3.8-flash' }}
           TA_MODEL_NORMAL_GOOGLE_QUICK: ${{ vars.TA_MODEL_NORMAL_GOOGLE_QUICK || 'gemini-3.5-flash-lite' }}
