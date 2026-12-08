@@ -22,6 +22,7 @@ from urllib.request import Request, urlopen
 
 from price_guard import PRICE_GUARD_LIMIT_PCT, check_entry_band
 from market_hours import forex_session
+from signal_card import build_card
 
 UTC = dt.timezone.utc
 TEHRAN = dt.timezone(dt.timedelta(hours=3, minutes=30))  # Iran has no DST since 2022
@@ -92,49 +93,13 @@ PROVIDERS = (
     ('google', 'GOOGLE_API_KEY', 'TA_GEMINI_MODEL', 'TA_GEMINI_QUICK_MODEL', FALLBACK_MODEL, FALLBACK_MODEL),
     ('openai', 'OPENAI_API_KEY', 'TA_OPENAI_MODEL', 'TA_OPENAI_QUICK_MODEL', 'gpt-5', 'gpt-5-mini'),
 )
-
-# Grok budget: calls per plan per Tehran day. Counted BEFORE the request, because a failed call can still cost.
-GROK_CALLS = {'NORMAL': 2, 'VIP': 4}
-GROK_STATE = 'grok_usage.json'  # kept between runs by an Actions cache step in ta.yml
-# When Grok is over budget or fails: first of these with a key runs in the same cycle (unless one already does).
-GROK_SUBSTITUTES = ('google', 'openai')
-
 RATINGS = {'BUY': 'BUY', 'OVERWEIGHT': 'BUY', 'SELL': 'SELL', 'UNDERWEIGHT': 'SELL', 'HOLD': 'HOLD'}
 ENGINE_NAMES = {'anthropic': 'Claude', 'xai': 'Grok', 'google': 'Gemini', 'openai': 'OpenAI'}
 OPENAI_DEFAULT_BASES = {'openai': 'https://api.openai.com/v1', 'xai': 'https://api.x.ai/v1'}
+GROK_RUNS_PER_DAY = {'NORMAL': 2, 'VIP': 4}  # Grok engine runs per Tehran day, per plan
+GROK_STATE = 'grok_usage.json'
 MAX_EXTRA_PARTS = 6      # hard cap on 'continuation' notifications per run
 EXTRA_PART_LIMIT = 3400  # payload bytes per continuation message
-
-def grok_allowed(plan):
-    """True if one more Grok call fits today's budget for this plan. Records the call when True."""
-    today = dt.datetime.now(TEHRAN).date().isoformat()
-    key = f'{today}|{plan}'
-    state = {}
-    if os.path.exists(GROK_STATE):
-        try:
-            with open(GROK_STATE, encoding='utf-8') as handle:
-                state = json.load(handle)
-        except (OSError, ValueError):
-            state = {}
-    state = {k: v for k, v in state.items() if k.startswith(today)}  # keep today's counters only
-    used = int(state.get(key, 0))
-    if used >= GROK_CALLS.get(plan, 0):
-        return False
-    state[key] = used + 1
-    with open(GROK_STATE, 'w', encoding='utf-8') as handle:
-        json.dump(state, handle, ensure_ascii=False)
-    return True
-
-def add_substitute(all_providers, providers):
-    """Grok failed or is over budget: schedule one substitute unless a substitute already runs this cycle."""
-    scheduled = {row[0] for row in providers}
-    if any(name in scheduled for name in GROK_SUBSTITUTES):
-        return
-    for row in all_providers:
-        if row[0] in GROK_SUBSTITUTES:
-            providers.append(row)
-            print(f'Grok unavailable: scheduling {row[0]} ({row[2]}) as substitute')
-            return
 
 def clip(text, limit):
     """Trim to at most `limit` UTF-8 bytes without splitting a character."""
@@ -164,6 +129,30 @@ def split_rest(raw, offset):
         parts.append(piece.decode('utf-8', 'ignore'))
         offset += len(piece)
     return parts
+
+def grok_allowed(plan):
+    """Count one Grok engine run for today (Tehran) and say whether it may run.
+
+    Counted BEFORE the call, so failed calls count too (they can still be billed).
+    One engine run can make several gateway requests; the cap is on engine runs.
+    """
+    today = dt.datetime.now(TEHRAN).date().isoformat()
+    key = f'{today}|{plan}'
+    state = {}
+    if os.path.exists(GROK_STATE):
+        try:
+            with open(GROK_STATE, encoding='utf-8') as fh:
+                state = json.load(fh)
+        except (ValueError, OSError):
+            state = {}
+    state = {k: v for k, v in state.items() if k.startswith(today)}  # keep today only
+    used = int(state.get(key, 0))
+    if used >= GROK_RUNS_PER_DAY.get(plan, 0):
+        return False
+    state[key] = used + 1
+    with open(GROK_STATE, 'w', encoding='utf-8') as fh:
+        json.dump(state, fh, ensure_ascii=False)
+    return True
 
 def redact(text):
     """Hide secrets before any text goes to ntfy: exact env values first, then key-like tokens."""
@@ -393,7 +382,7 @@ def http_post(url, headers, body, timeout=45):
         return 0, f'{type(exc).__name__}: {exc}'
 
 def probe_request(provider, key, model):
-    """(url, headers, body) of a one-token request for this provider and model."""
+    """(url, headers, body) of a tiny request, built the way each official SDK would send it."""
     ping = [{'role': 'user', 'content': 'ping'}]
     if provider == 'anthropic':
         base = GATEWAY_URLS['anthropic'] or 'https://api.anthropic.com'
@@ -553,7 +542,6 @@ def main():
     from tradingagents.graph.trading_graph import TradingAgentsGraph
 
     providers = resolve_models(DEFAULT_CONFIG)
-    all_providers = list(providers)  # Grok substitutes are picked from here
     run_all = env('TA_RUN_ALL').lower() in ('1', 'true', 'yes')
     if not run_all:
         # Cost guard: one premium engine per run (first configured Claude, Grok or OpenAI),
@@ -561,16 +549,17 @@ def main():
         premium = [p for p in providers if p[0] != 'google'][:1]
         cheap = [p for p in providers if p[0] == 'google'][:1]
         providers = (premium + cheap) or providers
-    plan = env('TA_PLAN', 'NORMAL').upper()
     today = dt.datetime.now(UTC).date().isoformat()
     failures, results = [], []
+    plan = env('TA_PLAN', 'NORMAL').upper()
+    skipped = []
     for provider, deep_model, quick_model in providers:
-        # Grok budget: skip the call once today's allowance for this plan is used up.
         if provider == 'xai' and not grok_allowed(plan):
-            reason = f'سقف امروز ({GROK_CALLS.get(plan, 0)} تماس برای {plan}) پر شده است'
-            failures.append((provider, 'Budget', reason))
-            notify('⏭ Grok: سقف امروز پر شد', reason + '؛ Grok صدا زده نشد.', 'default', 'hourglass')
-            add_substitute(all_providers, providers)
+            # Budget reached: Grok is not called. Gemini/OpenAI keep the run going.
+            skipped.append('xai')
+            notify('⏭ Grok: سقف امروز پر شد',
+                   f'سقف {GROK_RUNS_PER_DAY.get(plan, 0)} اجرا برای پلن {plan} امروز پر شده است. Grok صدا زده نشد.',
+                   'default', 'hourglass')
             continue
         # Gemini via the gateway is driven through the package's OpenAI-compatible client.
         sdk_provider = 'openai' if (provider == 'google' and GEMINI_GATEWAY) else provider
@@ -603,8 +592,6 @@ def main():
             notify(f'⚠️ {ENGINE_NAMES[provider]} اجرا نشد | {asset}',
                    f'مدل: {deep_model}\nعلت: {reason}\nتلاش با موتور بعدی در همین ران (در صورت وجود).',
                    'high', 'warning')
-            if provider == 'xai':
-                add_substitute(all_providers, providers)
             continue
         finally:
             if sdk_provider != provider:
@@ -681,74 +668,46 @@ def main():
     score = max(0, 100 - len(flags))
     rank = ('🥇 GOLD SIGNAL' if score >= 80 else '🟢 SEMI SAFE' if score >= 60
             else '🟡 HIGH CAUTION' if score >= 50 else '🔴 RISKY SIGNAL')
-    side_fa = {'BUY': '🟢 خرید (BUY)', 'SELL': '🔴 فروش (SELL)',
-               'HOLD': '🟡 خنثی/انتظار (HOLD)'}[side]
 
-    # English levels for the trader; Persian notes follow in the analysis part.
-    if side == 'HOLD':
-        levels = (f"📍 Reference price: {quote['price']:.5f}\n"
-                  '⛔ Levels: neutral direction, no entry is issued.')
-    elif live and band_ok:
+    # Levels: English figures for the trader (the card shows them in Persian labels).
+    levels = None
+    if side != 'HOLD' and live and band_ok:
         entry = quote['ask'] if side == 'BUY' else quote['bid']
-        # ATR-based risk. TP1=1.5R, TP2=2.5R. A tight floor keeps the stop from collapsing on flat bars.
+        # ATR-based risk. TP1=1.5R, TP2=2.5R. A target plan, not a profit guarantee.
         risk = max(quote['atr'], entry * 0.0005)
-        half_zone = quote['atr'] * ZONE_ATR_FRACTION
-        zone_low, zone_high = entry - half_zone, entry + half_zone
         if side == 'BUY':
             sl, tp1, tp2 = entry - risk, entry + 1.5 * risk, entry + 2.5 * risk
         else:
             sl, tp1, tp2 = entry + risk, entry - 1.5 * risk, entry - 2.5 * risk
-        levels = (f'🎯 Entry zone: {zone_low:.5f} – {zone_high:.5f}\n'
-                  f'📌 Entry: {entry:.5f}\n'
-                  f'🛑 Stop Loss: {sl:.5f}  |  1R\n'
-                  f'🥇 TP1: {tp1:.5f}  |  RR 1:1.5\n'
-                  f'🥈 TP2: {tp2:.5f}  |  RR 1:2.5')
-    elif not band_ok:
-        levels = f'⛔ Entry: not confirmed. {band_msg}'
-    else:
-        levels = '⛔ Entry: market closed or data stale, no entry is issued.'
+        levels = {'entry': entry, 'sl': sl, 'tp1': tp1, 'tp2': tp2}
 
-    flags_text = '\n'.join(f'🔻 {flag} (-1)' for flag in flags) if flags else '✅ فلگ قرمز شناسایی نشد'
-    stamp_text = quote['stamp'].strftime('%Y-%m-%d %H:%M:%S UTC')
-    tehran_text = quote['stamp'].astimezone(TEHRAN).strftime('%H:%M:%S')
-    notes = agent_notes(final_text)
-    notes_text = '\n'.join(f'• {n}' for n in notes) if notes else '• یادداشت تحلیلی در متن مدل پیدا نشد.'
-    head = (
-        f'{BAR}\n🚨 {label} | {symbol}\n{BAR}\n'
-        f'{rank}  |  امتیاز: {score}/100\n\n'
-        f'🧭 جهت: {side_fa}\n⏱ تایم‌فریم: {timeframe}\n'
-        f'🕒 زمان آخرین تیک: {stamp_text} | ساعت تهران: {tehran_text}\n'
-        f"📡 عمر داده: {int(quote['age'])} ثانیه | وضعیت بازار: {quote['state']}\n"
-        f"🏦 منبع قیمت: {quote['source']} | Bid: {quote['bid']:.5f} | Ask: {quote['ask']:.5f}\n\n"
-        f'{levels}\n\n'
-        f'{BAR}\n🧠 نکات ایجنت‌ها\n{notes_text}\n\n'
-        f'🚩 کنترل ریسک ({len(flags)} فلگ قرمز)\n{flags_text}\n\n'
-        f'{BAR}\n🧠 تحلیل TradingAgents\n'
-    )
-    tail = ('\n\n⚠️ امتیاز فقط ۱۰۰ منهای تعداد فلگ‌های قرمز است؛ احتمال برد نیست.\n'
-            '🤖 Powered by TradingAgents | پژوهشی، بدون اجرای سفارش')
-    # ntfy caps one message near 4 KB. The main signal keeps head/levels/flags intact;
-    # whatever does not fit in the analysis part continues in numbered follow-up pushes.
-    room = 3600 - len(head.encode('utf-8')) - len(tail.encode('utf-8'))
-    raw_analysis = analysis.encode('utf-8')
-    main_bytes = take_safe(raw_analysis, max(room, 400))
-    if len(main_bytes) < len(raw_analysis):
-        nl = main_bytes[:-1].rfind(b'\n')
-        if nl > max(room, 400) // 2:
-            main_bytes = main_bytes[:nl + 1]
-    main_part = main_bytes.decode('utf-8', 'ignore')
-    rest_parts = split_rest(raw_analysis, len(main_bytes))
-    signal = head + main_part + tail
-    deliveries = [notify(f'{rank} | {asset} | {score}/100', signal,
+    # One line per engine: its own rating and its first expert note (no extra model call).
+    agents = []
+    for r in results:
+        first = (agent_notes(r['text'], 1) or [''])[0]
+        agents.append({'engine': r['provider'], 'name': ENGINE_NAMES[r['provider']],
+                       'side': r['side'], 'ok': True, 'opinion': first})
+    for name, _kind, reason in failures:
+        agents.append({'engine': name, 'name': ENGINE_NAMES[name], 'ok': False, 'error': reason})
+    for name in skipped:
+        agents.append({'engine': name, 'name': ENGINE_NAMES[name], 'ok': False, 'error': 'سقف امروز'})
+
+    # Debate table: bull / bear / judge taken from the judge's notes (first three lines).
+    notes_all = agent_notes(final_text, 3)
+    debate = []
+    if notes_all:
+        roles = ['🐂 گاو', '🐻 خرس', '⚖️ داور']
+        debate = [{'role': roles[i], 'point': n} for i, n in enumerate(notes_all[:3])]
+
+    card = build_card(asset, label, timeframe, side, score, rank, levels, agents, debate,
+                      quote['stamp'].astimezone(TEHRAN).strftime('%H:%M:%S'),
+                      quote['source'])
+    deliveries = [notify(f'{rank} | {asset} | {score}/100', card,
                          'high' if score < 60 else 'default',
                          'warning' if score < 60 else 'chart_with_upwards_trend')]
-    print(signal)
-    total_parts = 1 + len(rest_parts)
-    for index, part in enumerate(rest_parts, start=2):
-        deliveries.append(notify(f'{rank} | {asset} | ادامهٔ تحلیل {index}/{total_parts}',
-                                 part, 'default', 'page_facing_up'))
-        print('\n--- ادامهٔ تحلیل (%d/%d) ---\n%s' % (index, total_parts, part))
+    print(card)
     delivered = sum(1 for ok in deliveries if ok)
+    total_parts = 1
 
     elapsed = round(time.monotonic() - started, 1)
     tried = {r['provider'] for r in results} | {f[0] for f in failures}
@@ -768,7 +727,6 @@ def main():
         f'⌛ کل زمان گردش‌کار تا انتشار: {elapsed} ثانیه\n'
         '🧩 Agentهای درخواستی از TradingAgents: Market و News\n'
         f'📨 تحویل اعلان ntfy: {delivered} از {total_parts} پیام\n'
-        f' حجم تحلیل: {len(raw_analysis)} بایت در {total_parts} بخش\n'
         f'{BAR}'
     )
     notify(f'📊 گزارش اجرای AI | {asset}', provider_report, 'default', 'bar_chart')
