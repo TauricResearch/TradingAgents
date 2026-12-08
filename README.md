@@ -127,6 +127,11 @@ and answers; it does not place trades.
 
 To report an issue or open a pull request, see [CONTRIBUTING.md](CONTRIBUTING.md); to report a security problem, [SECURITY.md](SECURITY.md).
 
+## Web interface
+
+Run `tradingagents web` to open the local research interface. See [docs/web.md](docs/web.md) for
+development and production commands, model setup, and WSL2 browser access.
+
 ## Citation
 
 ```bibtex
