@@ -96,7 +96,8 @@ def build_card(asset, label, timeframe, side, score, rank, levels, agents, debat
     if mode_note:
         lines.append(short(mode_note, 120))
 
-    card = '\n'.join(lines)
+    # One blank line between every line of the card, for readability on phones.
+    card = '\n\n'.join(line for line in lines if line != '')
     if len(card) > MAX_CHARS:
         card = card[:MAX_CHARS - 2].rstrip() + ' …'
     return card
