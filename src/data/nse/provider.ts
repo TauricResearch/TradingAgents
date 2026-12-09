@@ -2,9 +2,10 @@
 
 import { z } from "zod";
 import { addDays, dayOf, daysBetween, isCalendarDate } from "../../contracts/index.js";
-import type { Call, DailyBar, DailyBars, DataProvider, Quote, QuoteBatch } from "../capabilities.js";
+import type { Call, DailyBar, DailyBars, DataProvider, Quote } from "../capabilities.js";
 import { DataError } from "../errors.js";
 import type { ExchangeTool } from "../exchange-mcp.js";
+import { cachedHistory, exchangeQuote, indiaTime, minutes, quoteBatch } from "../indian-market.js";
 import { parseInstrument } from "../instrument-key.js";
 
 export type NseSettings = { quoteUrl: string; historyUrl: string };
@@ -19,7 +20,7 @@ export function nseSettings(env: NodeJS.ProcessEnv): NseSettings | undefined {
 
 const QUOTE = "NSE CM Market MCP";
 const HISTORY = "NSE Bhavcopy MCP";
-const INDIA_OFFSET = 330 * 60_000;
+
 const number = z
   .union([z.number(), z.string().trim().min(1)])
   .transform(Number)
@@ -61,23 +62,6 @@ function instrument(code: string) {
   return { key: `XNSE:${code}`, venue: "XNSE", currency: "INR" };
 }
 
-function indiaTime(timestamp: Date): Date {
-  return new Date(timestamp.getTime() + INDIA_OFFSET);
-}
-
-function minutes(local: Date): number {
-  return local.getUTCHours() * 60 + local.getUTCMinutes();
-}
-
-function quotedAt(value: string | number): Date {
-  if (typeof value === "number") return new Date(value * 1_000);
-  const hasZone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(value);
-  const time = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?$/i;
-  return time.test(value) && isCalendarDate(value.slice(0, 10))
-    ? new Date(hasZone ? value : `${value}+05:30`)
-    : new Date(Number.NaN);
-}
-
 export function nseProviders(settings: NseSettings, callTool: ExchangeTool, now: () => Date) {
   async function quote(key: string, call?: Call): Promise<Quote> {
     const code = ticker(key, QUOTE);
@@ -85,48 +69,18 @@ export function nseProviders(settings: NseSettings, callTool: ExchangeTool, now:
       const { stock } = stockQuote.parse(
         await callTool(settings.quoteUrl, "cm_get_stock_quote", { symbol: code }, call?.signal),
       );
-      const time = quotedAt(stock.latestTimestamp);
-      const current = now();
-      const local = indiaTime(current);
-      const weekday = local.getUTCDay();
-      const minute = minutes(local);
-      const trading = weekday > 0 && weekday < 6 && minute >= 555 && minute <= 930;
-      const age = current.getTime() - time.getTime();
-      if (
-        stock.symbol !== code ||
-        !Number.isFinite(age) ||
-        age < 0 ||
-        age > (trading ? 900_000 : 345_600_000)
-      ) {
-        throw new Error("NSE quote is stale, invalid or for another listing");
-      }
-      return {
-        instrument: instrument(code),
-        price: stock.lastTradedPrice,
-        price_basis: "unadjusted",
-        price_time: time.toISOString(),
-        session_date: dayOf(indiaTime(time)),
-        quote_kind: trading ? "delayed" : "last_session",
-      };
+      if (stock.symbol !== code) throw new Error("NSE returned another listing");
+      return exchangeQuote(`XNSE:${code}`, stock.lastTradedPrice, stock.latestTimestamp, now());
     } catch {
       throw new DataError("unavailable", "NSE could not supply a valid current quote", { source: QUOTE });
     }
   }
 
-  async function many(keys: readonly string[], call?: Call): Promise<QuoteBatch> {
-    const answers = await Promise.allSettled(keys.map((key) => quote(key, call)));
-    const batch: QuoteBatch = { quotes: [], errors: [] };
-    for (const [index, answer] of answers.entries()) {
-      const key = keys[index] as string;
-      if (answer.status === "fulfilled") batch.quotes.push({ instrument: key, quote: answer.value });
-      else if (answer.reason instanceof DataError)
-        batch.errors.push({ instrument: key, message: answer.reason.message, kind: answer.reason.kind });
-      else throw answer.reason;
-    }
-    return batch;
-  }
-
-  async function daily(key: string, window: { from: string; to: string }, call?: Call): Promise<DailyBars> {
+  async function readHistory(
+    key: string,
+    window: { from: string; to: string },
+    call?: Call,
+  ): Promise<DailyBars> {
     const code = ticker(key, HISTORY);
     const local = indiaTime(now());
     const today = dayOf(local);
@@ -194,8 +148,12 @@ export function nseProviders(settings: NseSettings, callTool: ExchangeTool, now:
     }
   }
 
+  const daily = cachedHistory(readHistory, now);
   return {
-    nseQuote: { name: QUOTE, capabilities: { quotes: { quote, many } } } satisfies DataProvider,
+    nseQuote: {
+      name: QUOTE,
+      capabilities: { quotes: { quote, many: (keys, call) => quoteBatch(quote, keys, call) } },
+    } satisfies DataProvider,
     nseHistory: {
       name: HISTORY,
       capabilities: {

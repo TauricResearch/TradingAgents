@@ -56,3 +56,14 @@ The quote and history tools accept an exchange key such as `XNSE:RELIANCE` or
 the familiar `RELIANCE.NS` spelling. For an enabled NSE listing, Yahoo supplies
 the fallback when NSE cannot answer. The tool result identifies its source and
 whether the history is unadjusted (Bhavcopy) or adjusted (Yahoo).
+
+## BSE market data
+
+Set `TRADINGAGENTS_BSE_MCP_QUOTE_URL` to a running BSE MCP bridge to read quote
+snapshots by scrip code or symbol. For a configured BSE gateway, set
+`TRADINGAGENTS_BSE_DATA_URL` and, if required, `TRADINGAGENTS_BSE_DATA_TOKEN`.
+The gateway takes precedence and serves both quote and history requests. Its
+`GET /quote?symbol=500325` response supplies the symbol, exchange, price, and
+observation timestamp. Its `GET /history?symbol=500325&start=YYYY-MM-DD&end=YYYY-MM-DD`
+response supplies the symbol, exchange, price basis, and dated OHLCV rows.
+Exchange history uses a five-minute cache.

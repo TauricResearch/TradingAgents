@@ -17,7 +17,7 @@ import {
   type Sourced,
 } from "./capabilities.js";
 import { DataError, type DataErrorKind, LISTING_STATE_CODES } from "./errors.js";
-import { isNseInstrument } from "./nse/provider.js";
+import { parseInstrument } from "./instrument-key.js";
 import { type ProviderName, ROUTES } from "./routes.js";
 
 /** Kinds after which the next provider is asked. */
@@ -113,13 +113,18 @@ function chained(capability: Capability, chain: readonly Link[], keyFix: KeyFix 
           capability === "quotes" &&
           method === "many" &&
           Array.isArray(keys) &&
-          chain.some((link) => link.name === "nseQuote")
+          chain.some((link) => exchangeOf(link))
         ) {
-          const nse = keys.filter(isNseInstrument);
-          const others = keys.filter((key) => !isNseInstrument(key));
-          if (nse.length && others.length) {
+          const grouped = new Map<string, string[]>();
+          for (const key of keys) {
+            const venue = venueOf(key);
+            const group = grouped.get(venue) ?? [];
+            group.push(key);
+            grouped.set(venue, group);
+          }
+          if (grouped.size > 1) {
             return mixedQuotes(
-              [nse, others],
+              [...grouped.values()],
               (group) =>
                 call(capability, chain, method, [group, ...args.slice(1)], keyFix) as Promise<
                   Sourced<QuoteBatch>
@@ -175,16 +180,29 @@ async function mixedQuotes(
   };
 }
 
+function exchangeOf(link: Link): string | undefined {
+  if (link.name === "bse") return "XBOM";
+  if (link.name === "nseQuote" || link.name === "nseHistory") return "XNSE";
+  return undefined;
+}
+
+function venueOf(key: unknown): string {
+  if (typeof key !== "string") return "";
+  const { kind, id } = parseInstrument(key);
+  if (kind === "security" && /^(XBOM|XNSE):/.test(id)) return id.slice(0, 4);
+  return "";
+}
+
 function servingLinks(chain: readonly Link[], method: string, input: unknown): Link[] {
   const serving = chain.filter((link) => link.implementation[method]);
-  const hasNse = serving.some((link) => link.name === "nseQuote" || link.name === "nseHistory");
-  if (!hasNse) return serving;
-  const keys: unknown[] = Array.isArray(input) ? input : [input];
-  const nseKeys = keys.filter((key) => typeof key === "string" && isNseInstrument(key));
-  if (!nseKeys.length)
-    return serving.filter((link) => link.name !== "nseQuote" && link.name !== "nseHistory");
-  if (nseKeys.length === keys.length) return serving.filter((link) => link.name !== "tauric");
-  return serving;
+  if (!serving.some(exchangeOf)) return serving;
+  const keys = Array.isArray(input) ? input : [input];
+  const exchange =
+    keys.length && keys.every((key) => venueOf(key) === venueOf(keys[0])) ? venueOf(keys[0]) : "";
+  const primary = serving.find((link) => exchange && exchangeOf(link) === exchange);
+  return primary
+    ? serving.filter((link) => link === primary || link.name === "yahoo")
+    : serving.filter((link) => !exchangeOf(link));
 }
 
 async function call(

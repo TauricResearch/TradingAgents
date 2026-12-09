@@ -26,6 +26,7 @@ import {
   type SamplingSettings,
 } from "../contracts/index.js";
 import { KEYS, type Limits } from "../contracts/limits.js";
+import { type BseSettings, bseSettings } from "../data/bse/provider.js";
 import { type NseSettings, nseSettings } from "../data/nse/provider.js";
 import { UnsafeFileError, writePrivate } from "../store/index.js";
 import { type CredentialName, credentialKey, readCredentials, writeCredentials } from "./credentials.js";
@@ -89,6 +90,7 @@ export type Settings = {
   namedBy?: string;
   tauricKey?: string;
   nse?: NseSettings;
+  bse?: BseSettings;
   /** Whether sessions are copied to Tauric. Off unless set on; an unreadable value is off. */
   sync: boolean;
   /** Whether sync was set at all (on or off); until it is, an interactive run asks. */
@@ -160,6 +162,7 @@ export async function loadSettings(
   // Tauric's key serves its data as well as its model.
   const tauricKey = hostedKeys.tauric;
   const nse = nseSettings(env);
+  const bse = bseSettings(env);
 
   // "provider-default" leaves it to the provider, over a level the file sets.
   const reasoningSetting = flags.reasoning ?? file.reasoning;
@@ -305,6 +308,7 @@ export async function loadSettings(
           : {}),
     ...(tauricKey ? { tauricKey } : {}),
     ...(nse ? { nse } : {}),
+    ...(bse ? { bse } : {}),
     sync,
     syncAsked,
     keys,

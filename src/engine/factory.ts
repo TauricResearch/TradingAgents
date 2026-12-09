@@ -18,6 +18,7 @@ import {
   type RouteName,
 } from "../contracts/index.js";
 import { DEFAULT_LIMITS, type Limits, MODEL, SYNC } from "../contracts/limits.js";
+import { type BseSettings, bseProvider } from "../data/bse/provider.js";
 import type { Capability, DailyBars, PriceHistory } from "../data/capabilities.js";
 import { DataError } from "../data/errors.js";
 import { exchangeTool } from "../data/exchange-mcp.js";
@@ -46,6 +47,7 @@ type EngineSettings = {
   limits?: Limits;
   tauricKey?: string;
   nse?: NseSettings;
+  bse?: BseSettings;
   version: string;
   /** The clock turns are dated by (tests fix it). */
   today?: Date;
@@ -262,7 +264,7 @@ export function createEngine(settings: EngineSettings): Engine {
 
 /** The providers a setup has: Tauric with a key; Yahoo and Polymarket need none. */
 export function dataProviders(
-  settings: Pick<EngineSettings, "tauricKey" | "fetch" | "nse">,
+  settings: Pick<EngineSettings, "tauricKey" | "fetch" | "nse" | "bse">,
   clock: Clock = () => new Date(),
 ): Providers {
   return {
@@ -275,6 +277,9 @@ export function dataProviders(
             }),
           ),
         }
+      : {}),
+    ...(settings.bse
+      ? { bse: bseProvider(settings.bse, exchangeTool(settings.fetch), settings.fetch ?? fetch, clock) }
       : {}),
     ...(settings.nse ? nseProviders(settings.nse, exchangeTool(settings.fetch), clock) : {}),
     yahoo: yahooProvider({ now: clock, ...(settings.fetch ? { fetch: settings.fetch } : {}) }),

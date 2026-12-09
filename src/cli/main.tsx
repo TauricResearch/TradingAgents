@@ -257,6 +257,7 @@ async function main(argv: string[]): Promise<number> {
         model,
         limits: chosen.limits,
         ...(chosen.tauricKey ? { tauricKey: chosen.tauricKey } : {}),
+        ...(chosen.bse ? { bse: chosen.bse } : {}),
         ...(chosen.nse ? { nse: chosen.nse } : {}),
         version: VERSION,
         contextWindow: context.window,
