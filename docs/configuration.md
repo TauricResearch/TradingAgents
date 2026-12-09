@@ -75,3 +75,15 @@ metadata and daily NAVs from MFAPI at `https://api.mfapi.in/mf/`. They work
 without an API key. A historical `as_of` date limits the NAV observations used
 for valuation and returns. The scheme description comes from the current
 directory.
+
+To run the community BSE MCP bridge locally, install its pinned packages from
+the repository root and start the launcher in a separate terminal.
+
+```sh
+npm install --prefix .tradex/bse-mcp --save-exact --ignore-scripts nse-bse-mcp@0.1.5 nse-bse-api@0.1.3
+node scripts/start-bse-mcp.mjs
+```
+
+Set `TRADINGAGENTS_BSE_MCP_QUOTE_URL=http://127.0.0.1:3000/mcp` in the shell
+that starts TradingAgents. The launcher preserves the scrip code and exchange
+timestamp for quote validation.
