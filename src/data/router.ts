@@ -38,6 +38,7 @@ const BATCHES: ReadonlySet<string> = new Set(["quotes.many"]);
 
 /** Each capability's name as a sentence starts it. */
 export const CAPABILITY_LABELS: { readonly [Name in Capability]: string } = {
+  mutualFunds: "Indian mutual funds",
   quotes: "Quotes",
   priceHistory: "Price history",
   statements: "Financial statements",

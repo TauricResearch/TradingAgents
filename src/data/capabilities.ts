@@ -840,7 +840,10 @@ export interface PredictionMarkets {
 
 // The whole set --------------------------------------------------------------------------------
 
+import type { MutualFunds } from "./mutual-funds.js";
+
 export type Capabilities = {
+  mutualFunds: MutualFunds;
   quotes: Quotes;
   priceHistory: PriceHistory;
   statements: Statements;
@@ -876,6 +879,7 @@ export const METHODS: { readonly [Name in Capability]: readonly (keyof Capabilit
   instruments: ["search"],
   markets: ["view"],
   predictionMarkets: ["search"],
+  mutualFunds: ["search", "details"],
 };
 
 /** A capability as a provider implements it: the same methods, answering the data alone (the router adds the rest). */

@@ -22,6 +22,7 @@ import { type BseSettings, bseProvider } from "../data/bse/provider.js";
 import type { Capability, DailyBars, PriceHistory } from "../data/capabilities.js";
 import { DataError } from "../data/errors.js";
 import { exchangeTool } from "../data/exchange-mcp.js";
+import { mutualFundProvider } from "../data/mutual-funds.js";
 import { type NseSettings, nseProviders } from "../data/nse/provider.js";
 import { PolymarketClient } from "../data/polymarket/client.js";
 import { polymarketProvider } from "../data/polymarket/provider.js";
@@ -282,6 +283,7 @@ export function dataProviders(
       ? { bse: bseProvider(settings.bse, exchangeTool(settings.fetch), settings.fetch ?? fetch, clock) }
       : {}),
     ...(settings.nse ? nseProviders(settings.nse, exchangeTool(settings.fetch), clock) : {}),
+    mfapi: mutualFundProvider(settings.fetch),
     yahoo: yahooProvider({ now: clock, ...(settings.fetch ? { fetch: settings.fetch } : {}) }),
     polymarket: polymarketProvider(new PolymarketClient(settings.fetch ?? fetch)),
   };

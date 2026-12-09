@@ -67,3 +67,11 @@ The gateway takes precedence and serves both quote and history requests. Its
 observation timestamp. Its `GET /history?symbol=500325&start=YYYY-MM-DD&end=YYYY-MM-DD`
 response supplies the symbol, exchange, price basis, and dated OHLCV rows.
 Exchange history uses a five-minute cache.
+
+## Indian mutual funds
+
+The research tools `indian_fund_search` and `indian_fund_details` read scheme
+metadata and daily NAVs from MFAPI at `https://api.mfapi.in/mf/`. They work
+without an API key. A historical `as_of` date limits the NAV observations used
+for valuation and returns. The scheme description comes from the current
+directory.

@@ -8,6 +8,7 @@ import { estimatesTool, ownershipTool, profileTool } from "./company.js";
 import { corporateActionsTool } from "./corporate-actions.js";
 import { correlationTool } from "./correlation.js";
 import { filingSectionTool, filingsTool } from "./filings.js";
+import { fundDetailsTool, fundSearchTool } from "./indian-funds.js";
 import { indicatorsTool } from "./indicators.js";
 import { findInstrumentTool } from "./instruments.js";
 import { macroSeriesTool } from "./macro.js";
@@ -35,6 +36,12 @@ type DataToolEntry = {
 
 /** The data tools: every one is offered, whichever sources serve it. */
 export const DATA_TOOLS: readonly DataToolEntry[] = [
+  { name: "indian_fund_search", capability: "mutualFunds", make: (data) => fundSearchTool(data.mutualFunds) },
+  {
+    name: "indian_fund_details",
+    capability: "mutualFunds",
+    make: (data) => fundDetailsTool(data.mutualFunds),
+  },
   { name: "quote", capability: "quotes", make: (data) => quoteTool(data.quotes) },
   {
     name: "price_history",
