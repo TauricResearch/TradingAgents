@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { z } from "zod";
-import { isCalendarDate } from "../contracts/index.js";
+import { dayOf, daysBetween, isCalendarDate } from "../contracts/index.js";
 import type { Call, DataProvider, Sourced } from "./capabilities.js";
 import { DataError } from "./errors.js";
 
@@ -25,6 +25,14 @@ export const fundDetails = z.object({
   history_bars_available: z.number(),
   nav_series: z.array(point),
   source_url: z.string(),
+  provenance: z.record(
+    z.string(),
+    z.object({
+      source: z.string(),
+      observed_on: z.string(),
+      status: z.enum(["missing", "available", "stale", "unverified"]),
+    }),
+  ),
 });
 export interface MutualFunds {
   search(query: string, limit: number, call?: Call): Promise<Sourced<z.infer<typeof scheme>[]>>;
@@ -54,7 +62,10 @@ function navValue(raw: unknown): number | null {
   const value = Number(raw);
   return Number.isFinite(value) && value > 0 ? value : null;
 }
-export function mutualFundProvider(fetchImpl: typeof fetch = fetch): DataProvider {
+export function mutualFundProvider(
+  fetchImpl: typeof fetch = fetch,
+  now: () => Date = () => new Date(),
+): DataProvider {
   async function read<T>(url: URL, schema: z.ZodType<T>, call?: Call): Promise<T> {
     try {
       const timeout = AbortSignal.timeout(10_000);
@@ -104,6 +115,14 @@ export function mutualFundProvider(fetchImpl: typeof fetch = fetch): DataProvide
       const rate = past === null ? null : ((nav / past) ** (offset > 250 ? 250 / offset : 1) - 1) * 100;
       returns[period] = rate !== null && Number.isFinite(rate) ? Number(rate.toFixed(2)) : null;
     }
+    const age = daysBetween(latest.day, asOf ?? dayOf(now()));
+    const observedStatus = age < 0 ? "unverified" : age > 10 ? "stale" : "available";
+    const observation = (value: number | null) =>
+      ({
+        source: url.href,
+        observed_on: latest.day,
+        status: value === null ? ("missing" as const) : observedStatus,
+      }) as const;
     const recent = rows.slice(0, 1250).reverse();
     const sampled =
       recent.length <= 500
@@ -130,6 +149,12 @@ export function mutualFundProvider(fetchImpl: typeof fetch = fetch): DataProvide
         return value === null ? [] : [{ date: row.date, nav: value }];
       }),
       source_url: url.href,
+      provenance: {
+        latest_nav: observation(nav),
+        ...Object.fromEntries(
+          Object.entries(returns).map(([period, value]) => [`return_${period}`, observation(value)]),
+        ),
+      },
     };
   }
   return { name: SOURCE, capabilities: { mutualFunds: { search, details } } };

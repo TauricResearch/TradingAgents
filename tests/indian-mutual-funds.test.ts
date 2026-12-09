@@ -49,4 +49,6 @@ test("historical fund details use only published NAV rows through the requested 
   assert.equal(payload.returns_cagr["1Y"], null);
   assert.equal(payload.nav_series.length, 22);
   assert.equal(payload.expense_ratio, null);
+  assert.equal(payload.provenance.latest_nav.status, "available");
+  assert.equal(payload.provenance.return_1Y.status, "missing");
 });

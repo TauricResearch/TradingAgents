@@ -283,7 +283,7 @@ export function dataProviders(
       ? { bse: bseProvider(settings.bse, exchangeTool(settings.fetch), settings.fetch ?? fetch, clock) }
       : {}),
     ...(settings.nse ? nseProviders(settings.nse, exchangeTool(settings.fetch), clock) : {}),
-    mfapi: mutualFundProvider(settings.fetch),
+    mfapi: mutualFundProvider(settings.fetch, clock),
     yahoo: yahooProvider({ now: clock, ...(settings.fetch ? { fetch: settings.fetch } : {}) }),
     polymarket: polymarketProvider(new PolymarketClient(settings.fetch ?? fetch)),
   };
