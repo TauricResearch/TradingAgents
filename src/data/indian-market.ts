@@ -21,7 +21,7 @@ function quotedAt(value: string | number): Date {
     : new Date(Number.NaN);
 }
 
-export function exchangeQuote(key: string, price: number, timestamp: string | number, current: Date): Quote {
+export function exchangeQuote(key: string, price: number, timestamp: string | number, current: Date) {
   const time = quotedAt(timestamp);
   const local = indiaTime(current);
   const weekday = local.getUTCDay();

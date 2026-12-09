@@ -16,6 +16,7 @@ import { addDays, errorText } from "../../contracts/index.js";
 import { REQUEST_MS } from "../../contracts/limits.js";
 import type { Call, DailyBar, DailyBars, DataProvider, Instrument, Quote } from "../capabilities.js";
 import { DataError } from "../errors.js";
+import { exchangeQuote } from "../indian-market.js";
 import { parseInstrument } from "../instrument-key.js";
 
 const NAME = "Yahoo";
@@ -129,6 +130,26 @@ export function yahooProvider(
     if (!answer) throw new DataError("no_data", `Yahoo has no quote for ${symbol}`, { source: NAME });
     if (!listing.venues.includes(answer.exchange ?? "")) throw elsewhere(symbol, answer.fullExchangeName);
     verifyIndianSymbol(listing.yahoo, answer.symbol);
+    if (/\.(NS|BO)$/.test(listing.yahoo)) {
+      try {
+        const snapshot = exchangeQuote(
+          parseInstrument(symbol).id,
+          answer.regularMarketPrice ?? Number.NaN,
+          (answer.regularMarketTime?.getTime() ?? Number.NaN) / 1000,
+          now(),
+        );
+        return {
+          ...quote(answer),
+          price_time: snapshot.price_time,
+          quote_kind: snapshot.quote_kind,
+          session_date: snapshot.session_date,
+        };
+      } catch {
+        throw new DataError("no_data", "Yahoo has no fresh, timestamped price for this Indian listing", {
+          source: NAME,
+        });
+      }
+    }
     return quote(answer);
   };
   return {

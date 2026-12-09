@@ -64,10 +64,17 @@ test("prefer a fresh NSE quote and route stale NSE quotes to Yahoo", async () =>
     now,
   );
   const yahoo = yahooProvider({
+    now,
     client: {
       async quote(symbol) {
         calls.push(symbol);
-        return { symbol, exchange: "NSI", currency: "INR", regularMarketPrice: 124 };
+        return {
+          symbol,
+          exchange: "NSI",
+          currency: "INR",
+          regularMarketPrice: 124,
+          regularMarketTime: now(),
+        };
       },
       async chart() {
         throw new Error("No history needed");
@@ -131,10 +138,17 @@ test("a mixed quote batch preserves the NSE and US fallback chains", async () =>
     now,
   );
   const yahoo = yahooProvider({
+    now,
     client: {
       async quote(symbol) {
         assert.equal(symbol, "RELIANCE.NS");
-        return { symbol, exchange: "NSI", currency: "INR", regularMarketPrice: 124 };
+        return {
+          symbol,
+          exchange: "NSI",
+          currency: "INR",
+          regularMarketPrice: 124,
+          regularMarketTime: now(),
+        };
       },
       async chart() {
         throw new Error("No history needed");
