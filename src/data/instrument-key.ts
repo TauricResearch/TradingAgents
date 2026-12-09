@@ -12,6 +12,18 @@ type InstrumentKind = (typeof INSTRUMENT_KINDS)[number];
 /** A key read into its kind and the identifier within that kind. */
 type ParsedInstrument = { kind: InstrumentKind; id: string };
 
+const INDIAN_LISTING_ALIASES: Readonly<Record<string, string>> = {
+  NS: "XNSE",
+  BO: "XBOM",
+};
+
+/** Canonicalize Yahoo-style Indian symbols to their explicit exchange keys. */
+function securityId(value: string): string {
+  const symbol = value.toUpperCase();
+  const alias = /^([A-Z0-9][A-Z0-9.&_-]{0,14})\.(NS|BO)$/.exec(symbol);
+  return alias?.[2] ? `${INDIAN_LISTING_ALIASES[alias[2]]}:${alias[1]}` : symbol;
+}
+
 /**
  * The kind and identifier a key names: a bare ticker is a security; a future's continuous series and
  * its family name the same contract root ("future:XNYM:CL/continuous" and "future:XNYM:CL").
@@ -20,8 +32,9 @@ export function parseInstrument(key: string): ParsedInstrument {
   const typed = /^([a-z]+):(.+)$/i.exec(key.trim());
   const kind = typed?.[1]?.toLowerCase() as InstrumentKind | undefined;
   if (!typed || !kind || !INSTRUMENT_KINDS.includes(kind))
-    return { kind: "security", id: key.trim().toUpperCase() };
+    return { kind: "security", id: securityId(key.trim()) };
   const id = typed[2] as string;
+  if (kind === "security") return { kind, id: securityId(id) };
   if (kind === "series") return { kind, id: id.toLowerCase() };
   if (kind === "future") return { kind, id: id.replace(/\/continuous$/i, "").toUpperCase() };
   return { kind, id: id.toUpperCase() };
@@ -42,6 +55,9 @@ export function isInstrumentKey(key: string): boolean {
   const parsed = parseInstrument(key);
   if (prefixed && parsed.kind === "security" && !/^security:/i.test(key.trim())) return false;
   if (parsed.kind === "future" && /\/(?!continuous$)/i.test(key)) return false;
+  if (parsed.kind === "security" && /^(XNSE|XBOM):/.test(parsed.id)) {
+    return /^(XNSE|XBOM):[A-Z0-9][A-Z0-9.&_-]{0,14}$/.test(parsed.id);
+  }
   return IDENTIFIERS[parsed.kind].test(parsed.id);
 }
 

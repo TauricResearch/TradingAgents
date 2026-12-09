@@ -117,6 +117,7 @@ export function yahooProvider(
     );
     if (!listing.venues.includes(answer.meta.exchangeName ?? ""))
       throw elsewhere(symbol, answer.meta.fullExchangeName);
+    verifyIndianSymbol(listing.yahoo, answer.meta.symbol);
     return bars(answer, window, now());
   };
   const single = async (symbol: string, call?: Call): Promise<Quote> => {
@@ -127,6 +128,7 @@ export function yahooProvider(
     // An empty answer is how Yahoo says it has no such listing.
     if (!answer) throw new DataError("no_data", `Yahoo has no quote for ${symbol}`, { source: NAME });
     if (!listing.venues.includes(answer.exchange ?? "")) throw elsewhere(symbol, answer.fullExchangeName);
+    verifyIndianSymbol(listing.yahoo, answer.symbol);
     return quote(answer);
   };
   return {
@@ -217,6 +219,13 @@ function listingOf(key: string): { yahoo: string; venues: readonly string[] } {
     throw new DataError("unsupported", `Yahoo has no symbol for ${symbol}`, { source: NAME });
   }
   return { yahoo: venue.spell(code), venues: venue.venues };
+}
+
+/** Never accept data for a different scrip on the same Indian exchange. */
+function verifyIndianSymbol(expected: string, received: string): void {
+  if (/\.(NS|BO)$/.test(expected) && received.toUpperCase() !== expected) {
+    throw new DataError("unsupported", `Yahoo returned ${received} for ${expected}`, { source: NAME });
+  }
 }
 
 function elsewhere(symbol: string, venue: string | undefined): DataError {
