@@ -7,11 +7,11 @@
  */
 import type { Capability } from "./capabilities.js";
 
-export type ProviderName = "tauric" | "yahoo" | "polymarket";
+export type ProviderName = "tauric" | "yahoo" | "polymarket" | "nseQuote" | "nseHistory";
 
 export const ROUTES: { readonly [Name in Capability]: readonly ProviderName[] } = {
-  quotes: ["tauric", "yahoo"],
-  priceHistory: ["tauric", "yahoo"],
+  quotes: ["nseQuote", "tauric", "yahoo"],
+  priceHistory: ["nseHistory", "tauric", "yahoo"],
   statements: ["tauric"],
   filings: ["tauric"],
   news: ["tauric"],

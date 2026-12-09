@@ -141,3 +141,8 @@ To report an issue or open a pull request, see [CONTRIBUTING.md](CONTRIBUTING.md
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE).
+
+### NSE market data
+
+Set `TRADINGAGENTS_NSE_MCP_ENABLED=1` to enable direct NSE equity quotes and
+Bhavcopy history. See [NSE market data configuration](docs/configuration.md#nse-market-data).

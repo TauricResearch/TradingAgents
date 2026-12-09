@@ -43,3 +43,16 @@ A complete `config.json`:
 | `TRADINGAGENTS_NO_UPDATE_CHECK`                                                                   | any non-empty value turns off the check for a newer release                        |
 
 Settings come from the command line first, then the environment, then `config.json`.
+
+## NSE market data
+
+Set `TRADINGAGENTS_NSE_MCP_ENABLED=1` to enable direct NSE cash-market quotes and
+Bhavcopy daily history. The default endpoints are NSE's public Streamable HTTP
+MCP services. To override them, set `TRADINGAGENTS_NSE_MCP_QUOTE_URL` and
+`TRADINGAGENTS_NSE_MCP_HISTORY_URL`. The integration uses the MCP TypeScript SDK
+installed by `npm ci` when developing from source.
+
+The quote and history tools accept an exchange key such as `XNSE:RELIANCE` or
+the familiar `RELIANCE.NS` spelling. For an enabled NSE listing, Yahoo supplies
+the fallback when NSE cannot answer. The tool result identifies its source and
+whether the history is unadjusted (Bhavcopy) or adjusted (Yahoo).
