@@ -14,6 +14,7 @@ from tradingagents.dataflows.date_window import (
     withhold_live_profile,
 )
 from tradingagents.dataflows.errors import VendorUnavailableError
+from tradingagents.dataflows.provenance import observation
 
 logger = logging.getLogger(__name__)
 
@@ -142,6 +143,9 @@ def _enrich_from_yfinance(clean_ticker: str, fundamentals: dict[str, Any]) -> No
                 price = info.get("currentPrice") or info.get("regularMarketPrice")
                 if price:
                     fundamentals["current_price"] = float(price)
+                    fundamentals["price_observation"] = observation(
+                        f"Yahoo Finance ({sym})", price, info.get("regularMarketTime"), check_age=True
+                    )
             if "high___low" not in fundamentals or "/" not in str(
                 fundamentals.get("high___low", "")
             ):
@@ -265,6 +269,10 @@ def get_fundamentals_dict(
         raise VendorUnavailableError(f"Company {clean_ticker} not found on screener.in (HTTP 404)")
 
     # 4. Secondary fallback: Enrich any remaining missing metrics from yfinance
+    if fundamentals.get("current_price") not in (None, ""):
+        fundamentals["price_observation"] = observation(
+            "Screener.in", fundamentals["current_price"]
+        )
     _enrich_from_yfinance(clean_ticker, fundamentals)
 
     # 5. Normalize key metrics

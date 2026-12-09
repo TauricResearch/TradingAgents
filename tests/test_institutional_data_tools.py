@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
@@ -12,6 +13,50 @@ from tradingagents.dataflows.vendors.technical_consensus import compute_technica
 
 
 class TestInstitutionalDataTools:
+    def test_historical_screener_shareholding_is_withheld_without_disclosure_dates(self):
+        from tradingagents.dataflows.vendors.institutional_flow import (
+            _fetch_screener_shareholding,
+        )
+
+        assert _fetch_screener_shareholding("RELIANCE", date(2026, 6, 30)) is None
+
+    def test_quarter_end_parsing(self):
+        from tradingagents.dataflows.vendors.institutional_flow import _quarter_end
+
+        assert _quarter_end("Mar 2026") == date(2026, 3, 31)
+
+    def test_historical_nse_deals_drop_future_and_undated_rows(self):
+        from tradingagents.dataflows.vendors.institutional_flow import _fetch_nse_deals
+
+        csv = (
+            "Date,Symbol,Client Name,Buy/Sell,Quantity Traded,Trade Price / Wght. Avg. Price\n"
+            "2026-01-02,RELIANCE,Earlier Fund,BUY,10,100\n"
+            "2026-01-04,RELIANCE,Later Fund,BUY,20,110\n"
+            ",RELIANCE,Undated Fund,BUY,30,120\n"
+        )
+        response = MagicMock(status_code=200, text=csv)
+        with patch("tradingagents.dataflows.vendors.institutional_flow.requests.get", return_value=response), patch(
+            "tradingagents.dataflows.vendors.institutional_flow.pd.read_csv", wraps=pd.read_csv
+        ):
+            report = _fetch_nse_deals("RELIANCE", date(2026, 1, 3))
+        assert "Earlier Fund" in report
+        assert "Later Fund" not in report
+        assert "Undated Fund" not in report
+
+    def test_historical_flow_does_not_use_yahoo_when_screener_unavailable(self):
+        from tradingagents.dataflows.vendors.institutional_flow import get_institutional_flow
+
+        with patch(
+            "tradingagents.dataflows.vendors.institutional_flow._fetch_screener_shareholding",
+            return_value=None,
+        ), patch(
+            "tradingagents.dataflows.vendors.institutional_flow._fetch_nse_deals",
+            return_value="No dated deals.",
+        ), patch("yfinance.Ticker") as yahoo:
+            report = get_institutional_flow("RELIANCE.NS", "2026-01-03")
+        yahoo.assert_not_called()
+        assert "unavailable for this historical date" in report
+
     def test_peer_comparison_indian_mock(self):
         html_page = """
         <div id="company-info" data-warehouse-id="99999"></div>

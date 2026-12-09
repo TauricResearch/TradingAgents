@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import calendar
 import contextlib
 import io
 import logging
+import re
+from datetime import date
 
 import pandas as pd
 import requests
@@ -22,8 +25,12 @@ HEADERS = {
 }
 
 
-def _fetch_screener_shareholding(clean_ticker: str) -> str | None:
+def _fetch_screener_shareholding(clean_ticker: str, as_of_date: date | None = None) -> str | None:
     """Fetch multi-quarter FII, DII, Promoter shareholding trend from Screener.in."""
+    # Screener provides quarter labels but no disclosure/publication timestamps.
+    # Quarter end alone cannot establish when the figures became knowable.
+    if as_of_date is not None and as_of_date < date.today():
+        return None
     try:
         r = requests.get(
             f"https://www.screener.in/company/{clean_ticker}/", headers=HEADERS, timeout=10
@@ -48,9 +55,16 @@ def _fetch_screener_shareholding(clean_ticker: str) -> str | None:
             return None
 
         quarters = rows[0]
-        # Keep up to the last 6 quarters for concise display
-        col_slice = slice(-6, None) if len(quarters) > 6 else slice(1, None)
-        disp_quarters = quarters[col_slice]
+        visible_columns = list(range(max(1, len(quarters) - 6), len(quarters)))
+        if as_of_date:
+            visible_columns = [
+                index
+                for index in visible_columns
+                if index > 0 and _quarter_end(quarters[index]) <= as_of_date
+            ]
+        if not visible_columns:
+            return None
+        disp_quarters = [quarters[index] for index in visible_columns]
 
         md_lines = [
             "#### Quarterly Institutional & Ownership Trend (Screener.in):",
@@ -64,7 +78,7 @@ def _fetch_screener_shareholding(clean_ticker: str) -> str | None:
 
         for row in rows[1:]:
             cat = row[0].replace("+", "").strip()
-            vals = row[col_slice]
+            vals = [row[index] for index in visible_columns if index < len(row)]
             md_lines.append(f"| **{cat}** | " + " | ".join(vals) + " |")
             if cat.lower() == "fiis":
                 fii_row = vals
@@ -103,7 +117,16 @@ def _fetch_screener_shareholding(clean_ticker: str) -> str | None:
         return None
 
 
-def _fetch_nse_deals(clean_ticker: str) -> str:
+def _quarter_end(value: str) -> date:
+    """Parse a quarter header into its calendar quarter end."""
+    match = re.fullmatch(r"(?:Mar|Jun|Sep|Dec)\s+(\d{4})", value.strip(), re.IGNORECASE)
+    if not match:
+        return date.max
+    month = {"mar": 3, "jun": 6, "sep": 9, "dec": 12}[value.strip()[:3].lower()]
+    return date(int(match.group(1)), month, calendar.monthrange(int(match.group(1)), month)[1])
+
+
+def _fetch_nse_deals(clean_ticker: str, as_of_date: date | None = None) -> str:
     """Fetch recent single-day Bulk and Block deals from official NSE archives."""
     deals_found = []
 
@@ -116,6 +139,12 @@ def _fetch_nse_deals(clean_ticker: str) -> str:
             df = pd.read_csv(io.StringIO(bulk_r.text))
             df.columns = [c.strip() for c in df.columns]
             if "Symbol" in df.columns:
+                if as_of_date:
+                    if "Date" not in df.columns:
+                        df["Date"] = pd.NaT
+                    else:
+                        df["Date"] = pd.to_datetime(df["Date"], errors="coerce").dt.date
+                    df = df[df["Date"].notna() & (df["Date"] <= as_of_date)]
                 matches = df[df["Symbol"].astype(str).str.upper() == clean_ticker]
                 for _, row in matches.iterrows():
                     deals_found.append(
@@ -138,6 +167,12 @@ def _fetch_nse_deals(clean_ticker: str) -> str:
             df = pd.read_csv(io.StringIO(block_r.text))
             df.columns = [c.strip() for c in df.columns]
             if "Symbol" in df.columns:
+                if as_of_date:
+                    if "Date" not in df.columns:
+                        df["Date"] = pd.NaT
+                    else:
+                        df["Date"] = pd.to_datetime(df["Date"], errors="coerce").dt.date
+                    df = df[df["Date"].notna() & (df["Date"] <= as_of_date)]
                 matches = df[df["Symbol"].astype(str).str.upper() == clean_ticker]
                 for _, row in matches.iterrows():
                     deals_found.append(
@@ -172,17 +207,24 @@ def _fetch_nse_deals(clean_ticker: str) -> str:
     return "\n".join(lines)
 
 
-def get_institutional_flow(ticker: str) -> str:
+def get_institutional_flow(ticker: str, trade_date: str | None = None) -> str:
     """Retrieve institutional flow, FII/DII shareholding trends, and large block/bulk deals."""
     clean = ticker.upper().replace(".NS", "").replace(".BO", "").strip()
 
     # 1. Indian Stock Flow Analysis
-    sh_text = _fetch_screener_shareholding(clean)
+    as_of_date = date.fromisoformat(trade_date) if trade_date else None
+    sh_text = _fetch_screener_shareholding(clean, as_of_date)
+    deals_text = _fetch_nse_deals(clean, as_of_date)
     if sh_text is not None:
-        deals_text = _fetch_nse_deals(clean)
         return (
             f"### Institutional Flow & Shareholding Analysis for {clean}:\n\n"
             f"{sh_text}\n\n"
+            f"{deals_text}"
+        )
+    if as_of_date is not None and as_of_date < date.today():
+        return (
+            f"### Institutional Flow for {clean} ({as_of_date}):\n\n"
+            "- Shareholding: unavailable for this historical date because the source does not publish disclosure dates.\n"
             f"{deals_text}"
         )
 

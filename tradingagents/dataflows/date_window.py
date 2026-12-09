@@ -14,6 +14,9 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime, timedelta
 
+# Calendar days, allowing for long exchange holiday weekends.
+MAX_MARKET_DATA_AGE_DAYS = 10
+
 
 def to_utc(dt: datetime) -> datetime:
     """Normalize a datetime to UTC-aware; a naive value is assumed to be UTC."""

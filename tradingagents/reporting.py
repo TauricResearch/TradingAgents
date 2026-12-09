@@ -10,11 +10,31 @@ from datetime import datetime
 from pathlib import Path
 
 from tradingagents.agents.rating import run_rating
+from tradingagents.dataflows.vendors.indian_equities import completion_quote
 
 
 def analyst_names(keys) -> list[str]:
     """The analysts as users select them: the sentiment analyst's key is "social"."""
     return ["sentiment" if key == "social" else key for key in keys or []]
+
+
+def format_duration(seconds: float | int | str | None) -> str:
+    """Format duration into a human-readable string (e.g. '2m 15s' or '45s')."""
+    if seconds is None:
+        return ""
+    if isinstance(seconds, str):
+        return seconds
+    try:
+        sec = float(seconds)
+    except (ValueError, TypeError):
+        return str(seconds)
+    if sec < 0:
+        return "0s"
+    if sec < 60:
+        return f"{sec:.1f}s" if sec < 10 else f"{int(sec)}s"
+    mins = int(sec // 60)
+    rem_sec = int(sec % 60)
+    return f"{mins}m {rem_sec:02d}s"
 
 
 def _header(ticker: str, final_state: dict, settings: dict | None) -> str:
@@ -25,6 +45,11 @@ def _header(ticker: str, final_state: dict, settings: dict | None) -> str:
     if final_state.get("final_trade_decision"):
         lines.append(f"- Rating: {run_rating(final_state)}")
     lines.append(f"- Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+    gen_time = final_state.get("report_generation_time") or (settings or {}).get(
+        "report_generation_time"
+    )
+    if gen_time:
+        lines.append(f"- Report generation time: {format_duration(gen_time)}")
     if settings:
         s = settings.get
         deep_provider = s("deep_think_provider") or s("llm_provider", "?")
@@ -86,6 +111,22 @@ def _report_parts(final_state: dict) -> list[tuple[str, str, list[tuple[str, str
                 written.append((agent, filename, value))
         if written:
             parts.append((heading, folder, written))
+    if observations := final_state.get("market_observations"):
+        text = "\n".join(dict.fromkeys(observations))
+        parts.append(
+            ("Market Data Sources and Availability", "6_data", [("Vendor observations", "sources.md", text)])
+        )
+    if quote := final_state.get("equity_quote"):
+        if quote["price"] is None:
+            text = "A current quote was unavailable. Entry, target and stop-loss levels require a verified quote."
+        else:
+            source = quote["source"] + (" (fallback)" if quote["fallback"] else "")
+            status = quote["quote_type"].replace("_", " ")
+            text = (
+                f"₹{quote['price']:,.2f} · {quote['exchange']} · {source} · "
+                f"{quote['observed_at']} · {status} · {quote['price_basis']}"
+            )
+        parts.append(("Quote at Report Completion", "7_quote", [("Latest checked quote", "quote.md", text)]))
     return parts
 
 
@@ -98,6 +139,10 @@ def write_report_tree(final_state: dict, ticker: str, save_path, settings: dict 
     self-contained page of the same report (#1419).
     """
     save_path = Path(save_path)
+    if not final_state.get("equity_quote") and (
+        quote := completion_quote(ticker, final_state.get("asset_type", ""), final_state.get("trade_date", ""))
+    ):
+        final_state = {**final_state, "equity_quote": quote}
     save_path.mkdir(parents=True, exist_ok=True)
     parts = _report_parts(final_state)
     sections = []

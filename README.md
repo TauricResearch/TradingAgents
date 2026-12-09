@@ -113,6 +113,35 @@ The selected analysts work at the same time, each on its own tools, and the rese
 
 ## Installation and CLI
 
+### Prerequisites
+
+| What you plan to run | What you need |
+| --- | --- |
+| CLI or dashboard | Python 3.11+, pip, the project dependencies, and writable results, cache, and memory directories. The dashboard defaults to port 8080. |
+| Analysis | One configured LLM provider and the selected models. See [provider credentials](#required-apis). For local Ollama, start the service and pull the configured models. For Colab, start the notebook and configure the tunnel endpoint and token. [Ollama and Colab setup](#local--remote-hosted-llms-ollama--google-colab) |
+| Live market data | Network access to the selected sources. Yahoo Finance is the equity fallback. FRED, Alpha Vantage, TypeSafe, and SEC EDGAR use optional provider settings documented in `.env.example`. |
+| NSE MCP or local BSE MCP | The Python `indian-market` extra. The free BSE wrapper also needs Node.js 22+, npm, the pinned packages, and a running local launcher. A licensed BSE gateway can be configured separately. [Exchange setup](#exchange-first-indian-equity-data) |
+| AWS Bedrock | The Python `bedrock` extra and AWS credentials available to the SDK. |
+| Development and tests | The Python `dev` extra. |
+
+Keep credentials in an ignored local `.env` or `.env.enterprise` file as documented in the examples.
+
+### Verify your setup
+
+Run the doctor from the repository root with the same Python interpreter you use for Tradex. It can diagnose missing dependencies before installation. An installed copy also provides `tradingagents-doctor`.
+
+```powershell
+python -m cli.doctor
+.\.tradex\Scripts\python.exe -m cli.doctor
+python -m cli.doctor --dev
+python -m cli.doctor --host colab --online
+python -m cli.doctor --host local --port 8081 --json --strict
+```
+
+By default, the doctor checks installed requirements, CLI and dashboard imports, secret-file Git status, directory permissions, the dashboard port, LLM settings, and configured local services. Use `--host local` or `--host colab` to check a dashboard host profile. The default checks the provider configured for the CLI. Use `--online` to probe supported remote LLM endpoints, configured exchange services, and Yahoo Finance. These probes neither run inference nor submit trades. The doctor omits credentials and configured endpoint URLs from its output.
+
+A `FAIL` exits with status 1. `--strict` also treats warnings as failures. `SKIP` indicates a disabled integration or a probe that requires `--online`. A successful service probe confirms reachability or tool availability. Quote freshness is checked during analysis.
+
 ### Installation
 
 Clone TradingAgents:
@@ -235,11 +264,12 @@ import os, time, subprocess, threading, re, httpx
 from fastapi import FastAPI, Request, Response, HTTPException, status
 import uvicorn
 
-# 2. Start Ollama with single-model memory safeguard
+# 2. Start Ollama with single-model memory safeguard and 16k context window
 env = os.environ.copy()
 env["OLLAMA_HOST"] = "127.0.0.1:11434"
 env["OLLAMA_MAX_LOADED_MODELS"] = "1"
 env["OLLAMA_NUM_PARALLEL"] = "1"
+env["OLLAMA_CONTEXT_LENGTH"] = "16384"
 subprocess.Popen(["ollama", "serve"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 time.sleep(5)
 
@@ -259,8 +289,23 @@ async def proxy(request: Request, path: str):
         raise HTTPException(status_code=401, detail="Missing or malformed Authorization header.")
     if auth_header.split(" ", 1)[1].strip() != API_SECRET_TOKEN:
         raise HTTPException(status_code=403, detail="Invalid API Secret Token.")
+    
+    body = await request.body()
+    # Ensure 16k context window for chat completions on Colab Ollama
+    if request.method == "POST" and ("chat/completions" in path or "generate" in path):
+        try:
+            import json
+            data = json.loads(body)
+            options = data.setdefault("options", {})
+            options.setdefault("num_ctx", 16384)
+            data.setdefault("num_ctx", 16384)
+            body = json.dumps(data).encode("utf-8")
+        except Exception:
+            pass
+
     url = httpx.URL(path=f"/{path}", query=request.url.query.encode("utf-8"))
-    req = client.build_request(request.method, url, headers=dict(request.headers), content=await request.body())
+    headers = {k: v for k, v in request.headers.items() if k.lower() not in ("content-length", "host")}
+    req = client.build_request(request.method, url, headers=headers, content=body)
     res = await client.send(req, stream=True)
     return Response(content=await res.aread(), status_code=res.status_code, headers=dict(res.headers))
 
@@ -308,7 +353,7 @@ cp .env.example .env
 
 ### Interactive Web UI Dashboard
 
-If you prefer a rich graphical interface in your browser rather than the terminal CLI (avoiding terminal character cropping, column truncation, or cramped buffers), launch the live Web Dashboard:
+If you prefer a rich institutional interface in your browser rather than the terminal CLI (avoiding terminal character cropping, column truncation, or cramped buffers), launch the live Web Dashboard:
 
 ```powershell
 # Windows PowerShell
@@ -321,12 +366,152 @@ tradingagents ui
 python -m cli.main ui
 ```
 
-This starts a local web dashboard at `http://127.0.0.1:8080` and automatically opens your browser:
-- **Interactive Forms:** Select any ticker (`VEDPOWER`, `RELIANCE.NS`, `122639`, `NIFTYBEES`, `NVDA`, `BTC-USD`), analysis date, depth, and analysts.
-- **One-Click Host Toggle:** Switch between **Google Colab Hosted LLM** and **Local Ollama** instantly.
-- **Real-Time Progress Pipeline:** Visually monitor each step: Analysts $\to$ Bull/Bear Debate $\to$ Trader $\to$ Risk Management $\to$ Portfolio Manager.
-- **Uncropped Live Stream:** Full real-time message text and tool calls without terminal window bounds.
-- **Full Formatted Report Viewer:** Directly read and interact with the complete HTML report (`complete_report.html`) in full fidelity with table of contents and rating badges.
+This starts the production web server at `http://127.0.0.1:8080` and automatically opens your browser.
+
+#### The 5 Operational Dashboard Views
+
+Use **India / Global** in the dashboard navigation to switch markets. India includes Ticker Analysis, Mutual Funds, ETF Screener, IPO Intelligence, and Portfolio Audit. Global uses Ticker Analysis for foreign stocks and ETF price history. Use full Yahoo Finance symbols such as `0700.HK` or `AZN.L` for foreign exchanges. Explicit `.NS` and `.BO` suffixes select India, and other exchange suffixes select Global. Bare stock symbols entered in India use NSE by default.
+
+Dedicated foreign ETF details and mixed-currency portfolio valuation remain separate development items.
+
+1. **📈 Secondary Ticker Analysis (`#view-ticker`)**:
+   - **5-Stage Visual Progress Pipeline:** Visually tracks execution from Analysts $\to$ Bull/Bear Debate $\to$ Trader $\to$ Risk Committee $\to$ Portfolio Manager.
+   - **One-Click Host Toggle:** Switch between **Google Colab Hosted LLM** (`OLLAMA_NUM_PARALLEL=4`) and **Local Ollama** (`localhost:11434`) seamlessly.
+   - **Uncropped Live Stream:** Full real-time thought stream and tool execution logs without terminal truncation.
+   - **In-Page Report Actions:** Direct 1-click **Read Report**, **Download HTML**, and **Download Markdown**.
+2. **🪙 Mutual Fund Intelligence (`#view-mf`)**:
+   - Search across 2,000+ registered Indian mutual fund schemes via `/api/mf/search`.
+   - Real-time NAV, NAV date, and CAGR returns across 1M, 6M, 1Y, 3Y, 5Y horizons.
+   - Metadata breakdown: Fund House, ISIN, Category, Total Expense Ratio (TER), and Exit Load.
+   - **1-Click 12-Agent Swarm:** Instant deep multi-agent committee investigation on underlying fund holdings.
+3. **📊 ETF Screener & Comparator (`#view-etf`)**:
+   - Live orderflow turnover (`trdVal`) scraped directly from NSE India, ranking active ETFs.
+   - Valuation spread tracking: CMP vs. NAV premium/discount percentage.
+   - Technical health metrics: 52-Week High/Low range visual bar, 50 DMA, 200 DMA, and 14-day RSI.
+   - Dynamic peer discovery clustering alternatives across Gold, Silver, Banking, IT, Auto, and CPSE/PSU.
+4. **🚀 Indian IPO (DRHP) Intelligence (`#view-ipo`)**:
+   - Categorized live auto-discovered dropdown (🔥 Open for Bidding, 📅 Upcoming, 📋 Listed Benchmarks).
+   - **Secondary Market Listing Detector:** Checks whether an IPO is already actively trading on NSE/BSE (e.g. Swiggy, NTPC Green) and provides a 1-click router to Stock Analysis.
+   - **The 4 Action Verdicts:** `DUAL CHAMPION`, `FLIP ONLY`, `LONG-TERM SLEEPER`, or `COMPLETE AVOID`.
+   - **10 Visual Pillars:** Live GMP meter, Fresh Growth vs. OFS Dilution bar, Objects of the Issue (CapEx vs. Debt Prepayment), Trailing Restated Financials, and Listed Peer Valuation.
+5. **💼 Multi-Asset Portfolio Health Engine (`#view-portfolio`)**:
+   - Interactive holdings grid with CSV import and export capabilities.
+   - Real-time valuation: Invested Capital, Current Market Value, and Unrealized P&L.
+   - Herfindahl-Hirschman Index (HHI) concentration skew rating for idiosyncratic risk detection.
+   - AI-driven rebalancing recommendations (BUY / HOLD / SELL) and downloadable HTML portfolio reports.
+
+---
+
+### System Architecture & Reasoning Pipelines
+
+Tradex Agent coordinates specialized LLM agent swarms built on top of **LangGraph**:
+
+```mermaid
+flowchart TD
+    subgraph INGESTION["1. Data Ingestion & Live Scrapers (Truth-in-Reporting)"]
+        D1["Secondary Equities<br>(Screener.in, Moneycontrol, TV, yfinance)"]
+        D2["Indian Mutual Funds<br>(AMFI India live directory & historical NAV)"]
+        D3["ETFs<br>(NSE India live trdVal orderflow)"]
+        D4["Indian IPOs & DRHP<br>(IPOWatch feed & 10 Prospectus Tables)"]
+        D5["Macro & Social Sentiment<br>(FRED, Google News RSS, DuckDuckGo, Reddit)"]
+    end
+
+    subgraph LLM_TIERS["2. Dual-Tier LLM Architecture (16k Context Window)"]
+        HOST["Host Switch: Local Ollama vs. Google Colab (Cloudflare Tunnel)"]
+        Q_TIER["Quick Think Tier (Ollama/Qwen3:8b)<br>Fast Tool Execution & Analyst Reports"]
+        D_TIER["Deep Think Tier (DeepSeek-R1 / Qwen3:30b)<br>Structured Debate, Risk Management & Sizing"]
+    end
+
+    subgraph SWARMS["3. Multi-Agent Reasoning Swarms"]
+        direction TB
+        subgraph SWARM_EQ["12-Agent Secondary Equity Swarm (LangGraph)"]
+            A1["Parallel Analysts (Market, News, Fundamentals, Sentiment)"]
+            A2["Bull vs. Bear Researchers (Structured Debate)"]
+            A3["Research Manager (Synthesis)"]
+            A4["Trader (Order Proposal & Target/SL)"]
+            A5["Risk Committee (Market, Volatility, Liquidity)"]
+            A6["Portfolio Manager (Final Decision & Execution Verdict)"]
+            A1 --> A2 --> A3 --> A4 --> A5 --> A6
+        end
+
+        subgraph SWARM_IPO["3-Agent IPO Investment Committee"]
+            I1["Prospectus Auditor (Tables 0-9 Restated Financials & Balance Sheet)"]
+            I2["Devil's Advocate Debate (GMP vs. OFS Dilution Risk)"]
+            I3["Lead Portfolio Manager (4 Action Verdicts / Already Listed Route)"]
+            I1 --> I2 --> I3
+        end
+    end
+
+    subgraph PRESENTATION["4. Presentation Layer"]
+        CLI["Typer & Rich CLI (tradingagents run)"]
+        WEB["Institutional Web UI (cli/web_app.py - http://localhost:8080)"]
+        API["Threaded HTTP API and status polling (/api/...)"]
+    end
+
+    INGESTION --> LLM_TIERS
+    LLM_TIERS --> SWARMS
+    SWARMS --> PRESENTATION
+```
+
+#### Truth-in-Reporting Mandate (Zero Dummy Data)
+- **Zero Mock Data:** The engine never populates mock or simulated placeholder numbers.
+- **Truthful Disclosures:** If an IPO has not yet filed its objects of issue or financial statements, the system explicitly states `"Disclosed in RHP / TBA"` with zero simulated numbers.
+- **No Static Fallback Dictionaries:** All static registries (e.g. `_FALLBACK_SEED_IPOS`) have been eliminated in favor of real-time market feeds and exchange verification.
+
+---
+
+### Complete Backend REST API Reference
+
+The dashboard uses Python's threaded HTTP server. Start it with `tradingagents ui` to listen on `127.0.0.1:8080` by default. Use `--host` and `--port` to change the bind address.
+
+| Endpoint | Method | Parameters / Body | Description |
+| :--- | :---: | :--- | :--- |
+| `/` or `/index.html` | GET | | Dashboard HTML. |
+| `/api/config` | GET | | Configured local and Colab URLs and model names. |
+| `/api/run` | POST | JSON with `ticker` and optional `date`, `host`, `asset_type`, `analysts`, and `depth` | Starts a background analysis. |
+| `/api/ipo/analyze` | POST | JSON with `symbol` or `ticker`, plus optional run settings | Starts a background IPO analysis. |
+| `/api/status` | GET | `offset` (default `0`) | Polls run status and returns log messages from the offset. |
+| `/api/log` | GET | | Reads the current run's raw log. |
+| `/api/report` | GET | | Views the current HTML report. |
+| `/api/report/download` | GET | `format=html` or `md` | Downloads the current report. |
+| `/api/reports/list` | GET | | Lists saved analysis reports. |
+| `/api/reports/saved` | GET | `folder`, `format=html` or `md`, optional `download=1` | Views or downloads a saved report. |
+| `/api/mf/search` | GET | `q` | Searches AMFI schemes. |
+| `/api/mf/details` | GET | `code` | Returns NAV, returns, expenses, and peers when available. |
+| `/api/etf/details` | GET | `ticker` | Returns ETF trading, price, NAV, and peer data when available. |
+| `/api/equity/quote` | GET | Exchange-qualified `ticker` (for example `RELIANCE.NS` or `500325.BO`) | Returns a checked quote with exchange, source, timestamp, and fallback status. |
+| `/api/ipo/directory` | GET | | Returns the live IPO directory. |
+| `/api/ipo/details` | GET | `symbol` (aliases `ticker`, `code`, and `q`) | Returns the IPO dossier and listing check. |
+| `/api/portfolio/analyze` | POST | JSON with `holdings` entries containing `ticker`, `quantity`, and `buy_price`, plus optional `cash` | Returns valuation, concentration, and the HTML report. |
+| `/api/portfolio/download` | GET | | Downloads the latest portfolio report. |
+
+Both launch routes return `200` when the worker starts, `400` for invalid input, `409` when a run is active, and `500` if the worker cannot start. Poll `/api/status` for completion or failure. The dashboard uses one shared analysis slot.
+
+IPO, ETF, and mutual-fund detail responses include per-metric `provenance`. Portfolio holdings include `price_observation`. An observation records its provider or source URL, the provider's observation date when supplied, and an availability status. Dated market values more than 10 calendar days old are marked stale. A missing IPO disclosure is labeled undisclosed, and a lookup that cannot verify a listing is labeled unverified. Portfolio reports identify holdings valued using purchase price because a quote was missing. Saved research reports include market observations returned by the ETF and fund tools. Historical research withholds live-only snapshots.
+
+### Exchange-first Indian equity data
+
+Install the `indian-market` extra and set `TRADINGAGENTS_NSE_MCP_ENABLED=1` in your ignored `.env` to enable NSE MCP for permitted informational research. Use a qualified symbol such as `RELIANCE.NS` or `500325.BO` to select an exchange explicitly. Stock history, technical indicators, verified snapshots, portfolio quotes, and the dashboard quote route share the exchange-provider logic. If exchange data is unavailable, Yahoo Finance is tried for the same listing. History uses one source per result and distinguishes unadjusted NSE Bhavcopy bars from adjusted Yahoo data. Saved reports for current equity runs include a quote check at completion.
+
+NSE cash-market quotes are delayed and display their actual exchange timestamp. NSE describes use of the public MCP data as informational and non-commercial. [NSE market-data MCP](https://www.nseindia.in/nse-mcp)
+
+For free local BSE equity quotes, install the pinned community wrapper and run Tradex's launcher from the repository root. The launcher binds to localhost and preserves the BSE quote's own timestamp and scrip code. [Community BSE MCP](https://github.com/bshada/nse-bse-mcp)
+
+```powershell
+npm.cmd install --prefix .tradex/bse-mcp --save-exact --ignore-scripts nse-bse-mcp@0.1.5 nse-bse-api@0.1.3
+node scripts/start-bse-mcp.mjs
+```
+
+Set `TRADINGAGENTS_BSE_MCP_QUOTE_URL=http://127.0.0.1:3000/mcp` in the ignored `.env`, then start Tradex in a separate terminal. This community source is for BSE stock quotes. BSE stock history continues through Yahoo unless a separate gateway is configured. Missing, stale, or mismatched quotes fall back to Yahoo for the same `.BO` listing.
+
+If you have a licensed BSE feed, configure `TRADINGAGENTS_BSE_DATA_URL` to its gateway and set `TRADINGAGENTS_BSE_DATA_TOKEN` in `.env` if the gateway uses bearer authentication. This gateway takes priority over the local MCP and exposes these JSON endpoints. It maps the BSE scrip code or symbol to the upstream provider's identifier.
+
+| Gateway endpoint | Query parameters | JSON response |
+| --- | --- | --- |
+| `GET /quote` | `symbol` | `symbol`, `exchange` (`BSE`), `price`, ISO 8601 `observed_at` |
+| `GET /history` | `symbol`, `start`, `end` | `symbol`, `exchange` (`BSE`), `price_basis` (`adjusted` or `unadjusted`), and `data` rows with `date`, `open`, `high`, `low`, `close`, `volume` |
+
+With neither BSE source configured, Tradex uses Yahoo Finance for the requested `.BO` listing.
 
 ---
 

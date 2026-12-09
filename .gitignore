@@ -315,5 +315,6 @@ desktop.ini
 .gemini/
 .claude/
 .cursor/
+/agent-toolkit/imports/
 
 
