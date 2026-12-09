@@ -497,7 +497,7 @@ export class TurnRuntime {
           .array(
             z.object({
               text: z.string().trim().min(1).max(200),
-              status: z.enum(["pending", "active", "done", "skipped"]),
+              status: z.preprocess(planStatus, z.enum(PLAN_STATUSES)),
             }),
           )
           .min(1)
@@ -512,6 +512,25 @@ export class TurnRuntime {
       },
     });
   }
+}
+
+const PLAN_STATUSES = ["pending", "active", "done", "skipped"] as const;
+
+/**
+ * A step's status as other agent tools name it (in_progress, completed), read as ours: models trained on
+ * those names write them here too. Anything else is left for the schema to refuse.
+ */
+function planStatus(value: unknown): unknown {
+  if (typeof value !== "string") return value;
+  const name = value
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, "_");
+  return (
+    { in_progress: "active", completed: "done", complete: "done", cancelled: "skipped", canceled: "skipped" }[
+      name
+    ] ?? name
+  );
 }
 
 /** Why a run that ended wrote no report: cut at the output limit, out of time at the wall, or empty. */
