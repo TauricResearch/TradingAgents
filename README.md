@@ -150,3 +150,12 @@ Bhavcopy history. See [NSE market data configuration](docs/configuration.md#nse-
 The terminal research tools also support BSE snapshots through a configured
 gateway or local MCP bridge, and Indian mutual fund search and historical NAVs
 through MFAPI. See the [market data configuration](docs/configuration.md#bse-market-data).
+
+### Indian equity profiles
+
+The `profile` tool accepts exchange-qualified Indian symbols. It reads
+Screener.in consolidated financials and uses the standalone page to fill
+missing fields. Market capitalization is in INR. Income statement fields
+ending in `_inr_crore` are in crore rupees and carry the reported period.
+These pages describe the current profile. The HTML parser is installed by
+`npm ci` when building from source.

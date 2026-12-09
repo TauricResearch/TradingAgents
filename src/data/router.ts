@@ -195,7 +195,9 @@ function venueOf(key: unknown): string {
 }
 
 function servingLinks(chain: readonly Link[], method: string, input: unknown): Link[] {
-  const serving = chain.filter((link) => link.implementation[method]);
+  const serving = chain.filter(
+    (link) => link.implementation[method] && (link.name !== "screener" || Boolean(venueOf(input))),
+  );
   if (!serving.some(exchangeOf)) return serving;
   const keys = Array.isArray(input) ? input : [input];
   const exchange =

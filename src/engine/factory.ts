@@ -28,6 +28,7 @@ import { PolymarketClient } from "../data/polymarket/client.js";
 import { polymarketProvider } from "../data/polymarket/provider.js";
 import { CAPABILITY_LABELS, type KeyFix, type Providers, route } from "../data/router.js";
 import { ROUTES } from "../data/routes.js";
+import { screenerProvider } from "../data/screener.js";
 import { TauricApplications } from "../data/tauric/applications.js";
 import { TauricClient } from "../data/tauric/client.js";
 import { tauricProvider } from "../data/tauric/provider.js";
@@ -283,6 +284,7 @@ export function dataProviders(
       ? { bse: bseProvider(settings.bse, exchangeTool(settings.fetch), settings.fetch ?? fetch, clock) }
       : {}),
     ...(settings.nse ? nseProviders(settings.nse, exchangeTool(settings.fetch), clock) : {}),
+    screener: screenerProvider(settings.fetch),
     mfapi: mutualFundProvider(settings.fetch, clock),
     yahoo: yahooProvider({ now: clock, ...(settings.fetch ? { fetch: settings.fetch } : {}) }),
     polymarket: polymarketProvider(new PolymarketClient(settings.fetch ?? fetch)),
