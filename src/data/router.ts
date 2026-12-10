@@ -40,6 +40,7 @@ const BATCHES: ReadonlySet<string> = new Set(["quotes.many"]);
 export const CAPABILITY_LABELS: { readonly [Name in Capability]: string } = {
   mutualFunds: "Indian mutual funds",
   etfs: "NSE ETF directory",
+  ipos: "Indian IPO disclosures",
   quotes: "Quotes",
   priceHistory: "Price history",
   statements: "Financial statements",

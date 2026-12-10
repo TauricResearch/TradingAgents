@@ -849,11 +849,13 @@ export interface PredictionMarkets {
 // The whole set --------------------------------------------------------------------------------
 
 import type { EtfDirectory } from "./etf-directory.js";
+import type { Ipos } from "./ipos.js";
 import type { MutualFunds } from "./mutual-funds.js";
 
 export type Capabilities = {
   mutualFunds: MutualFunds;
   etfs: EtfDirectory;
+  ipos: Ipos;
   quotes: Quotes;
   priceHistory: PriceHistory;
   statements: Statements;
@@ -891,6 +893,7 @@ export const METHODS: { readonly [Name in Capability]: readonly (keyof Capabilit
   predictionMarkets: ["search"],
   mutualFunds: ["search", "details"],
   etfs: ["screen"],
+  ipos: ["list", "details"],
 };
 
 /** A capability as a provider implements it: the same methods, answering the data alone (the router adds the rest). */

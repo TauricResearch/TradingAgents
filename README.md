@@ -173,3 +173,17 @@ dates. Failed refreshes identify cached data as stale. Fee fields remain
 unavailable until a dated source supplies them. BSE prices use their own listing
 and carry no NSE NAV comparison. RSI uses 14-session simple-average gains and
 losses to preserve the Python ETF workflow's calculation.
+
+### Indian IPO disclosures
+
+`indian_ipo_list` reads IPOWatch's current directory. `indian_ipo_details` reads
+its pricing, lot size, issue structure, proceeds, financial periods, KPIs and
+peer tables. Both tools retain retrieval dates and disclose unavailable values.
+The directory cache lasts 30 minutes. Failed refreshes identify cached data as
+stale. These public data sources require no API key.
+
+Use `indian_listing_status` with an exchange symbol or supported company alias
+to verify a secondary-market listing before IPO research. A matching, dated
+NSE/BSE quote routes to stock analysis. Failed verification remains explicit.
+Directory entry symbols identify feed entries and need exchange verification.
+The IPO committee, web discovery and dashboard workflow remain in progress.

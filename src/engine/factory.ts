@@ -23,6 +23,7 @@ import type { Capability, DailyBars, PriceHistory } from "../data/capabilities.j
 import { DataError } from "../data/errors.js";
 import { etfProvider } from "../data/etf-directory.js";
 import { exchangeTool } from "../data/exchange-mcp.js";
+import { ipoProvider } from "../data/ipos.js";
 import { mutualFundProvider } from "../data/mutual-funds.js";
 import { type NseSettings, nseProviders } from "../data/nse/provider.js";
 import { PolymarketClient } from "../data/polymarket/client.js";
@@ -287,6 +288,7 @@ export function dataProviders(
     ...(settings.nse ? nseProviders(settings.nse, exchangeTool(settings.fetch), clock) : {}),
     screener: screenerProvider(settings.fetch),
     nseEtfs: etfProvider(settings.fetch, clock),
+    ipoWatch: ipoProvider(settings.fetch, clock),
     mfapi: mutualFundProvider(settings.fetch, clock),
     yahoo: yahooProvider({ now: clock, ...(settings.fetch ? { fetch: settings.fetch } : {}) }),
     polymarket: polymarketProvider(new PolymarketClient(settings.fetch ?? fetch)),
