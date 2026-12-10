@@ -186,4 +186,9 @@ Use `indian_listing_status` with an exchange symbol or supported company alias
 to verify a secondary-market listing before IPO research. A matching, dated
 NSE/BSE quote routes to stock analysis. Failed verification remains explicit.
 Directory entry symbols identify feed entries and need exchange verification.
-The IPO committee, web discovery and dashboard workflow remain in progress.
+The built-in `ipo-analysis` skill coordinates Prospectus Auditor, IPO Devil's
+Advocate and IPO Lead Portfolio Manager through the existing delegation engine.
+It runs the first two roles together by default and passes both evidence records
+to the manager. Sequential research is available through the same workflow.
+Web discovery, deterministic fallback reports and dashboard parity remain in
+progress.
