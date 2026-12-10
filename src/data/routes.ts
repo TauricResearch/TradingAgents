@@ -15,9 +15,11 @@ export type ProviderName =
   | "nseHistory"
   | "bse"
   | "mfapi"
-  | "screener";
+  | "screener"
+  | "nseEtfs";
 
 export const ROUTES: { readonly [Name in Capability]: readonly ProviderName[] } = {
+  etfs: ["nseEtfs"],
   mutualFunds: ["mfapi"],
   quotes: ["nseQuote", "bse", "tauric", "yahoo"],
   priceHistory: ["nseHistory", "bse", "tauric", "yahoo"],

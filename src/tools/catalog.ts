@@ -8,6 +8,8 @@ import { estimatesTool, ownershipTool, profileTool } from "./company.js";
 import { corporateActionsTool } from "./corporate-actions.js";
 import { correlationTool } from "./correlation.js";
 import { filingSectionTool, filingsTool } from "./filings.js";
+import { etfDetailsTool } from "./indian-etf-details.js";
+import { etfScreenTool } from "./indian-etfs.js";
 import { fundDetailsTool, fundSearchTool } from "./indian-funds.js";
 import { indicatorsTool } from "./indicators.js";
 import { findInstrumentTool } from "./instruments.js";
@@ -36,6 +38,8 @@ type DataToolEntry = {
 
 /** The data tools: every one is offered, whichever sources serve it. */
 export const DATA_TOOLS: readonly DataToolEntry[] = [
+  { name: "indian_etf_details", capability: "etfs", make: (data, clock) => etfDetailsTool(data, clock) },
+  { name: "indian_etf_screen", capability: "etfs", make: (data) => etfScreenTool(data.etfs) },
   { name: "indian_fund_search", capability: "mutualFunds", make: (data) => fundSearchTool(data.mutualFunds) },
   {
     name: "indian_fund_details",

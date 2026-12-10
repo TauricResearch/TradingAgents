@@ -21,6 +21,7 @@ import { DEFAULT_LIMITS, type Limits, MODEL, SYNC } from "../contracts/limits.js
 import { type BseSettings, bseProvider } from "../data/bse/provider.js";
 import type { Capability, DailyBars, PriceHistory } from "../data/capabilities.js";
 import { DataError } from "../data/errors.js";
+import { etfProvider } from "../data/etf-directory.js";
 import { exchangeTool } from "../data/exchange-mcp.js";
 import { mutualFundProvider } from "../data/mutual-funds.js";
 import { type NseSettings, nseProviders } from "../data/nse/provider.js";
@@ -285,6 +286,7 @@ export function dataProviders(
       : {}),
     ...(settings.nse ? nseProviders(settings.nse, exchangeTool(settings.fetch), clock) : {}),
     screener: screenerProvider(settings.fetch),
+    nseEtfs: etfProvider(settings.fetch, clock),
     mfapi: mutualFundProvider(settings.fetch, clock),
     yahoo: yahooProvider({ now: clock, ...(settings.fetch ? { fetch: settings.fetch } : {}) }),
     polymarket: polymarketProvider(new PolymarketClient(settings.fetch ?? fetch)),

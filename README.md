@@ -159,3 +159,17 @@ missing fields. Market capitalization is in INR. Income statement fields
 ending in `_inr_crore` are in crore rupees and carry the reported period.
 These pages describe the current profile. The HTML parser is installed by
 `npm ci` when building from source.
+
+### Indian ETF research
+
+The terminal offers `indian_etf_screen` for NSE turnover rankings and category
+peers, and `indian_etf_details` for a single ETF's price, NAV comparison,
+liquidity, moving averages, RSI and trailing price returns. Use a bare NSE
+symbol such as `GOLDBEES`, a `.NS` or `.BO` symbol, or an `XNSE:` or `XBOM:` key.
+
+The NSE directory refreshes every 15 minutes and retries with a session cookie
+when the direct request fails. Results retain exchange observation and NAV
+dates. Failed refreshes identify cached data as stale. Fee fields remain
+unavailable until a dated source supplies them. BSE prices use their own listing
+and carry no NSE NAV comparison. RSI uses 14-session simple-average gains and
+losses to preserve the Python ETF workflow's calculation.

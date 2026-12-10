@@ -73,6 +73,7 @@ type YahooQuote = {
   regularMarketDayHigh?: number;
   regularMarketDayLow?: number;
   regularMarketVolume?: number;
+  averageDailyVolume3Month?: number;
   fiftyTwoWeekLow?: number;
   fiftyTwoWeekHigh?: number;
   marketCap?: number;
@@ -321,6 +322,7 @@ function quote(raw: YahooQuote): Quote {
     },
     range_52w: { low: raw.fiftyTwoWeekLow ?? null, high: raw.fiftyTwoWeekHigh ?? null },
     market_cap: raw.marketCap ?? null,
+    average_volume: raw.averageDailyVolume3Month ?? null,
   };
 }
 

@@ -61,6 +61,7 @@ export type Quote = {
   day?: QuoteRange | null;
   range_52w?: QuoteRange | null;
   market_cap?: number | null;
+  average_volume?: number | null;
   field_states?: FieldStates;
 };
 /** A quote's low and high (and, for its day, its open and volume), each null when the source has none. */
@@ -847,10 +848,12 @@ export interface PredictionMarkets {
 
 // The whole set --------------------------------------------------------------------------------
 
+import type { EtfDirectory } from "./etf-directory.js";
 import type { MutualFunds } from "./mutual-funds.js";
 
 export type Capabilities = {
   mutualFunds: MutualFunds;
+  etfs: EtfDirectory;
   quotes: Quotes;
   priceHistory: PriceHistory;
   statements: Statements;
@@ -887,6 +890,7 @@ export const METHODS: { readonly [Name in Capability]: readonly (keyof Capabilit
   markets: ["view"],
   predictionMarkets: ["search"],
   mutualFunds: ["search", "details"],
+  etfs: ["screen"],
 };
 
 /** A capability as a provider implements it: the same methods, answering the data alone (the router adds the rest). */
