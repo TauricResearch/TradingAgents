@@ -229,3 +229,6 @@ reports/
 ui/node_modules/
 ui/dist/
 /node_modules/
+
+# macOS
+.DS_Store
