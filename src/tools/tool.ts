@@ -5,7 +5,7 @@
  * model's arguments are checked against, and a function the engine runs in a context it sets.
  */
 import { z } from "zod";
-import type { Clock } from "../contracts/index.js";
+import type { ArticleSource, Clock } from "../contracts/index.js";
 import type { EvidenceScope } from "./evidence-store.js";
 import type { PreviewSpec } from "./preview.js";
 import { ID, NAME_CHARS, referenceTo } from "./references.js";
@@ -84,6 +84,8 @@ type ToolShape<Input extends z.ZodType, Output extends z.ZodType> = {
    * fits; without one, the first lines of the text the model reads.
    */
   preview?: readonly PreviewSpec[];
+  /** Article metadata for the completion event, taken from the checked result. */
+  articleSources?(payload: z.output<Output>): ArticleSource[];
 };
 
 export type ToolAnswer<Payload> = {

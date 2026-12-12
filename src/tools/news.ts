@@ -94,6 +94,17 @@ export function newsTool(news: News) {
     output: OUT,
     // Under its count: the newest articles, each its day, publisher and headline.
     preview: [hint(OUT, { list: "articles", fields: ["published_at", "publisher", "title"] })],
+    articleSources({ articles }) {
+      return articles.map((article, i) => ({
+        path: `articles[${i}]`,
+        articleId: article.id,
+        url: article.url,
+        publishedAt: article.published_at,
+        timeKind: article.time_kind,
+        publisher: article.publisher,
+        title: article.title,
+      }));
+    },
     async run(
       { symbol, query, since, until, limit, after, topic, event_type, sentiment, impact },
       { signal },

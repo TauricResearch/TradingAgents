@@ -65,6 +65,19 @@ Sources:
 | 3         | stopped at a limit (time, steps or tokens); the answer may be partial |
 | 130       | stopped (Ctrl+C or a termination signal)                              |
 
+### News sources in JSON
+
+A recorded `news` search keeps its three-row preview. Its `tool.completed` event can also carry `articleSources`, one entry per article in page order. To list the sources from a saved `--json` stream, run
+
+```sh
+jq -c '.session as $session | .event | select(.type == "tool.completed") |
+  .evidence as $ref | .articleSources[]? | {session: $session, ref: $ref} + .' events.jsonl
+```
+
+For the fourth article in result `e4`, the evidence tool takes `{"id":"e4","path":"articles[3]"}`. The `articleId` is the provider's ID for the `article` tool. A citation such as `[e4]` still refers to the whole page.
+
+Each entry includes the title, publisher, URL and the source's full timestamp (`publishedAt`). For Tauric, `timeKind` indicates publication (`published`), listing (`listed`) or availability from the source (`available`). Only `published` gives a publication time. Missing values are `null`. The list excludes article text and summaries. It is absent on older events and for local-only or oversized records.
+
 ## Sessions
 
 Every session is kept. `tradingagents sessions` lists them, newest first; `--continue` takes up the latest and `--resume <id>` a given one, in the terminal or with `-p`.
