@@ -19,6 +19,8 @@ import {
 } from "../contracts/index.js";
 import { DEFAULT_LIMITS, type Limits, MODEL, SYNC } from "../contracts/limits.js";
 import type { Capability, DailyBars, PriceHistory } from "../data/capabilities.js";
+import { CftcClient } from "../data/cftc/client.js";
+import { cftcProvider } from "../data/cftc/provider.js";
 import { DataError } from "../data/errors.js";
 import { PolymarketClient } from "../data/polymarket/client.js";
 import { polymarketProvider } from "../data/polymarket/provider.js";
@@ -257,7 +259,7 @@ export function createEngine(settings: EngineSettings): Engine {
   });
 }
 
-/** The providers a setup has: Tauric with a key; Yahoo and Polymarket need none. */
+/** The providers a setup has: Tauric with a key; Yahoo, Polymarket and the CFTC need none. */
 export function dataProviders(
   settings: Pick<EngineSettings, "tauricKey" | "fetch">,
   clock: Clock = () => new Date(),
@@ -275,6 +277,7 @@ export function dataProviders(
       : {}),
     yahoo: yahooProvider({ now: clock, ...(settings.fetch ? { fetch: settings.fetch } : {}) }),
     polymarket: polymarketProvider(new PolymarketClient(settings.fetch ?? fetch)),
+    cftc: cftcProvider(new CftcClient(settings.fetch ?? fetch)),
   };
 }
 

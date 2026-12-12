@@ -125,8 +125,8 @@ const catalog = {
   An OpenAI-compatible server   set ${baseUrlVar} and ${modelVar} (the model as the server names it),
                                 and if the server needs a key: ${app} key model
 
-A Tauric API key also brings filings, statements, news and more. Without one, prices come from Yahoo and
-event odds from Polymarket; the rest is not available.
+A Tauric API key also brings filings, statements, news and more. Without one, prices come from Yahoo, event
+odds from Polymarket and positioning from the CFTC; the rest is not available.
 `,
 
   // ChatGPT sign-in commands
@@ -808,6 +808,8 @@ event odds from Polymarket; the rest is not available.
   "tool.seriesEmpty": () => "no periods",
   "tool.series": ({ count, latest }: { count: number; latest: string }) => `${count} periods to ${latest}`,
   "tool.markets": ({ count }: { count: number }) => (count ? `${count} open markets` : "no open markets"),
+  "tool.commitments": ({ market, through }: { market: string; through: string }) =>
+    `${market}: COT to ${through}`,
 
   // Tool calls
   "call.cancelled": () => "The call was cancelled.",
