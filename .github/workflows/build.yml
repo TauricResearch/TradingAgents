@@ -2,15 +2,16 @@
 # SPDX-License-Identifier: Apache-2.0
 name: Build
 
+# Every push to a branch of this repository is built, so a pull request from one of its own branches (dependabot's,
+# a translation's) shows this check; a pull request from a fork starts no run.
 on:
   push:
-    branches: [main]
-  pull_request:
+    branches: ["**"]
 
 permissions:
   contents: read
 
-# A newer push to the same branch or pull request supersedes a run still going.
+# A newer push to the same branch supersedes a run still going.
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true

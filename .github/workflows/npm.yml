@@ -6,8 +6,9 @@ name: npm
 # and @tauric/tradingagents, whose tradingagents command runs the one for the platform it is installed on. The files
 # are the release's own, checked against its SHA256SUMS. Publishing is by npm's trusted publishing (this
 # workflow's OIDC identity, no stored token), which records provenance. The release workflow checks the
-# packages can be written and packed before the release is drafted. Run it by hand with a tag to publish a release
-# whose run did not finish.
+# packages can be written and packed before the release is drafted. It runs in the npm environment, which only
+# release tags may use. Run it by hand with a tag to publish a release whose run did not finish, choosing that
+# release tag as the run's ref.
 on:
   release:
     types: [published]
@@ -25,6 +26,7 @@ concurrency:
 jobs:
   npm:
     runs-on: ubuntu-latest
+    environment: npm
     permissions:
       contents: read
       id-token: write
