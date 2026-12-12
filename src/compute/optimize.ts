@@ -142,6 +142,12 @@ export function meanVariance(
     ) as [number[], number[]];
     const nu = (left - base.reduce((a, c) => a + c, 0)) / ones.reduce((a, c) => a + c, 0);
     const target = base.map((value, k) => value + nu * (ones[k] as number));
+    // A nearly singular solve can leave the target off the sum the free weights must keep: nu is then
+    // large, and the sum its terms should cancel to is lost in rounding. The difference is spread over
+    // the free weights, so every step keeps the weights summing to 1 and the blocking step keeps them
+    // within the bounds (a single free weight is set to `left`, which must then be a weight's worth).
+    const drift = (left - target.reduce((a, c) => a + c, 0)) / target.length;
+    for (let k = 0; k < target.length; k++) target[k] = (target[k] as number) + drift;
     let step = 1;
     let blocking = -1;
     let rising = false;
@@ -179,10 +185,12 @@ export function meanVariance(
         worst = i;
       }
     });
-    if (worst < 0) return w;
+    // Whatever the solve's rounding, what is handed on is on the capped simplex: the weights sum to
+    // 1 and none leaves [0, cap].
+    if (worst < 0) return projectCapped(w, cap);
     held[worst] = "free";
   }
-  return w;
+  return projectCapped(w, cap);
 }
 
 /** Whether a weight is free or held at a bound in the active-set method. */
