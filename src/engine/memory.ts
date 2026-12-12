@@ -121,9 +121,9 @@ export class Memory {
     ].join("\n");
   }
 
-  /** The memory tools for one turn, and the commit of its staged decision once the turn finishes. */
+  /** The memory tools for one turn, and the commit of its staged decisions once the turn finishes. */
   turnTools(turn: TurnMemory): { tools: Tool[]; commit: (signal?: AbortSignal) => Promise<void> } {
-    let staged: Omit<Decision, "id" | "kind"> | undefined;
+    const staged = new Map<string, Decision>();
     const today = dayOf(this.deps.clock());
     const saveNote = defineTool({
       name: "save_note",
@@ -148,7 +148,7 @@ export class Memory {
     const recordDecision = defineTool({
       name: "record_decision",
       description:
-        "Record a rating you gave the user for one instrument, once. It is kept when your answer is complete, and later checked against how the price moved.",
+        "Record a rating you gave the user, once per instrument. It is kept when your answer is complete, and later checked against how the price moved.",
       input: z.object({
         instrument: z
           .string()
@@ -174,10 +174,14 @@ export class Memory {
       runsAtCap: true,
       parallelSafe: false,
       run: async ({ instrument, rating, horizon, thesis }) => {
-        staged = {
+        const symbol = instrument.toUpperCase();
+        const turnId = `${turn.session}.${turn.turn}`;
+        const decision: Decision = {
+          kind: "decision",
+          id: staged.get(symbol)?.id ?? (staged.size ? `${turnId}.${staged.size + 1}` : turnId),
           session: turn.session,
           turn: turn.turn,
-          instrument: instrument.toUpperCase(),
+          instrument: symbol,
           rating,
           horizon,
           thesis,
@@ -187,9 +191,10 @@ export class Memory {
           decidedAt: this.deps.clock().toISOString(),
           observation: { sessions: OBSERVATION_SESSIONS, benchmark: BENCHMARK },
         };
+        staged.set(symbol, decision);
         return {
-          text: `Recorded: ${rating} on ${staged.instrument} as of ${staged.effective}, kept when your answer is complete.`,
-          summary: message("tool.decision", { rating, instrument: staged.instrument }),
+          text: `Recorded: ${rating} on ${symbol} as of ${today}, kept when your answer is complete.`,
+          summary: message("tool.decision", { rating, instrument: symbol }),
         };
       },
     });
@@ -215,11 +220,11 @@ export class Memory {
       tools: [saveNote, recordDecision, recall],
       // A commit given a signal stops waiting for the file when it aborts, and then saves nothing.
       commit: async (signal) => {
-        if (!staged) return;
-        const decision: Decision = { kind: "decision", id: `${turn.session}.${turn.turn}`, ...staged };
-        staged = undefined;
-        await this.append("decisions.jsonl", decision, signal);
-        turn.emit({ type: "memory.written", kind: "decision" });
+        if (!staged.size) return;
+        const decisions = [...staged.values()];
+        staged.clear();
+        await this.append("decisions.jsonl", decisions, signal);
+        for (const { kind } of decisions) turn.emit({ type: "memory.written", kind });
       },
     };
   }
@@ -427,10 +432,10 @@ export class Memory {
   }
 
   /**
-   * Append one entry, holding the file's lock (waiting for another process if it has it), so that one
+   * Append entries together, holding the file's lock (waiting for another process if it has it), so that one
    * process's repair of a torn line cannot cut another's write.
    */
-  private async append(name: string, value: unknown, signal?: AbortSignal): Promise<void> {
+  private async append(name: string, value: Note | Entry | Decision[], signal?: AbortSignal): Promise<void> {
     const path = this.file(name);
     const deadline = Date.now() + MEMORY.appendWaitMs;
     let lock = await Lock.acquire(`${path}.lock`);
@@ -443,7 +448,7 @@ export class Memory {
     try {
       const log = await LogWriter.open(path);
       try {
-        await log.append(value);
+        await log.append(...(Array.isArray(value) ? value : [value]));
         await log.sync();
       } finally {
         await log.close();
