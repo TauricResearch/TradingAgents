@@ -18,12 +18,19 @@ import {
   type RouteName,
 } from "../contracts/index.js";
 import { DEFAULT_LIMITS, type Limits, MODEL, SYNC } from "../contracts/limits.js";
+import { type BseSettings, bseProvider } from "../data/bse/provider.js";
 import type { Capability, DailyBars, PriceHistory } from "../data/capabilities.js";
 import { DataError } from "../data/errors.js";
+import { etfProvider } from "../data/etf-directory.js";
+import { exchangeTool } from "../data/exchange-mcp.js";
+import { ipoProvider } from "../data/ipos.js";
+import { mutualFundProvider } from "../data/mutual-funds.js";
+import { type NseSettings, nseProviders } from "../data/nse/provider.js";
 import { PolymarketClient } from "../data/polymarket/client.js";
 import { polymarketProvider } from "../data/polymarket/provider.js";
 import { CAPABILITY_LABELS, type KeyFix, type Providers, route } from "../data/router.js";
 import { ROUTES } from "../data/routes.js";
+import { screenerProvider } from "../data/screener.js";
 import { TauricApplications } from "../data/tauric/applications.js";
 import { TauricClient } from "../data/tauric/client.js";
 import { tauricProvider } from "../data/tauric/provider.js";
@@ -43,6 +50,8 @@ type EngineSettings = {
   /** What a question and its agents may use; the defaults (step guards only) unless given. */
   limits?: Limits;
   tauricKey?: string;
+  nse?: NseSettings;
+  bse?: BseSettings;
   version: string;
   /** The clock turns are dated by (tests fix it). */
   today?: Date;
@@ -259,7 +268,7 @@ export function createEngine(settings: EngineSettings): Engine {
 
 /** The providers a setup has: Tauric with a key; Yahoo and Polymarket need none. */
 export function dataProviders(
-  settings: Pick<EngineSettings, "tauricKey" | "fetch">,
+  settings: Pick<EngineSettings, "tauricKey" | "fetch" | "nse" | "bse">,
   clock: Clock = () => new Date(),
 ): Providers {
   return {
@@ -273,6 +282,14 @@ export function dataProviders(
           ),
         }
       : {}),
+    ...(settings.bse
+      ? { bse: bseProvider(settings.bse, exchangeTool(settings.fetch), settings.fetch ?? fetch, clock) }
+      : {}),
+    ...(settings.nse ? nseProviders(settings.nse, exchangeTool(settings.fetch), clock) : {}),
+    screener: screenerProvider(settings.fetch),
+    nseEtfs: etfProvider(settings.fetch, clock),
+    ipoWatch: ipoProvider(settings.fetch, clock),
+    mfapi: mutualFundProvider(settings.fetch, clock),
     yahoo: yahooProvider({ now: clock, ...(settings.fetch ? { fetch: settings.fetch } : {}) }),
     polymarket: polymarketProvider(new PolymarketClient(settings.fetch ?? fetch)),
   };

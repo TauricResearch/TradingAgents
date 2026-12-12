@@ -16,6 +16,7 @@ import { addDays, errorText } from "../../contracts/index.js";
 import { REQUEST_MS } from "../../contracts/limits.js";
 import type { Call, DailyBar, DailyBars, DataProvider, Instrument, Quote } from "../capabilities.js";
 import { DataError } from "../errors.js";
+import { exchangeQuote } from "../indian-market.js";
 import { parseInstrument } from "../instrument-key.js";
 
 const NAME = "Yahoo";
@@ -72,6 +73,7 @@ type YahooQuote = {
   regularMarketDayHigh?: number;
   regularMarketDayLow?: number;
   regularMarketVolume?: number;
+  averageDailyVolume3Month?: number;
   fiftyTwoWeekLow?: number;
   fiftyTwoWeekHigh?: number;
   marketCap?: number;
@@ -117,6 +119,7 @@ export function yahooProvider(
     );
     if (!listing.venues.includes(answer.meta.exchangeName ?? ""))
       throw elsewhere(symbol, answer.meta.fullExchangeName);
+    verifyIndianSymbol(listing.yahoo, answer.meta.symbol);
     return bars(answer, window, now());
   };
   const single = async (symbol: string, call?: Call): Promise<Quote> => {
@@ -127,6 +130,27 @@ export function yahooProvider(
     // An empty answer is how Yahoo says it has no such listing.
     if (!answer) throw new DataError("no_data", `Yahoo has no quote for ${symbol}`, { source: NAME });
     if (!listing.venues.includes(answer.exchange ?? "")) throw elsewhere(symbol, answer.fullExchangeName);
+    verifyIndianSymbol(listing.yahoo, answer.symbol);
+    if (/\.(NS|BO)$/.test(listing.yahoo)) {
+      try {
+        const snapshot = exchangeQuote(
+          parseInstrument(symbol).id,
+          answer.regularMarketPrice ?? Number.NaN,
+          (answer.regularMarketTime?.getTime() ?? Number.NaN) / 1000,
+          now(),
+        );
+        return {
+          ...quote(answer),
+          price_time: snapshot.price_time,
+          quote_kind: snapshot.quote_kind,
+          session_date: snapshot.session_date,
+        };
+      } catch {
+        throw new DataError("no_data", "Yahoo has no fresh, timestamped price for this Indian listing", {
+          source: NAME,
+        });
+      }
+    }
     return quote(answer);
   };
   return {
@@ -219,6 +243,13 @@ function listingOf(key: string): { yahoo: string; venues: readonly string[] } {
   return { yahoo: venue.spell(code), venues: venue.venues };
 }
 
+/** Never accept data for a different scrip on the same Indian exchange. */
+function verifyIndianSymbol(expected: string, received: string): void {
+  if (/\.(NS|BO)$/.test(expected) && received.toUpperCase() !== expected) {
+    throw new DataError("unsupported", `Yahoo returned ${received} for ${expected}`, { source: NAME });
+  }
+}
+
 function elsewhere(symbol: string, venue: string | undefined): DataError {
   return new DataError("unsupported", `Yahoo's ${symbol} is a listing on ${venue ?? "another venue"}`, {
     source: NAME,
@@ -291,6 +322,7 @@ function quote(raw: YahooQuote): Quote {
     },
     range_52w: { low: raw.fiftyTwoWeekLow ?? null, high: raw.fiftyTwoWeekHigh ?? null },
     market_cap: raw.marketCap ?? null,
+    average_volume: raw.averageDailyVolume3Month ?? null,
   };
 }
 

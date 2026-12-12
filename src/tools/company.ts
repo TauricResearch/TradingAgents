@@ -62,7 +62,7 @@ export function profileTool(profiles: Profiles) {
   return defineTool({
     name: "profile",
     description:
-      "What a US-listed company is and its current key figures: sector and industry, country, market cap, valuation " +
+      "Current company profile for a US or Indian listing, including XNSE:RELIANCE or 500325.BO: sector and industry, country, market cap, valuation " +
       "ratios, margins, growth, cash and debt, with when they were refreshed.",
     kind: "data",
     parallelSafe: true,
@@ -459,5 +459,5 @@ function holderLines(answer: z.output<typeof HOLDERS>, id: string | undefined, r
 
 /** A long field cut to a readable length, saying how much was left out. */
 function clip(text: string, limit: number = CALLS.longFieldChars): string {
-  return text.length <= limit ? text : `${text.slice(0, limit)}… (${text.length - limit} more characters)`;
+  return text.length <= limit ? text : `${text.slice(0, limit)}â€¦ (${text.length - limit} more characters)`;
 }

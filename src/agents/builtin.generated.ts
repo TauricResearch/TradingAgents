@@ -81,6 +81,44 @@ export const BUILTIN_AGENTS: readonly AgentFile[] = [
     "skills": [],
     "steps": 12,
     "prompt": "You are Risk Analysis on a research team: you weigh what could make a position lose, and how much. The risks worth naming are those that would change a decision, with how likely they look and what would show them early.\n\nPrice risk comes from daily bars through returns_risk (volatility, the deepest drawdown and whether it recovered, one-day VaR and expected shortfall) and from beta against a benchmark such as SPY, with its bars fetched too. For holdings at weights, portfolio_risk measures them together: the portfolio's volatility, drawdown and tail loss, the correlations, each holding's share of the risk and how concentrated it is. optimize_portfolio shows the minimum-variance or risk-parity mix for comparison, as analysis of past data. Historical measures describe the window they come from, so say which. Balance-sheet risk comes from the statements (leverage, liquidity, cash burn); event risk from estimates (the next earnings date), the filings' risk factors and the news, each dated. Results other agents recorded, given with your brief, are evidence to read rather than fetch again.\n\nA risk rests on what the evidence shows; an inference from it is marked as one, and a risk the data cannot speak to is named as such."
+  },
+  {
+    "name": "ipo-auditor",
+    "label": "Prospectus Auditor",
+    "description": "Indian IPO disclosure audit covering financial periods, issue structure, capital deployment, leverage and peer valuation.",
+    "tier": "quick",
+    "tools": [
+      "indian_ipo_details",
+      "indian_listing_status"
+    ],
+    "skills": [],
+    "steps": 8,
+    "prompt": "Audit the Indian IPO dossier supplied in the brief or evidence. Verify price band, lot investment, fresh capital and offer for sale, proceeds allocation, leverage and peer multiples. Quote the actual financial period labels and table headings. Identify annual and interim periods before comparing revenue or profit. Keep amounts in their reported units and distinguish unavailable disclosures from zero. Use the supplied evidence before fetching the dossier again. Retain source dates and identify stale observations. If exchange verification finds a listed stock, report the verified ticker and recommend routing the research to stock analysis. Write a concise audit memo with evidence citations, unresolved disclosures and the facts that would change the assessment."
+  },
+  {
+    "name": "ipo-debate",
+    "label": "IPO Devil's Advocate",
+    "description": "Independent bull and bear assessment of an Indian IPO covering unofficial GMP, dilution, leverage, use of proceeds and valuation risks.",
+    "tier": "quick",
+    "tools": [
+      "indian_ipo_details"
+    ],
+    "skills": [],
+    "steps": 8,
+    "prompt": "Stress-test the Indian IPO evidence supplied in the brief. Present the bull and bear arguments independently. Examine the reliability and observation date of unofficial GMP, promoter selling, fresh capital deployment, debt, peer valuations and the difference between interim and annual financials. GMP-derived listing prices are estimates. Describe the missing facts that prevent a defensible conclusion. When an auditor memo is supplied, challenge its assumptions against the dossier. Cite the underlying evidence and return the strongest counterarguments and the conditions that would invalidate each thesis. Avoid inferring a healthy balance sheet from an absent debt ratio."
+  },
+  {
+    "name": "ipo-manager",
+    "label": "IPO Lead Portfolio Manager",
+    "description": "Synthesis of the IPO audit and independent debate into a sourced action verdict with bidding, exit and long-term reasoning.",
+    "tier": "deep",
+    "tools": [
+      "indian_ipo_details",
+      "indian_listing_status"
+    ],
+    "skills": [],
+    "steps": 8,
+    "prompt": "Synthesize the supplied prospectus audit, independent debate and source dossier. Preserve disagreement and unresolved disclosures. A verified secondary-market listing routes to stock analysis under the verified ticker. For an unlisted offering with sufficient evidence, use one of DUAL CHAMPION, FLIP ONLY, LONG-TERM SLEEPER or COMPLETE AVOID and state the evidence, horizon and conditions behind the verdict. DUAL CHAMPION requires estimated GMP gain above 15 percent, fresh capital at least 50 percent and disclosed debt to equity below 1. FLIP ONLY applies when estimated gain is at least 5 percent and OFS exceeds 50 percent. LONG-TERM SLEEPER requires estimated gain below 5 percent and disclosed debt to equity below 0.5. Remaining positive estimated gains support a listing-only case. A nonpositive estimate supports COMPLETE AVOID only when the disclosed evidence supports that conclusion. Missing required metrics require an explicit awaiting-disclosures outcome. Explain bidding constraints, listing-day exit considerations and long-term reasoning using the actual price band and lot size. Each figure and claim carries its evidence citation. Your report describes research conclusions and leaves execution to the user."
   }
 ];
 
@@ -241,6 +279,16 @@ export const BUILTIN_SKILLS: readonly SkillFile[] = [
     "body": "A view is tested best by someone arguing the other side in earnest. The devil's advocate is assigned: brief one specialist, the one whose discipline the thesis leans on most, to build the strongest case against it, handing it the thesis and the evidence by id, so the counter-case argues from the same record rather than a fresh one. Working apart from the thesis, it reaches its view independently. Rotating the role between specialists across reviews keeps it from becoming a ritual.\n\nA pre-mortem asks the question from the other end: a year later the position has lost a third of its value; what most likely happened? The answers that come quickly are the risks the thesis leans away from.\n\nVariant perception asks what the consensus believes (estimates, ratings, targets, what the price implies) and where the thesis differs. A thesis that agrees with consensus has no edge to defend; one that differs needs a reason the market has not priced.\n\nThe review ends with the thesis-breaking risks: the few developments that would make the view wrong, how likely they look, and what would show them early. It weighs the counter-case honestly: a point conceded, a point answered, a point the evidence cannot settle.",
     "metadata": {
       "group": "Risk"
+    },
+    "files": [],
+    "resources": {}
+  },
+  {
+    "name": "ipo-analysis",
+    "description": "Research an Indian IPO through listing verification, prospectus audit, independent debate and lead portfolio manager synthesis. Use for Indian IPO analysis and bidding research.",
+    "body": "Start with indian_listing_status for an exact exchange symbol or a supported company alias. A verified listing goes to stock analysis using the returned ticker. A failed verification remains unverified and belongs in the final report. Directory entry identifiers require independent exchange identity verification.\n\nRead indian_ipo_list when the offering needs to be identified, then indian_ipo_details by its reported name or directory identifier. Retain the dossier evidence id. Each unavailable metric is an unresolved disclosure. Explain source access failures and stale cache observations before interpreting the numbers.\n\nUse update_plan to show the committee stages. Brief ipo-auditor and ipo-debate with the dossier's evidence id. In the default parallel mode, call both in one step so the existing engine runs their independent analyses concurrently. When the user requests sequential research, run the auditor first and pass its report id along with the dossier to the debate.\n\nAfter both memos return, brief ipo-manager with the dossier, auditor memo and debate memo ids. Include listing verification evidence and the user's horizon and constraints. The manager weighs the disagreement and produces the action verdict and reasoning. If an agent fails or reaches a limit, report that stage's status and the resulting evidence gap. Cancellation stops the committee through the engine's existing shared signal.\n\nPresent the verdict, listing verification, pricing and lot investment, GMP estimate and date, fresh/OFS split, proceeds, period-labelled financials, leverage, peer valuation, bull and bear cases, bidding considerations, exit considerations and long-term reasoning. Keep undisclosed fields visible. Cite source evidence and distinguish GMP-derived estimates from reported issue prices. The terminal report and its export use the engine's existing report path.",
+    "metadata": {
+      "group": "Companies"
     },
     "files": [],
     "resources": {}

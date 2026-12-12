@@ -141,3 +141,54 @@ To report an issue or open a pull request, see [CONTRIBUTING.md](CONTRIBUTING.md
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE).
+
+### NSE market data
+
+Set `TRADINGAGENTS_NSE_MCP_ENABLED=1` to enable direct NSE equity quotes and
+Bhavcopy history. See [NSE market data configuration](docs/configuration.md#nse-market-data).
+
+The terminal research tools also support BSE snapshots through a configured
+gateway or local MCP bridge, and Indian mutual fund search and historical NAVs
+through MFAPI. See the [market data configuration](docs/configuration.md#bse-market-data).
+
+### Indian equity profiles
+
+The `profile` tool accepts exchange-qualified Indian symbols. It reads
+Screener.in consolidated financials and uses the standalone page to fill
+missing fields. Market capitalization is in INR. Income statement fields
+ending in `_inr_crore` are in crore rupees and carry the reported period.
+These pages describe the current profile. The HTML parser is installed by
+`npm ci` when building from source.
+
+### Indian ETF research
+
+The terminal offers `indian_etf_screen` for NSE turnover rankings and category
+peers, and `indian_etf_details` for a single ETF's price, NAV comparison,
+liquidity, moving averages, RSI and trailing price returns. Use a bare NSE
+symbol such as `GOLDBEES`, a `.NS` or `.BO` symbol, or an `XNSE:` or `XBOM:` key.
+
+The NSE directory refreshes every 15 minutes and retries with a session cookie
+when the direct request fails. Results retain exchange observation and NAV
+dates. Failed refreshes identify cached data as stale. Fee fields remain
+unavailable until a dated source supplies them. BSE prices use their own listing
+and carry no NSE NAV comparison. RSI uses 14-session simple-average gains and
+losses to preserve the Python ETF workflow's calculation.
+
+### Indian IPO disclosures
+
+`indian_ipo_list` reads IPOWatch's current directory. `indian_ipo_details` reads
+its pricing, lot size, issue structure, proceeds, financial periods, KPIs and
+peer tables. Both tools retain retrieval dates and disclose unavailable values.
+The directory cache lasts 30 minutes. Failed refreshes identify cached data as
+stale. These public data sources require no API key.
+
+Use `indian_listing_status` with an exchange symbol or supported company alias
+to verify a secondary-market listing before IPO research. A matching, dated
+NSE/BSE quote routes to stock analysis. Failed verification remains explicit.
+Directory entry symbols identify feed entries and need exchange verification.
+The built-in `ipo-analysis` skill coordinates Prospectus Auditor, IPO Devil's
+Advocate and IPO Lead Portfolio Manager through the existing delegation engine.
+It runs the first two roles together by default and passes both evidence records
+to the manager. Sequential research is available through the same workflow.
+Web discovery, deterministic fallback reports and dashboard parity remain in
+progress.

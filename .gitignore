@@ -4,3 +4,5 @@ coverage/
 *.log
 .env
 dist-bin/
+# Optional local BSE MCP runtime
+/.tradex/

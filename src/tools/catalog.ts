@@ -8,6 +8,11 @@ import { estimatesTool, ownershipTool, profileTool } from "./company.js";
 import { corporateActionsTool } from "./corporate-actions.js";
 import { correlationTool } from "./correlation.js";
 import { filingSectionTool, filingsTool } from "./filings.js";
+import { etfDetailsTool } from "./indian-etf-details.js";
+import { etfScreenTool } from "./indian-etfs.js";
+import { fundDetailsTool, fundSearchTool } from "./indian-funds.js";
+import { ipoDetailsTool, ipoListTool } from "./indian-ipos.js";
+import { listingStatusTool } from "./indian-listing.js";
 import { indicatorsTool } from "./indicators.js";
 import { findInstrumentTool } from "./instruments.js";
 import { macroSeriesTool } from "./macro.js";
@@ -35,6 +40,21 @@ type DataToolEntry = {
 
 /** The data tools: every one is offered, whichever sources serve it. */
 export const DATA_TOOLS: readonly DataToolEntry[] = [
+  {
+    name: "indian_listing_status",
+    capability: "quotes",
+    make: (data, clock) => listingStatusTool(data.quotes, clock),
+  },
+  { name: "indian_ipo_list", capability: "ipos", make: (data) => ipoListTool(data.ipos) },
+  { name: "indian_ipo_details", capability: "ipos", make: (data) => ipoDetailsTool(data.ipos) },
+  { name: "indian_etf_details", capability: "etfs", make: (data, clock) => etfDetailsTool(data, clock) },
+  { name: "indian_etf_screen", capability: "etfs", make: (data) => etfScreenTool(data.etfs) },
+  { name: "indian_fund_search", capability: "mutualFunds", make: (data) => fundSearchTool(data.mutualFunds) },
+  {
+    name: "indian_fund_details",
+    capability: "mutualFunds",
+    make: (data) => fundDetailsTool(data.mutualFunds),
+  },
   { name: "quote", capability: "quotes", make: (data) => quoteTool(data.quotes) },
   {
     name: "price_history",
