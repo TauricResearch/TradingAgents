@@ -16,8 +16,6 @@ const BOOKKEEPING = new Set([
   "population",
   "classification",
   "listing",
-  "refreshed_at",
-  "price_age_seconds",
   "price_precision",
   "continuous",
   "venue",
@@ -58,9 +56,8 @@ const STATED_NULLS = new Set(["currency", "complete"]);
 /**
  * `value` without bookkeeping, nulls and empty values: instruments and series by name, key and unit;
  * field states as the reason each field is null or limited; a row's freshness only when it is stale.
- * A dataset's status keeps when it was refreshed, so data refreshed long ago does not pass for today's.
  */
-export function compact(value: unknown, inStatus = false): unknown {
+export function compact(value: unknown): unknown {
   if (Array.isArray(value)) {
     const items = value.map((item) => compact(item)).filter((item) => item !== undefined);
     return items.length ? items : undefined;
@@ -73,7 +70,6 @@ export function compact(value: unknown, inStatus = false): unknown {
     if (inner === null && STATED_NULLS.has(key)) return [[key, "not stated"]];
     if (key === "from_value" && inner === null && isChange(value as Json))
       return [[key, noBase(value as Json)]];
-    if (key === "refreshed_at" && inStatus && inner) return [[key, inner]];
     if (BOOKKEEPING.has(key) || SILENT[key] === inner) return [];
     if ((key === "instrument" || key === "series") && inner && typeof inner === "object")
       return [[key, named(key, inner as Json)]];
@@ -87,7 +83,7 @@ export function compact(value: unknown, inStatus = false): unknown {
       const { stale, through } = inner as Json;
       return stale === true ? [["stale", through ? `through ${String(through)}` : true]] : [];
     }
-    const shown = compact(inner, key.endsWith("status"));
+    const shown = compact(inner);
     return shown === undefined ? [] : [[key, shown]];
   });
   return kept.length ? Object.fromEntries(kept) : undefined;

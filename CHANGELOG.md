@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.0.3 (2026-12-13)
+
+### Updated
+
+- **Tauric API 2.x support.** Users of TradingAgents 1.0.2 or earlier should upgrade to restore compatibility with Tauric.
+- **Price history.** Retrieves all pages within the requested time range.
+
+### Fixed
+
+- Handles unrecognized values in extensible Tauric API fields.
+- Distinguishes data that has not yet been published from missing data.
+- Respects Tauric's rate-limit retry instructions and reports daily allowance exhaustion and reset times.
+- Deduplicates identical data requests within a research run.
+
 ## 1.0.2 (2026-12-04)
 
 ### Fixed

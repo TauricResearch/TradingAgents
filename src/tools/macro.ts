@@ -74,7 +74,7 @@ const OBSERVATIONS = z.object({
   /** Oldest first. */
   periods: z.array(PERIOD),
   /** `end` for the earlier periods, when there are more. */
-  continue_end: z.string().nullable(),
+  earlier_end: z.string().nullable(),
 });
 
 export function macroSeriesTool(macro: MacroSeries) {
@@ -149,7 +149,7 @@ export function macroSeriesTool(macro: MacroSeries) {
             ...(notes ? { notes } : {}),
           };
         }),
-        continue_end: coverage?.continue_end ?? null,
+        earlier_end: coverage?.earlier_end ?? null,
       };
       const provenance = provenanceOf(sourced, {
         subject: key,
@@ -191,8 +191,8 @@ export function macroSeriesTool(macro: MacroSeries) {
       });
       const tail = [
         ...(answer.missing.length ? [`missing periods: ${answer.missing.join(", ")}`] : []),
-        ...(answer.continue_end
-          ? [`earlier periods: macro_series with series=${answer.key}, end=${answer.continue_end}`]
+        ...(answer.earlier_end
+          ? [`earlier periods: macro_series with series=${answer.key}, end=${answer.earlier_end}`]
           : []),
       ];
       return [

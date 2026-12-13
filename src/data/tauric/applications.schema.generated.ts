@@ -109,35 +109,57 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AccountInactiveError: {
+            /** @description the key's account is deactivated */
+            code: string;
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         /**
          * @description The owner's view: the account and its usage (the pools, the rate card, the per-minute rate, concurrency and
          *     storage).
          */
         AccountView: {
-            /** @description your credit balance, used by either pool once its daily allowance is spent; null when none */
-            balance?: components["schemas"]["CreditBalance"] | null;
+            /** @description your credit balance; null when none */
+            balance: components["schemas"]["CreditBalance"] | null;
             concurrency: components["schemas"]["ConcurrencyView"];
             /** @description Account entitlements (data, ai, mcp, sessions), shared by all of the account's keys, sessions, and connected apps and narrowed by their kind */
             entitlements: components["schemas"]["Entitlement"][];
             /** @description account id (opaque) */
             id: string;
-            /** @description the daily credit pools, always two in this order: `data`, then `ai` */
+            /** @description the daily credit pools; find each by its `id`, not its position, and handle an `id` you do not recognize */
             pools: components["schemas"]["PoolView"][];
-            /** @description requests per minute for the whole account; excess requests return 429 `rate_limit_exceeded` without a charge */
+            /** @description your requests per minute; the Limits page says which requests count toward it. Excess requests return 429 `rate_limit_exceeded` without a charge */
             rate_limit_per_minute: number;
-            /** @description the rate card, the same for every account: always three rows in this order: `input_tokens`, `output_tokens`, then `data_request` */
+            /** @description the rate card; find each rate by its `id`, not its position, and handle an `id` you do not recognize */
             rates: components["schemas"]["RateView"][];
             /**
              * Format: date-time
-             * @description the next reset of every pool (midnight UTC), RFC 3339
+             * @description the next reset of every pool (midnight UTC)
              */
             resets_at: string;
             storage: components["schemas"]["StorageView"];
             /** @description the account's tier code */
             tier: string;
-            /** @description Tier name to display to users */
-            tier_display_name: string | null;
+            /** @description the tier's name */
+            tier_name: string | null;
         };
+        AmbiguousInstrumentError: {
+            /** @description an ambiguous crypto asset's candidates, each with its `id`, `symbol`, and `name`; send one's `id` */
+            candidates: {
+                id: string | null;
+                name: string;
+                symbol: string;
+            }[] | null;
+            /** @description a spelling names more than one instrument; the message names them, and for a crypto asset `candidates` lists each one's `id`, `symbol`, and `name` */
+            code: string;
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
+        ApiKeyExpiredError: {
+            /** @description the key has expired */
+            code: string;
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
+        ApiKeyInactiveError: {
+            /** @description the key is deactivated */
+            code: string;
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         AppendResult: {
             /** @description the session's size after this request */
             size: number;
@@ -147,7 +169,7 @@ export interface components {
         ApplicationSessionList: {
             /** @description the page's rows, in the list's order */
             data: components["schemas"]["ApplicationSessionView"][];
-            /** @description Cursor for the next page; null at the end of the list */
+            /** @description the cursor for the next page; null at the end of the list */
             next_cursor: string | null;
             /**
              * @description the object's type, constant for a schema (`list` for a page)
@@ -157,7 +179,7 @@ export interface components {
             object: "list";
         };
         ApplicationSessionView: {
-            /** @description the application's key */
+            /** @description the application's id, as in the session paths (for example `tauric`) */
             application: string;
             /**
              * Format: date-time
@@ -167,12 +189,12 @@ export interface components {
             /** @description the session's id, chosen by your application: 1 to 128 characters of `A-Z a-z 0-9 . _ -`, starting with a letter or digit, unique per account and application */
             id: string;
             /** @description when the session last grew (UTC) */
-            last_append_at?: string | null;
+            last_append_at: string | null;
             /** @description the session's description (key-value pairs) */
             metadata: {
                 [key: string]: string;
             };
-            parent?: components["schemas"]["SessionParent"] | null;
+            parent: components["schemas"]["SessionParent"] | null;
             /** @description the bytes the session holds (uncompressed) */
             size: number;
             /**
@@ -182,86 +204,195 @@ export interface components {
             updated_at: string;
         };
         ApplicationView: {
-            /** @description the application's name in the session paths (for example `tauric`) */
+            /** @description the application's id, as in the session paths (for example `tauric`) */
             id: string;
             /** @description the display name */
             name: string;
         };
+        BoostActiveError: {
+            /** @description your account already has an active boost; redeem the code after it ends */
+            code: string;
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
+        CodeAlreadyRedeemedError: {
+            /** @description your account has already redeemed this invitation code */
+            code: string;
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
+        CodeExhaustedError: {
+            /** @description the invitation code has been redeemed as many times as it allows */
+            code: string;
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
+        CodeExpiredError: {
+            /** @description the invitation code can no longer be redeemed */
+            code: string;
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
+        ConcurrencyLimitReachedError: {
+            /** @description the runs and requests the account has in progress now */
+            in_flight: number;
+            /** @description how many runs and requests the account may have in progress at once */
+            limit: number;
+            /** @description the account already has its limit of research runs, copilot runs, and model-inference requests in progress at once (`limit` and `in_flight` are given); retry after `Retry-After` seconds, when one finishes */
+            code: string;
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         ConcurrencyView: {
-            /** @description AI units (model-inference requests, copilot turns, research runs) in flight at once; one more is refused `429 concurrency_limit_reached` */
+            /** @description AI units (model-inference requests, copilot runs, research runs) in flight at once; one more is refused `429 concurrency_limit_reached` */
             ai: number;
             /** @description research runs among them */
             research: number;
         };
+        ConflictError: {
+            /** @description the request conflicts with the current state of the resource */
+            code: string;
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
+        ConnectionReplayedError: {
+            /** @description an MCP sign-in was completed twice, so the connection was revoked; connect the app again */
+            code: string;
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
+        ConnectionRevokedError: {
+            /** @description an app connected through MCP sign-in was disconnected; connect it again */
+            code: string;
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
+        ConnectionUnknownError: {
+            /** @description an app connected through MCP sign-in is not known; connect the app again */
+            code: string;
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
+        CredentialLimitReachedError: {
+            /** @description the account already holds its maximum of live keys; revoke one first */
+            code: string;
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         CreditBalance: {
             /**
              * Format: date-time
-             * @description when the first of them expires (a midnight UTC), RFC 3339
+             * @description when the first of them expires (a midnight UTC)
              */
             expires_at: string;
             /** @description credits added by the codes still active */
             granted: number;
+            /** @description each active code's credits, in the order they are used: earliest expiry first */
+            grants: components["schemas"]["CreditGrantView"][];
             /** @description credits left */
             remaining: number;
         };
-        /**
-         * @description Something an account's tier permits.
-         * @enum {string}
-         */
-        Entitlement: "data" | "ai" | "mcp" | "sessions";
-        Error: {
-            /** @description the instruments an ambiguous symbol could mean; send one of their keys */
-            candidates?: {
-                id: string | null;
-                name: string;
-                symbol: string;
-            }[];
+        CreditCodeLimitReachedError: {
+            /** @description your account already holds the maximum number of active credit codes (5) */
+            code: string;
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
+        CreditGrantView: {
             /**
-             * @description the error code (the consumer guide lists each one)
-             * @enum {string}
+             * Format: date-time
+             * @description when this code's credits expire (a midnight UTC)
              */
-            code: "not_registered" | "delisted" | "not_supported" | "not_published" | "temporarily_unavailable" | "insufficient_history" | "ambiguous_instrument" | "invalid_request" | "not_found" | "method_not_allowed" | "request_too_large" | "conflict" | "gone" | "unsupported_media_type" | "range_not_satisfiable" | "session_offset_mismatch" | "session_diverged" | "session_deleted" | "storage_full" | "archive_full" | "model_not_found" | "missing_api_key" | "invalid_api_key" | "api_key_inactive" | "api_key_expired" | "account_inactive" | "entitlement_required" | "principal_not_permitted" | "owner_session_required" | "credential_limit_reached" | "code_expired" | "code_exhausted" | "code_already_redeemed" | "boost_active" | "invalid_session" | "invalid_exchange_token" | "invalid_identity_token" | "csrf_failed" | "connection_unknown" | "connection_revoked" | "connection_replayed" | "invalid_grant" | "concurrency_limit_reached" | "rate_limit_exceeded" | "quota_exhausted" | "server_error";
-            entitlement?: components["schemas"]["Entitlement"];
-            /** @description how many it has in progress now */
-            in_flight?: number;
-            /** @description how many runs and requests the account may have in progress at once */
-            limit?: number;
+            expires_at: string;
+            /** @description credits left from this code */
+            remaining: number;
+        };
+        CsrfFailedError: {
+            /** @description a website session request failed its CSRF check */
+            code: string;
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
+        DelistedError: {
+            /** @description a current read (quote, batch quote, technicals, analyst consensus, earnings calendar, research) of a delisted listing; the message names the last day listed and where its history is. Also returned for a symbol another listing holds */
+            code: string;
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
+        /** @description Something an account's tier permits. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        Entitlement: string;
+        EntitlementRequiredError: {
+            /** @description the entitlement the request needs */
+            entitlement: components["schemas"]["Entitlement"] | null;
+            /** @description your tier, or this kind of credential, does not include what this operation needs; the error's `entitlement` names it: `data`, `ai`, `mcp`, or `sessions`. For an invitation code, `param` is `code`: the code is not offered to your tier */
+            code: string;
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
+        Error: components["schemas"]["NotRegisteredError"] | components["schemas"]["DelistedError"] | components["schemas"]["NotSupportedError"] | components["schemas"]["NotPublishedError"] | components["schemas"]["NotAvailableYetError"] | components["schemas"]["TemporarilyUnavailableError"] | components["schemas"]["InsufficientHistoryError"] | components["schemas"]["AmbiguousInstrumentError"] | components["schemas"]["InvalidRequestError"] | components["schemas"]["NotFoundError"] | components["schemas"]["MethodNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["ConflictError"] | components["schemas"]["GoneError"] | components["schemas"]["UnsupportedMediaTypeError"] | components["schemas"]["RangeNotSatisfiableError"] | components["schemas"]["SessionOffsetMismatchError"] | components["schemas"]["SessionDivergedError"] | components["schemas"]["SessionDeletedError"] | components["schemas"]["StorageFullError"] | components["schemas"]["ModelNotFoundError"] | components["schemas"]["MissingApiKeyError"] | components["schemas"]["InvalidApiKeyError"] | components["schemas"]["ApiKeyInactiveError"] | components["schemas"]["ApiKeyExpiredError"] | components["schemas"]["AccountInactiveError"] | components["schemas"]["EntitlementRequiredError"] | components["schemas"]["PrincipalNotPermittedError"] | components["schemas"]["OwnerSessionRequiredError"] | components["schemas"]["CredentialLimitReachedError"] | components["schemas"]["CodeExpiredError"] | components["schemas"]["CodeExhaustedError"] | components["schemas"]["CodeAlreadyRedeemedError"] | components["schemas"]["CreditCodeLimitReachedError"] | components["schemas"]["BoostActiveError"] | components["schemas"]["InvalidSessionError"] | components["schemas"]["InvalidExchangeTokenError"] | components["schemas"]["InvalidIdentityTokenError"] | components["schemas"]["CsrfFailedError"] | components["schemas"]["ConnectionUnknownError"] | components["schemas"]["ConnectionRevokedError"] | components["schemas"]["ConnectionReplayedError"] | components["schemas"]["InvalidGrantError"] | components["schemas"]["ConcurrencyLimitReachedError"] | components["schemas"]["RateLimitExceededError"] | components["schemas"]["QuotaExhaustedError"] | components["schemas"]["ServerError"];
+        ErrorBase: {
+            /** @description For a value not listed: act on the HTTP status and the error's `retry`. */
+            code: string;
             /** @description a human-readable explanation; do not parse it */
             message: string;
             /** @description the parameter the error is about */
             param: string | null;
-            pool?: components["schemas"]["Pool"];
-            /** @description the credits left in the spent pool */
-            remaining?: number;
-            remaining_bytes?: number;
-            /**
-             * Format: date-time
-             * @description when the pool resets, the next midnight UTC
-             */
-            resets_at?: string;
-            /** @description `later`: request it again later (after `Retry-After` when it is sent); `never`: asking again does not change the answer; `change_request`: a different request (the message names it) can succeed */
+            /** @description `later`: the same request can succeed later; `never`: asking again does not change the answer; `change_request`: a different request can succeed, and the message or the reason's action names it */
             retry: components["schemas"]["Retry"];
-            size?: number;
-            /**
-             * @description the error's class: `invalid_request_error` for a request to change, `server_error` for one to retry unchanged
-             * @enum {string}
-             */
-            type: "invalid_request_error" | "server_error";
+            /** @description For a value not listed: act on the HTTP status and the error's `retry`. */
+            type: string;
         };
         ErrorEnvelope: {
             error: components["schemas"]["Error"];
         };
-        /**
-         * @description A daily credit pool.
-         * @enum {string}
-         */
-        Pool: "data" | "ai";
+        GoneError: {
+            /** @description the resource existed and is no longer available */
+            code: string;
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
+        InsufficientHistoryError: {
+            /** @description the history served does not reach as far back as asked */
+            code: string;
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
+        InvalidApiKeyError: {
+            /** @description the key is unknown or invalid */
+            code: string;
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
+        InvalidExchangeTokenError: {
+            /** @description a website sign-in exchange token is invalid or already used */
+            code: string;
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
+        InvalidGrantError: {
+            /** @description an MCP app's sign-in has expired or was refused; connect the app again */
+            code: string;
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
+        InvalidIdentityTokenError: {
+            /** @description the website sign-in could not verify your identity; sign in again */
+            code: string;
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
+        InvalidRequestError: {
+            /** @description the request is invalid: a bad value, an unknown or repeated query parameter, an unknown body field; `param` names it */
+            code: string;
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
+        InvalidSessionError: {
+            /** @description a website session is missing, invalid, or ended */
+            code: string;
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
+        MethodNotAllowedError: {
+            /** @description the path exists, but not with this method */
+            code: string;
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
+        MissingApiKeyError: {
+            /** @description no API key was sent */
+            code: string;
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
+        ModelNotFoundError: {
+            /** @description a `model` other than the served one; the message names the served id */
+            code: string;
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
+        NotAvailableYetError: {
+            /** @description what the request names is not available yet; ask again later */
+            code: string;
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
+        NotFoundError: {
+            /** @description no such path, id, or document */
+            code: string;
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
+        NotPublishedError: {
+            /** @description nothing is published for the request (for example, history for a weekend) */
+            code: string;
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
+        NotRegisteredError: {
+            /** @description a well-formed spelling that is not registered; for an external or retired spelling, the message names the key to use; otherwise search `GET /v1/instruments?q=…` */
+            code: string;
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
+        NotSupportedError: {
+            /** @description outside what the API serves, for example a security with no SEC filings served, or a route of the wrong shape for a series; the message names the right one */
+            code: string;
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
+        OwnerSessionRequiredError: {
+            /** @description managing keys and sessions (`/v1/account/…`) needs the owner's website session, not an API key */
+            code: string;
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
+        /** @description A daily credit pool. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        Pool: string;
         PoolBoost: {
             /** @description credits per UTC day without the boost */
             base_allowance: number;
             /**
              * Format: date-time
-             * @description when the boost ends (a midnight UTC), RFC 3339
+             * @description when the boost ends (a midnight UTC)
              */
             ends_at: string;
             /** @description the percentage added to the pool's allowance */
@@ -271,36 +402,59 @@ export interface components {
             /** @description credits per UTC day, any boost included */
             allowance: number;
             /** @description an active invitation code boost on this pool; null when none */
-            boost?: components["schemas"]["PoolBoost"] | null;
+            boost: components["schemas"]["PoolBoost"] | null;
             /** @description what the pool pays for, in one line */
             explains: string;
-            /** @description credits reserved for work running now, beside `used` (the AI pool; 0 for data) */
+            /** @description credits reserved for work running now, beside `used`; 0 for a pool that reserves nothing */
             held: number;
             /** @description the pool's stable id (the 429 `quota_exhausted` names it in `pool`) */
             id: components["schemas"]["Pool"];
-            /** @description the pool's name to show */
-            label: string;
+            /** @description the pool's name */
+            name: string;
             /** @description the AI pool: today's reported tokens */
-            reported_tokens?: components["schemas"]["ReportedTokens"] | null;
+            reported_tokens: components["schemas"]["ReportedTokens"] | null;
             /**
              * Format: date-time
-             * @description the next reset (midnight UTC), RFC 3339
+             * @description the next reset (midnight UTC)
              */
             resets_at: string;
-            /** @description credits charged today (≤ 2 decimals, exact) */
+            /** @description credits charged today (at most 2 decimal places, exact) */
             used: number;
         };
-        /**
-         * @description What a rate is charged per.
-         * @enum {string}
-         */
-        RateUnit: "input_tokens" | "output_tokens" | "data_request";
+        PrincipalNotPermittedError: {
+            /** @description this credential cannot call this operation; use your own key */
+            code: string;
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
+        QuotaExhaustedError: {
+            /** @description the credit pool that ran out */
+            pool: components["schemas"]["Pool"];
+            /** @description the credits left in the spent pool */
+            remaining: number;
+            /**
+             * Format: date-time
+             * @description when the pool resets, the next midnight UTC
+             */
+            resets_at: string;
+            /** @description a daily credit pool and your credit balance are spent: `pool` names it (`data` or `ai`), with `remaining` credits and `resets_at`, the next midnight UTC; the other pool may still have credits */
+            code: string;
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
+        RangeNotSatisfiableError: {
+            /** @description the `Range` is not one range starting below the size */
+            code: string;
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
+        RateLimitExceededError: {
+            /** @description the per-minute rate limit, or the hourly limit on invitation code attempts, is exceeded; retry at `X-RateLimit-Reset` */
+            code: string;
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
+        /** @description What a rate is charged per. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        RateUnit: string;
         RateView: {
             /** @description the price in credits per `per` */
             credits: number;
+            /** @description the charged quantity */
             id: components["schemas"]["RateUnit"];
             /** @description the charged quantity's name */
-            label: string;
+            name: string;
             /** @description the quantity the price is for (1,000 tokens; 1 request) */
             per: number;
         };
@@ -310,48 +464,68 @@ export interface components {
             /** @description output tokens the model reported for work settled today */
             output_tokens: number;
         };
+        RequestTooLargeError: {
+            /** @description the request body is too large */
+            code: string;
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         /**
-         * @description When asking again can succeed: later, never, or with a changed request.
+         * @description `later`: the same request can succeed later; `never`: asking again does not change the answer; `change_request`: a different request can succeed, and the message or the reason's action names it
          * @enum {string}
          */
         Retry: "later" | "never" | "change_request";
+        ServerError: {
+            /** @description a fault on Tauric's side; report it */
+            code: string;
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
+        SessionDeletedError: {
+            /** @description the session was deleted; its id stays reserved */
+            code: string;
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
+        SessionDivergedError: {
+            size: number;
+            /** @description the stored bytes at the offset differ: another writer continued the session (`size` is given) */
+            code: string;
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
+        SessionOffsetMismatchError: {
+            size: number;
+            /** @description a session append's `Upload-Offset` is past the stored size; `size` is given */
+            code: string;
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         SessionParent: {
             /** @description the parent's byte offset at the fork point */
             offset: number;
-            /** @description the id of the session this one forked from (an `ApplicationSessionView.id`, same account and application) */
+            /** @description the `id` of the session this one forked from, in the same account and application: 1 to 128 characters of `A-Z a-z 0-9 . _ -`, starting with a letter or digit */
             session_id: string;
         };
         SessionPut: {
-            /** @description the session's description: at most 16 pairs, keys of 1-64 characters A-Z a-z 0-9 . _ -, values plain text of at most 512 characters. It replaces the whole map; `{}` clears it; omitted keeps it (a new session starts with `{}`). */
+            /** @description the session's description: at most 16 pairs, keys of 1-64 characters A-Z a-z 0-9 . _ -, values of up to 512 characters of any Unicode text except U+0000. It replaces the whole map; `{}` clears it; omitted keeps it (a new session starts with `{}`). */
             metadata?: {
                 [key: string]: string;
             } | null;
             /** @description set at creation only (a fork); fixed afterwards */
             parent?: components["schemas"]["SessionParent"] | null;
         };
+        StorageFullError: {
+            remaining_bytes: number;
+            /** @description the account's storage allowance cannot hold the append (`remaining_bytes` is given) */
+            code: string;
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         StorageView: {
             /** @description the storage allowance */
             allowance_bytes: number;
             /** @description the applications with storage */
             applications: components["schemas"]["ApplicationView"][];
-            /**
-             * @deprecated
-             * @description the retained archive allowance
-             */
-            archive_allowance_bytes: number;
-            /**
-             * @deprecated
-             * @description the applications that archive sessions
-             */
-            archive_applications: components["schemas"]["ApplicationView"][];
-            /**
-             * @deprecated
-             * @description retained session-archive bytes across all applications (does not reset daily; deleting a session releases its bytes)
-             */
-            archive_bytes: number;
-            /** @description stored bytes across all applications (does not reset daily; deleting a session releases its bytes) */
+            /** @description the bytes stored across all applications (uncompressed) */
             used_bytes: number;
         };
+        TemporarilyUnavailableError: {
+            /** @description could not be read right now; `Retry-After` says when to retry */
+            code: string;
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
+        UnsupportedMediaTypeError: {
+            /** @description the body's `Content-Type` or `Content-Encoding` is not accepted */
+            code: string;
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
     };
     responses: never;
     parameters: never;
@@ -382,6 +556,10 @@ export interface operations {
             /** @description invalid_session / account_inactive / missing_api_key / invalid_api_key / api_key_inactive / api_key_expired */
             401: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
@@ -391,6 +569,10 @@ export interface operations {
             /** @description principal_not_permitted */
             403: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
@@ -400,6 +582,10 @@ export interface operations {
             /** @description invalid_request */
             422: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
@@ -409,6 +595,10 @@ export interface operations {
             /** @description rate_limit_exceeded */
             429: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
@@ -418,6 +608,10 @@ export interface operations {
             /** @description server_error / temporarily_unavailable */
             default: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
@@ -435,14 +629,14 @@ export interface operations {
                 end?: string | null;
                 /** @description `key=value`; only sessions whose metadata holds the pair. Repeat for several pairs (all must hold). */
                 metadata?: string[];
-                /** @description Sessions per page, up to 100 */
+                /** @description Sessions per page, up to 100; default 20. A page holds at most `limit` rows and may hold fewer; follow `next_cursor`. */
                 limit?: number;
                 /** @description The `next_cursor` of the previous page, with the same filters */
                 after?: string | null;
             };
             header?: never;
             path: {
-                /** @description the application's name in the session paths (for example `tauric`) */
+                /** @description the application's id, as in the session paths (for example `tauric`) */
                 application: string;
             };
             cookie?: never;
@@ -461,33 +655,36 @@ export interface operations {
             /** @description missing_api_key / invalid_api_key / api_key_inactive / api_key_expired / account_inactive */
             401: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description entitlement_required / principal_not_permitted: the account lacks `sessions`, or the credential kind may not use this method */
+            /** @description entitlement_required / principal_not_permitted: the account lacks `sessions`, or this kind of credential cannot call this operation */
             403: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description not_found: no such application or session for this account */
+            /** @description not_found: no such application for this account */
             404: {
                 headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description session_deleted: the session was deleted; its id stays reserved */
-            410: {
-                headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
@@ -497,6 +694,10 @@ export interface operations {
             /** @description invalid_request */
             422: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
@@ -506,6 +707,10 @@ export interface operations {
             /** @description rate_limit_exceeded */
             429: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
@@ -515,6 +720,10 @@ export interface operations {
             /** @description server_error / temporarily_unavailable */
             default: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
@@ -528,9 +737,9 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description the application's name in the session paths (for example `tauric`) */
+                /** @description the application's id, as in the session paths (for example `tauric`) */
                 application: string;
-                /** @description the session's id (`ApplicationSessionView.id`) */
+                /** @description the session's id: 1 to 128 characters of `A-Z a-z 0-9 . _ -`, starting with a letter or digit */
                 session_id: string;
             };
             cookie?: never;
@@ -549,15 +758,23 @@ export interface operations {
             /** @description missing_api_key / invalid_api_key / api_key_inactive / api_key_expired / account_inactive */
             401: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description entitlement_required / principal_not_permitted: the account lacks `sessions`, or the credential kind may not use this method */
+            /** @description entitlement_required / principal_not_permitted: the account lacks `sessions`, or this kind of credential cannot call this operation */
             403: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
@@ -567,6 +784,10 @@ export interface operations {
             /** @description not_found: no such application or session for this account */
             404: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
@@ -576,6 +797,10 @@ export interface operations {
             /** @description session_deleted: the session was deleted; its id stays reserved */
             410: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
@@ -585,6 +810,10 @@ export interface operations {
             /** @description invalid_request */
             422: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
@@ -594,6 +823,10 @@ export interface operations {
             /** @description rate_limit_exceeded */
             429: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
@@ -603,6 +836,10 @@ export interface operations {
             /** @description server_error / temporarily_unavailable */
             default: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
@@ -616,9 +853,9 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description the application's name in the session paths (for example `tauric`) */
+                /** @description the application's id, as in the session paths (for example `tauric`) */
                 application: string;
-                /** @description the session's id (`ApplicationSessionView.id`) */
+                /** @description the session's id: 1 to 128 characters of `A-Z a-z 0-9 . _ -`, starting with a letter or digit */
                 session_id: string;
             };
             cookie?: never;
@@ -650,15 +887,23 @@ export interface operations {
             /** @description missing_api_key / invalid_api_key / api_key_inactive / api_key_expired / account_inactive */
             401: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description entitlement_required / principal_not_permitted: the account lacks `sessions`, or the credential kind may not use this method */
+            /** @description entitlement_required / principal_not_permitted: the account lacks `sessions`, or this kind of credential cannot call this operation */
             403: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
@@ -668,6 +913,10 @@ export interface operations {
             /** @description not_found: no such application or session for this account */
             404: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
@@ -677,6 +926,10 @@ export interface operations {
             /** @description conflict: a session's parent is fixed at creation */
             409: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
@@ -686,6 +939,10 @@ export interface operations {
             /** @description session_deleted: the session was deleted; its id stays reserved */
             410: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
@@ -695,6 +952,10 @@ export interface operations {
             /** @description invalid_request */
             422: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
@@ -704,6 +965,10 @@ export interface operations {
             /** @description rate_limit_exceeded */
             429: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
@@ -713,6 +978,10 @@ export interface operations {
             /** @description server_error / temporarily_unavailable */
             default: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
@@ -726,9 +995,9 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description the application's name in the session paths (for example `tauric`) */
+                /** @description the application's id, as in the session paths (for example `tauric`) */
                 application: string;
-                /** @description the session's id (`ApplicationSessionView.id`) */
+                /** @description the session's id: 1 to 128 characters of `A-Z a-z 0-9 . _ -`, starting with a letter or digit */
                 session_id: string;
             };
             cookie?: never;
@@ -745,15 +1014,23 @@ export interface operations {
             /** @description missing_api_key / invalid_api_key / api_key_inactive / api_key_expired / account_inactive */
             401: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description entitlement_required / principal_not_permitted: the account lacks `sessions`, or the credential kind may not use this method */
+            /** @description entitlement_required / principal_not_permitted: the account lacks `sessions`, or this kind of credential cannot call this operation */
             403: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
@@ -763,6 +1040,10 @@ export interface operations {
             /** @description not_found: no such application or session for this account */
             404: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
@@ -772,6 +1053,10 @@ export interface operations {
             /** @description session_deleted: the session was deleted; its id stays reserved */
             410: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
@@ -781,6 +1066,10 @@ export interface operations {
             /** @description invalid_request */
             422: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
@@ -790,6 +1079,10 @@ export interface operations {
             /** @description rate_limit_exceeded */
             429: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
@@ -799,6 +1092,10 @@ export interface operations {
             /** @description temporarily_unavailable: nothing was deleted; retry */
             503: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
@@ -808,6 +1105,10 @@ export interface operations {
             /** @description server_error / temporarily_unavailable */
             default: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
@@ -819,11 +1120,14 @@ export interface operations {
     get_application_session_content: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description One byte range, `bytes=a-b` or `bytes=a-`, to read part of the content. The response is `206`. */
+                Range?: string;
+            };
             path: {
-                /** @description the application's name in the session paths (for example `tauric`) */
+                /** @description the application's id, as in the session paths (for example `tauric`) */
                 application: string;
-                /** @description the session's id (`ApplicationSessionView.id`) */
+                /** @description the session's id: 1 to 128 characters of `A-Z a-z 0-9 . _ -`, starting with a letter or digit */
                 session_id: string;
             };
             cookie?: never;
@@ -833,6 +1137,10 @@ export interface operations {
             /** @description the session's bytes */
             200: {
                 headers: {
+                    /** @description The content can be read in byte ranges. */
+                    "Accept-Ranges"?: "bytes";
+                    /** @description The session's stored size in bytes: the offset for the next append. */
+                    "Upload-Offset"?: number;
                     [name: string]: unknown;
                 };
                 content: {
@@ -842,6 +1150,12 @@ export interface operations {
             /** @description the requested range */
             206: {
                 headers: {
+                    /** @description The content can be read in byte ranges. */
+                    "Accept-Ranges"?: "bytes";
+                    /** @description The range returned and the full size, `bytes a-b/size`; on `416`, `bytes *\/size`. */
+                    "Content-Range"?: string;
+                    /** @description The session's stored size in bytes: the offset for the next append. */
+                    "Upload-Offset"?: number;
                     [name: string]: unknown;
                 };
                 content: {
@@ -851,15 +1165,23 @@ export interface operations {
             /** @description missing_api_key / invalid_api_key / api_key_inactive / api_key_expired / account_inactive */
             401: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description entitlement_required / principal_not_permitted: the account lacks `sessions`, or the credential kind may not use this method */
+            /** @description entitlement_required / principal_not_permitted: the account lacks `sessions`, or this kind of credential cannot call this operation */
             403: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
@@ -869,6 +1191,10 @@ export interface operations {
             /** @description not_found: no such application or session for this account */
             404: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
@@ -878,6 +1204,10 @@ export interface operations {
             /** @description session_deleted: the session was deleted; its id stays reserved */
             410: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
@@ -887,6 +1217,12 @@ export interface operations {
             /** @description range_not_satisfiable: the range does not start within the content */
             416: {
                 headers: {
+                    /** @description The range returned and the full size, `bytes a-b/size`; on `416`, `bytes *\/size`. */
+                    "Content-Range"?: string;
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
@@ -896,6 +1232,10 @@ export interface operations {
             /** @description invalid_request */
             422: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
@@ -905,6 +1245,10 @@ export interface operations {
             /** @description rate_limit_exceeded */
             429: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
@@ -914,6 +1258,10 @@ export interface operations {
             /** @description server_error / temporarily_unavailable */
             default: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
@@ -925,11 +1273,16 @@ export interface operations {
     append_application_session_content: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description The byte offset this append starts at: a non-negative integer. Send the session's current size to add new bytes, or a smaller offset to resend bytes already stored. */
+                "Upload-Offset": number;
+                /** @description How the body is encoded: `identity` (the default) or `gzip`, which is decompressed before it is stored. */
+                "Content-Encoding"?: "identity" | "gzip";
+            };
             path: {
-                /** @description the application's name in the session paths (for example `tauric`) */
+                /** @description the application's id, as in the session paths (for example `tauric`) */
                 application: string;
-                /** @description the session's id (`ApplicationSessionView.id`) */
+                /** @description the session's id: 1 to 128 characters of `A-Z a-z 0-9 . _ -`, starting with a letter or digit */
                 session_id: string;
             };
             cookie?: never;
@@ -952,6 +1305,10 @@ export interface operations {
             /** @description missing_api_key / invalid_api_key / api_key_inactive / api_key_expired / account_inactive */
             401: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
@@ -961,6 +1318,10 @@ export interface operations {
             /** @description storage_full / entitlement_required / principal_not_permitted: the allowance cannot hold the append (`remaining_bytes` is given), or the credential may not write */
             403: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
@@ -970,6 +1331,10 @@ export interface operations {
             /** @description not_found: no such application or session for this account */
             404: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
@@ -979,6 +1344,10 @@ export interface operations {
             /** @description session_offset_mismatch / session_diverged: the offset is past the stored size, or another writer continued (`size` is given) */
             409: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
@@ -988,6 +1357,10 @@ export interface operations {
             /** @description session_deleted: the session was deleted; its id stays reserved */
             410: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
@@ -997,6 +1370,10 @@ export interface operations {
             /** @description request_too_large: over 4 MiB encoded or decoded; send fewer bytes */
             413: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
@@ -1006,6 +1383,10 @@ export interface operations {
             /** @description unsupported_media_type: Content-Encoding gzip or identity */
             415: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
@@ -1015,6 +1396,10 @@ export interface operations {
             /** @description invalid_request: the gzip body is not valid gzip; invalid_request */
             422: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
@@ -1024,6 +1409,10 @@ export interface operations {
             /** @description rate_limit_exceeded */
             429: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
@@ -1033,6 +1422,10 @@ export interface operations {
             /** @description server_error / temporarily_unavailable */
             default: {
                 headers: {
+                    /** @description Seconds to wait before retrying. Sent only when a later retry can succeed. */
+                    "Retry-After"?: number;
+                    /** @description `true` when the request can be retried as it is (after `Retry-After`), `false` otherwise. */
+                    "x-should-retry"?: "true" | "false";
                     [name: string]: unknown;
                 };
                 content: {
@@ -1042,3 +1435,6 @@ export interface operations {
         };
     };
 }
+type WithRequired<T, K extends keyof T> = T & {
+    [P in K]-?: T[P];
+};

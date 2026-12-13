@@ -5,6 +5,27 @@ import type { VersionNotes } from "./whats-new.js";
 
 export const CHANGELOG: readonly VersionNotes[] = [
   {
+    "version": "1.0.3",
+    "sections": [
+      {
+        "heading": "Updated",
+        "items": [
+          "Tauric API 2.x support. Users of TradingAgents 1.0.2 or earlier should upgrade to restore compatibility with Tauric.",
+          "Price history. Retrieves all pages within the requested time range."
+        ]
+      },
+      {
+        "heading": "Fixed",
+        "items": [
+          "Handles unrecognized values in extensible Tauric API fields.",
+          "Distinguishes data that has not yet been published from missing data.",
+          "Respects Tauric's rate-limit retry instructions and reports daily allowance exhaustion and reset times.",
+          "Deduplicates identical data requests within a research run."
+        ]
+      }
+    ]
+  },
+  {
     "version": "1.0.2",
     "sections": [
       {

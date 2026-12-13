@@ -10,18 +10,35 @@ import type { MarketView, MarketViewName } from "../capabilities.js";
 import type { TauricClient } from "./client.js";
 import { compact } from "./compact.js";
 import type { paths } from "./schema.generated.js";
+import { pageMax } from "./transport.js";
 
 type Json = Record<string, unknown>;
 
-/** Each view's route and query. */
+/**
+ * Each view's route and query, and what the route states once for every row (`stated`); a list view asks
+ * for the largest page its route serves.
+ */
 const VIEWS: {
-  readonly [View in MarketViewName]: { path: keyof paths; query?: Record<string, string | number> };
+  readonly [View in MarketViewName]: {
+    path: keyof paths;
+    query?: Record<string, string | number>;
+    stated?: Json;
+  };
 } = {
   equity_summary: { path: "/v1/markets/equity/summary" },
   sectors: { path: "/v1/markets/equity/sectors" },
-  gainers: { path: "/v1/markets/equity/movers", query: { type: "gainers", limit: 10 } },
-  losers: { path: "/v1/markets/equity/movers", query: { type: "losers", limit: 10 } },
-  most_active: { path: "/v1/markets/equity/movers", query: { type: "active", limit: 10 } },
+  gainers: {
+    path: "/v1/markets/equity/movers",
+    query: { type: "gainers", limit: pageMax("get_equity_movers") },
+  },
+  losers: {
+    path: "/v1/markets/equity/movers",
+    query: { type: "losers", limit: pageMax("get_equity_movers") },
+  },
+  most_active: {
+    path: "/v1/markets/equity/movers",
+    query: { type: "active", limit: pageMax("get_equity_movers") },
+  },
   volatility: { path: "/v1/markets/equity/volatility-term-structure" },
   yield_curve: { path: "/v1/markets/rates/yield-curve" },
   central_banks: { path: "/v1/markets/rates/central-bank-rates" },
@@ -29,10 +46,14 @@ const VIEWS: {
   energy: { path: "/v1/markets/commodity/energy" },
   metals: { path: "/v1/markets/commodity/metals" },
   agriculture: { path: "/v1/markets/commodity/agriculture" },
-  fx: { path: "/v1/markets/fx/pairs", query: { limit: 25 } },
+  fx: { path: "/v1/markets/fx/pairs", query: { limit: pageMax("list_fx_pairs") } },
   cross_asset: { path: "/v1/markets/cross-asset" },
-  crypto: { path: "/v1/markets/crypto/assets", query: { limit: 20 } },
-  macro: { path: "/v1/markets/macro/snapshot", query: { limit: 25 } },
+  crypto: {
+    path: "/v1/markets/crypto/assets",
+    query: { limit: pageMax("list_crypto_market_assets") },
+    stated: { currency: "USD" },
+  },
+  macro: { path: "/v1/markets/macro/snapshot", query: { limit: pageMax("list_macro_snapshot") } },
   indices: { path: "/v1/markets/equity/indices" },
   sector_rotation: { path: "/v1/markets/equity/sectors/rotation" },
   tips_breakevens: { path: "/v1/markets/rates/tips-breakevens" },
@@ -42,7 +63,7 @@ const VIEWS: {
 };
 
 export async function marketView(client: TauricClient, view: MarketViewName, call = {}): Promise<MarketView> {
-  const { path, query = {} } = VIEWS[view];
+  const { path, query = {}, stated = {} } = VIEWS[view];
   const answer = (await client.marketView(path, query, call)) as Json;
   const population = answer.population as
     | {
@@ -60,7 +81,7 @@ export async function marketView(client: TauricClient, view: MarketViewName, cal
   if (Array.isArray(groups)) rest.groups = groups.map((group) => (group as Json).key);
   return {
     rows: rows.map((row) => (compact(row) ?? {}) as Json),
-    summary: (compact(rest) ?? {}) as Json,
+    summary: { ...stated, ...((compact(rest) ?? {}) as Json) },
     coverage: population
       ? {
           requested: population.requested ?? null,

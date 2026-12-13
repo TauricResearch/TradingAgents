@@ -86,10 +86,10 @@ export function instrumentLine(instrument: Instrument | null | undefined): strin
       ? `${instrument.currency}, prices in units of ${instrument.price_scale} ${instrument.currency}`
       : instrument.currency;
   const details = [instrument.key, instrument.venue, currency].filter(Boolean).join(", ");
-  const state = instrument.listing?.state;
+  const { state, last_listed_date: last, delisting_reason: reason } = instrument.listing ?? {};
   const lifecycle =
     state && state !== "listed"
-      ? `; ${state}${instrument.listing?.delisted_at ? ` since ${instrument.listing.delisted_at}` : ""}`
+      ? `; ${state}${reason ? ` (${reason.replaceAll("_", " ")})` : ""}${last ? `, last listed ${last}` : ""}`
       : "";
   return `${oneLine(instrument.name ?? instrument.key ?? "?")} (${oneLine(details)}${lifecycle})`;
 }
@@ -112,7 +112,7 @@ export function fieldNotes(states: FieldStates): string {
  * one first), any filer not known to be fully covered, and where the source stops linking further back.
  */
 export function successionNotes(succession: Succession): string[] {
-  const { registrants, stopsAt } = succession;
+  const { registrants, stop } = succession;
   const filers =
     registrants.length > 1
       ? [
@@ -134,10 +134,10 @@ export function successionNotes(succession: Succession): string[] {
         `filer ${filer.cik}: ${filer.complete === false ? "coverage incomplete" : "coverage not known"}${filer.complete_reason ? ` (${filer.complete_reason})` : ""}`,
       ),
     );
-  const stops = stopsAt.length
+  const stops = stop
     ? [
         oneLine(
-          `history before CIK ${stopsAt.join(", ")} is not linked by the source, so any earlier predecessor's filings are not included`,
+          `history before CIK ${stop.ciks.join(", ")} is not linked by the source (${stop.reason.replaceAll("_", " ")}), so any earlier predecessor's filings are not included`,
         ),
       ]
     : [];

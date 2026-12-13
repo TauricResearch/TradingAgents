@@ -108,7 +108,7 @@ export function statementsTool(statements: Statements) {
           for (const source of line.sources ?? []) {
             filings.set(
               source.accession,
-              `${source.form} ${source.accession} accepted ${source.accepted_at}${source.predecessor ? ` (predecessor CIK ${source.cik})` : ""}`,
+              `${source.form} ${source.accession}${source.accepted_at ? ` accepted ${source.accepted_at}` : ""}${source.predecessor ? ` (predecessor CIK ${source.cik})` : ""}`,
             );
           }
           const notes = fieldNotes(line.field_states);

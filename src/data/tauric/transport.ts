@@ -8,18 +8,29 @@
  * is `unavailable`, with where it differs, never a crash.
  *
  * The API key is sent only as a bearer header and appears in no error raised from here.
+ *
+ * Requests follow the API's own word on its limits. Every request waits for the time a rate-limit refusal
+ * names; a read refused for the rate, advised to ask later, is sent again once it has passed. A spent daily
+ * pool is answered here, without a request, until it resets. A client that only reads (the data API) asks
+ * an identical request once within a turn.
  */
 
+import { setTimeout as sleep } from "node:timers/promises";
 import { Ajv2020, type ValidateFunction } from "ajv/dist/2020.js";
 import createClient, { type Client } from "openapi-fetch";
 import { message, USER_AGENT } from "../../contracts/index.js";
 import { ANSWER_BYTES, CALLS, REQUEST_MS } from "../../contracts/limits.js";
 import { bounded } from "../bounded.js";
 import { DataError, type DataErrorDetails, type DataErrorKind } from "../errors.js";
+import { oncePerTurn } from "../request-scope.js";
 import applicationsPinned from "./applications.openapi.json" with { type: "json" };
-import type { components as ApplicationComponents } from "./applications.schema.generated.js";
+import type {
+  components as ApplicationComponents,
+  operations as ApplicationOperations,
+} from "./applications.schema.generated.js";
+import { openEnums } from "./open-enums.js";
 import pinned from "./openapi.json" with { type: "json" };
-import type { components } from "./schema.generated.js";
+import type { components, operations } from "./schema.generated.js";
 
 export const TAURIC_BASE_URL = "https://api.tauric.ai";
 export const SOURCE = "Tauric";
@@ -47,22 +58,84 @@ export type TransportOptions = {
 export class TauricTransport {
   private readonly apiKey: string;
   private readonly options: Parameters<typeof createClient>[0];
+  /** No request goes out before this time: the wait a rate-limit refusal named. */
+  private notBefore = 0;
+  /** The spent daily pool's refusal, given again without a request until the pool resets. */
+  private spent: { until: number; error: DataError } | undefined;
 
-  constructor({ apiKey, baseUrl = TAURIC_BASE_URL, fetch = globalThis.fetch }: TransportOptions) {
+  /**
+   * `reads`: every request only reads (the data API), so one refused for the rate is sent again, and
+   * identical ones within a turn are asked once.
+   */
+  constructor(
+    { apiKey, baseUrl = TAURIC_BASE_URL, fetch = globalThis.fetch }: TransportOptions,
+    { reads = false }: { reads?: boolean } = {},
+  ) {
     if (!apiKey) throw new DataError("not_configured", "No Tauric API key is set.", { source: SOURCE });
     this.apiKey = apiKey;
     this.options = {
       baseUrl: baseUrl.replace(/\/+$/, ""),
       headers: { Authorization: `Bearer ${apiKey}`, "User-Agent": USER_AGENT },
-      // The caller's signal (on the request) and the client's own timeout, whichever ends first. A
-      // range bounds the content it asks for; an error's answer has the general bound.
       fetch: async (request: Request) => {
-        const response = await fetch(request, {
-          signal: AbortSignal.any([request.signal, AbortSignal.timeout(REQUEST_MS.tauric)]),
-        });
-        return this.bounded(response, response.ok ? rangeBytes(request.headers.get("Range")) : undefined);
+        if (!reads) return this.send(request, fetch, false);
+        const key = `${request.method} ${request.url} ${await request.clone().text()}`;
+        const kept = await oncePerTurn(
+          key,
+          (signal) => this.send(new Request(request, { signal }), fetch, true).then(snapshot),
+          (answer) => answer.ok,
+          request.signal,
+        );
+        return new Response(kept.body, kept);
       },
     };
+  }
+
+  /**
+   * Send `request` once the rate allows, within the caller's signal (on the request) and the client's own
+   * timeout for each attempt; a read (`again`) is sent again after each rate-limit refusal that advises
+   * asking later, once its wait has passed, while a write's refusal is left to its caller. A range bounds
+   * the content it asks for; an error's answer has the general bound.
+   */
+  private async send(request: Request, fetch: typeof globalThis.fetch, again: boolean): Promise<Response> {
+    for (;;) {
+      // A spent pool is answered before any wait, and again after it; a later refusal may have named a
+      // later time.
+      this.refuseSpent();
+      for (let wait = this.notBefore - Date.now(); wait > 0; wait = this.notBefore - Date.now()) {
+        await sleep(wait, undefined, { signal: request.signal });
+        this.refuseSpent();
+      }
+      const sent = await fetch(request.clone(), {
+        signal: AbortSignal.any([request.signal, AbortSignal.timeout(REQUEST_MS.tauric)]),
+      });
+      const response = this.bounded(sent, sent.ok ? rangeBytes(request.headers.get("Range")) : undefined);
+      if (response.status !== 429) return response;
+      // The refusal as the error envelope says it, judged once for both limits.
+      const error = this.failure(
+        response,
+        await response
+          .clone()
+          .json()
+          .catch(() => undefined),
+      );
+      const seconds = response.headers.get("Retry-After") ?? response.headers.get("x-ratelimit-reset");
+      if (
+        error.details.code === "rate_limit_exceeded" &&
+        seconds !== null &&
+        Number.isFinite(Number(seconds))
+      ) {
+        this.notBefore = Math.max(this.notBefore, Date.now() + Number(seconds) * 1000);
+        if (again && error.details.retry === "later") continue;
+      }
+      const until = Date.parse(error.details.resetsAt ?? "");
+      if (error.kind === "quota" && Number.isFinite(until)) this.spent = { until, error };
+      return response;
+    }
+  }
+
+  /** The spent daily pool's refusal, while it lasts. */
+  private refuseSpent(): void {
+    if (this.spent && Date.now() < this.spent.until) throw this.spent.error;
   }
 
   /** A typed client for one document's routes, over this transport. */
@@ -207,10 +280,10 @@ const RETRY_ADVICE = new Set<string>(["later", "never", "change_request"] satisf
 
 type ErrorCode = components["schemas"]["Error"]["code"] | ApplicationComponents["schemas"]["Error"]["code"];
 
-/** The codes the two published documents list. */
+/** The codes the two published documents list: one error schema per code. */
 const KNOWN_CODES = new Set<string>([
-  ...(pinned.components.schemas.Error.properties.code.enum as ErrorCode[]),
-  ...(applicationsPinned.components.schemas.Error.properties.code.enum as ErrorCode[]),
+  ...Object.keys(pinned.components.schemas.Error.discriminator.mapping),
+  ...Object.keys(applicationsPinned.components.schemas.Error.discriminator.mapping),
 ]);
 
 /** What this source does not cover, as opposed to what does not exist: another source may have it. */
@@ -247,6 +320,8 @@ export function failureKind(status: number, code?: string, retry?: string): Data
   if (code === "session_diverged") return "diverged";
   // Whatever retry advice comes with it.
   if (code && UNSUPPORTED.has(code)) return "unsupported";
+  // Not made yet (`not_available_yet`), or anything else to ask again later: no fact about the market.
+  if (retry === "later") return "unavailable";
   if (retry === "change_request" || status === 400 || status === 422) return "invalid";
   // Absence is a fact only for an item the source says it does not have, never for "do not retry".
   if (code === "not_found" || code === "gone" || code === "delisted") return "no_data";
@@ -255,12 +330,39 @@ export function failureKind(status: number, code?: string, retry?: string): Data
 }
 
 // Answers are checked against the pinned document, compiled once per schema on first use. Objects
-// stay open (the document does not close them), so a field the API adds later passes.
+// stay open (the document does not close them), so a field the API adds later passes, and so do
+// extensible enums, so a value the API adds later passes too.
+const DOCUMENTS: Record<Document, { paths: unknown }> = {
+  data: openEnums(pinned),
+  applications: openEnums(applicationsPinned),
+};
 const ajv = new Ajv2020({ strict: false, validateFormats: false, allErrors: false });
-ajv.addSchema(pinned as object, "data");
-ajv.addSchema(applicationsPinned as object, "applications");
-const DOCUMENTS: Record<Document, { paths: unknown }> = { data: pinned, applications: applicationsPinned };
+ajv.addSchema(DOCUMENTS.data as object, "data");
+ajv.addSchema(DOCUMENTS.applications as object, "applications");
 const validators = new Map<string, ValidateFunction | undefined>();
+
+/** Each paged operation's largest page, as its document states it on `limit` (`x-page.max`). */
+const PAGE_MAX = new Map(
+  [pinned, applicationsPinned].flatMap((document) =>
+    Object.values(document.paths as Record<string, Record<string, unknown>>).flatMap((item) =>
+      Object.values(item).flatMap((operation) => {
+        const { operationId, parameters = [] } = operation as {
+          operationId?: string;
+          parameters?: { name: string; schema?: { "x-page"?: { max: number } } }[];
+        };
+        const max = parameters.find((parameter) => parameter.name === "limit")?.schema?.["x-page"]?.max;
+        return operationId && max ? [[operationId, max] as const] : [];
+      }),
+    ),
+  ),
+);
+
+/** The most rows one page of `operation` holds, as the API states it. */
+export function pageMax(operation: keyof operations | keyof ApplicationOperations): number {
+  const max = PAGE_MAX.get(operation);
+  if (max === undefined) throw new Error(`the pinned documents give no page size for ${operation}`);
+  return max;
+}
 
 function pointer(...segments: string[]): string {
   return segments.map((s) => s.replaceAll("~", "~0").replaceAll("/", "~1")).join("/");
@@ -300,6 +402,17 @@ function drift(where: string, validate: ValidateFunction): DataError {
       source: SOURCE,
     },
   );
+}
+
+/** An answer read whole, to be given again as a new Response to each request that shares it. */
+async function snapshot(response: Response): Promise<{ ok: boolean; body: ArrayBuffer } & ResponseInit> {
+  return {
+    ok: response.ok,
+    body: await response.arrayBuffer(),
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+  };
 }
 
 /** The listings an ambiguous symbol could mean, as the API names them (at most ten). */

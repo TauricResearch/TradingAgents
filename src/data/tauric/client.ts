@@ -8,16 +8,16 @@
 import type { Client } from "openapi-fetch";
 import { DataError } from "../errors.js";
 import type { components, operations, paths } from "./schema.generated.js";
-import { type Call, SOURCE, TauricTransport, type TransportOptions, within } from "./transport.js";
+import { type Call, pageMax, SOURCE, TauricTransport, type TransportOptions, within } from "./transport.js";
 
 type Schemas = components["schemas"];
 type Query<Id extends keyof operations> = NonNullable<operations[Id]["parameters"]["query"]>;
 
 export type Quote = Schemas["Quote"];
 export type Bars = Schemas["BarsResponse"];
-export type Statement = Schemas["SecStatementContinuityResponse"];
+export type Statement = Schemas["SecStatementResponse"];
 type Profile = operations["get_security_profile"]["responses"]["200"]["content"]["application/json"];
-export type Filings = Schemas["SecFilingsContinuityResponse"];
+export type Filings = Schemas["SecFilingsResponse"];
 export type FilingSection =
   operations["get_security_filing_section"]["responses"]["200"]["content"]["application/json"];
 type InsiderTransactions =
@@ -28,7 +28,7 @@ export type Technicals =
   operations["get_security_technicals"]["responses"]["200"]["content"]["application/json"];
 type SeriesList = operations["list_series"]["responses"]["200"]["content"]["application/json"];
 export type SeriesObservations =
-  operations["get_series_observations"]["responses"]["200"]["content"]["application/json"];
+  operations["list_series_observations"]["responses"]["200"]["content"]["application/json"];
 export type ReferenceRates = Schemas["FxReferenceRatesResponse"];
 type CryptoBars = Schemas["CryptoBarsResponse"];
 type InstrumentList = Schemas["InstrumentList"];
@@ -41,7 +41,7 @@ export class TauricClient {
   private readonly http: Client<paths>;
 
   constructor(options: TauricClientOptions) {
-    this.transport = new TauricTransport(options);
+    this.transport = new TauricTransport(options, { reads: true });
     this.http = this.transport.client<paths>();
   }
 
@@ -58,7 +58,7 @@ export class TauricClient {
     );
   }
 
-  history(symbol: string, query: Query<"get_security_history"> = {}, call: Call = {}): Promise<Bars> {
+  history(symbol: string, query: Query<"list_security_history"> = {}, call: Call = {}): Promise<Bars> {
     return this.get("/v1/securities/{symbol}/history", { path: { symbol }, query }, call);
   }
 
@@ -74,7 +74,7 @@ export class TauricClient {
   /** A value series' ended periods, as known at `known_at` when given. */
   observations(
     key: string,
-    query: Query<"get_series_observations"> = {},
+    query: Query<"list_series_observations"> = {},
     call: Call = {},
   ): Promise<SeriesObservations> {
     return this.get("/v1/series/{key}/observations", { path: { key }, query }, call);
@@ -90,7 +90,7 @@ export class TauricClient {
     return this.get("/v1/futures/{root}/continuous/quote", { path: { root } }, call);
   }
 
-  futuresHistory(root: string, query: Query<"get_futures_history">, call: Call = {}): Promise<Bars> {
+  futuresHistory(root: string, query: Query<"list_futures_history">, call: Call = {}): Promise<Bars> {
     return this.get("/v1/futures/{root}/continuous/history", { path: { root }, query }, call);
   }
 
@@ -105,7 +105,7 @@ export class TauricClient {
   /** ECB reference rates of a currency pair, by publication day. */
   fxReferenceRates(
     pair: string,
-    query: Query<"get_fx_reference_rates">,
+    query: Query<"list_fx_reference_rates">,
     call: Call = {},
   ): Promise<ReferenceRates> {
     return this.get("/v1/fx/{pair}/reference-rates", { path: { pair }, query }, call);
@@ -115,7 +115,7 @@ export class TauricClient {
     return this.get("/v1/crypto/pairs/{pair}/quote", { path: { pair } }, call);
   }
 
-  cryptoHistory(pair: string, query: Query<"get_crypto_history">, call: Call = {}): Promise<CryptoBars> {
+  cryptoHistory(pair: string, query: Query<"list_crypto_history">, call: Call = {}): Promise<CryptoBars> {
     return this.get("/v1/crypto/pairs/{pair}/history", { path: { pair }, query }, call);
   }
 
@@ -124,7 +124,7 @@ export class TauricClient {
     return this.get("/v1/series/{key}", { path: { key } }, call);
   }
 
-  seriesHistory(key: string, query: Query<"get_series_history">, call: Call = {}): Promise<Bars> {
+  seriesHistory(key: string, query: Query<"list_series_history">, call: Call = {}): Promise<Bars> {
     return this.get("/v1/series/{key}/history", { path: { key }, query }, call);
   }
 
@@ -166,7 +166,7 @@ export class TauricClient {
   }
 
   themes(call: Call = {}): Promise<Schemas["ThemesResponse"]> {
-    return this.get("/v1/themes", { query: { limit: 10 } }, call);
+    return this.get("/v1/themes", { query: { limit: pageMax("list_themes") } }, call);
   }
 
   research(symbol: string, call: Call = {}): Promise<Schemas["SharedResearchReport"]> {

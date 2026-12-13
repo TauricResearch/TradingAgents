@@ -12,7 +12,8 @@ import { oneLine, provenanceOf, roomIn, shownOf } from "./tool-text.js";
 const OUT = z.object({
   view: z.enum(MARKET_VIEWS),
   through: z.string().nullable(),
-  stale: z.boolean(),
+  /** Whether the source calls the data stale; null where it does not judge. */
+  stale: z.boolean().nullable(),
   summary: z.record(z.string(), z.unknown()),
   coverage: z
     .object({
@@ -105,7 +106,7 @@ export function marketsTool(markets: Markets) {
         payload: {
           view,
           through: answer.through ?? null,
-          stale: answer.stale === true,
+          stale: answer.stale ?? null,
           summary: answer.summary,
           coverage: answer.coverage,
           missing: answer.missing,
@@ -119,7 +120,8 @@ export function marketsTool(markets: Markets) {
     },
     render(answer, { id, room }) {
       const head = [
-        `${answer.view.replaceAll("_", " ")}, through ${answer.through ?? "?"}${answer.stale ? " (the source calls it stale)" : ""}`,
+        // A date for the view as a whole only when the source gives one; otherwise each row has its own.
+        `${answer.view.replaceAll("_", " ")}${answer.through ? `, through ${answer.through}` : ""}${answer.stale ? " (the source calls it stale)" : ""}`,
         ...(Object.keys(answer.summary).length ? [oneLine(JSON.stringify(answer.summary))] : []),
       ];
       const coverage = answer.coverage;

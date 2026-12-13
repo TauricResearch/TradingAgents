@@ -31,6 +31,7 @@ import {
   type Usage,
 } from "../contracts/index.js";
 import { CALLS, CONTEXT, DEFAULT_LIMITS, type Limits, questionReserve } from "../contracts/limits.js";
+import { withinTurn } from "../data/request-scope.js";
 import { citationsOf, type EvidenceRecord, EvidenceStore } from "../tools/evidence-store.js";
 import { type Tool, ToolRegistry } from "../tools/index.js";
 import { calendarContext } from "./calendar.js";
@@ -340,181 +341,190 @@ export class Engine {
             controller.signal,
             AbortSignal.timeout(Math.max(0, questionEnds - questionReserve(limits) - Date.now())),
           ]);
-    const outcome = this.compactIfNeeded(question, preparing, controller.signal, emitTurn, emitAside)
-      .then(async (compacted) => {
-        let asked = question;
-        if (compacted) {
-          replaced = compacted.history;
-          this.history = compacted.history;
-          before = compacted.history.length;
-          // With no turn kept, the summary opens this turn's question.
-          if (compacted.prefix) asked = `${compacted.prefix}\n\n---\n\n${question}`;
-        }
-        // The user's notes, read within the question's time; without them when it runs out first.
-        const notes = await untilAborted(
-          this.options.memory?.notesContext().catch(() => "") ?? Promise.resolve(""),
-          preparing,
-          "",
-        );
-        const mainCaps = {
-          steps: limits.question.steps,
-          ...(limits.question.tokens !== undefined ? { turnTokens: limits.question.tokens } : {}),
-          ...(questionEnds !== undefined
-            ? {
-                timeMs: Math.max(0, Math.floor(questionEnds - Date.now())),
-                reserveMs: questionReserve(limits),
-              }
-            : {}),
-        };
-        const mainSpec = { ...specWith(notes), caps: mainCaps };
-        const mainTools = new ToolRegistry(tools);
-        overhead = { system: mainSpec.system, tools: mainTools.specs(mainSpec.tools) };
-        return runAgent(
-          mainSpec,
-          asked,
-          {
-            client,
-            registry: mainTools,
-            emit: emitRun,
-            signal: controller.signal,
-            spentTokens: () => usage.inputTokens + usage.outputTokens,
-            evidence: (step, signal) => this.evidence.scope(turn, run, step, signal),
-            clock: this.options.now ?? (() => new Date()),
-            cacheKey: cacheKeyOf(this.session),
-          },
-          this.history,
-        );
-      })
-      .catch(
-        (error: unknown): AgentOutcome => ({
-          status: "failed",
-          answer: "",
-          usage,
-          messages: [],
-          error: { kind: "internal", message: errorText(error) },
-        }),
-      )
-      .then(async (result) => {
-        // Every sub-agent ends, with its own terminal event, before the turn does; by the question's
-        // time limit when it has one.
-        const toWall =
-          questionEnds === undefined ? undefined : Math.max(0, Math.floor(questionEnds - Date.now()));
-        const runs = await runtime.close(
-          toWall === undefined ? undefined : Math.min(toWall, CALLS.subagentsStopMs),
-        );
-        // Nothing still running records into a turn whose outcome is being written.
-        this.evidence.closeTurn(turn);
-        // A decision the main agent recorded is kept only with an answer (and, with a time limit, within it).
-        if (memory && (result.status === "completed" || result.status === "capped") && result.answer.trim()) {
-          const left =
-            questionEnds === undefined ? undefined : Math.max(0, Math.floor(questionEnds - Date.now()));
-          await memory
-            .commit(left === undefined ? undefined : AbortSignal.timeout(left))
-            .catch((error: unknown) =>
-              emitRun({
-                type: "notice",
-                level: "warn",
-                code: NOTICE.memoryFailed,
-                text: message("run.decisionNotSaved", {
-                  reason: errorText(error),
-                }),
-              }),
+    // One turn's requests: identical reads by the lead agent and its specialists are asked once.
+    const outcome = withinTurn(
+      () =>
+        this.compactIfNeeded(question, preparing, controller.signal, emitTurn, emitAside)
+          .then(async (compacted) => {
+            let asked = question;
+            if (compacted) {
+              replaced = compacted.history;
+              this.history = compacted.history;
+              before = compacted.history.length;
+              // With no turn kept, the summary opens this turn's question.
+              if (compacted.prefix) asked = `${compacted.prefix}\n\n---\n\n${question}`;
+            }
+            // The user's notes, read within the question's time; without them when it runs out first.
+            const notes = await untilAborted(
+              this.options.memory?.notesContext().catch(() => "") ?? Promise.resolve(""),
+              preparing,
+              "",
             );
-        }
-        // The answer's citations, numbered for people; ids that name no record are kept apart.
-        const cited = (answer: string) => {
-          const { sources, missing } = citationsOf(answer, (id) => this.evidence.get(id));
-          return {
-            ...(sources.length ? { sources } : {}),
-            ...(missing.length ? { missingCitations: missing } : {}),
-          };
-        };
-        switch (result.status) {
-          case "completed":
-            emitRun({ type: "agent.completed", report: result.answer });
-            emitTurn({
-              type: "turn.completed",
-              answer: result.answer,
-              ...cited(result.answer),
-              usage: { ...usage },
+            const mainCaps = {
+              steps: limits.question.steps,
+              ...(limits.question.tokens !== undefined ? { turnTokens: limits.question.tokens } : {}),
+              ...(questionEnds !== undefined
+                ? {
+                    timeMs: Math.max(0, Math.floor(questionEnds - Date.now())),
+                    reserveMs: questionReserve(limits),
+                  }
+                : {}),
+            };
+            const mainSpec = { ...specWith(notes), caps: mainCaps };
+            const mainTools = new ToolRegistry(tools);
+            overhead = { system: mainSpec.system, tools: mainTools.specs(mainSpec.tools) };
+            return runAgent(
+              mainSpec,
+              asked,
+              {
+                client,
+                registry: mainTools,
+                emit: emitRun,
+                signal: controller.signal,
+                spentTokens: () => usage.inputTokens + usage.outputTokens,
+                evidence: (step, signal) => this.evidence.scope(turn, run, step, signal),
+                clock: this.options.now ?? (() => new Date()),
+                cacheKey: cacheKeyOf(this.session),
+              },
+              this.history,
+            );
+          })
+          .catch(
+            (error: unknown): AgentOutcome => ({
+              status: "failed",
+              answer: "",
+              usage,
+              messages: [],
+              error: { kind: "internal", message: errorText(error) },
+            }),
+          )
+          .then(async (result) => {
+            // Every sub-agent ends, with its own terminal event, before the turn does; by the question's
+            // time limit when it has one.
+            const toWall =
+              questionEnds === undefined ? undefined : Math.max(0, Math.floor(questionEnds - Date.now()));
+            const runs = await runtime.close(
+              toWall === undefined ? undefined : Math.min(toWall, CALLS.subagentsStopMs),
+            );
+            // Nothing still running records into a turn whose outcome is being written.
+            this.evidence.closeTurn(turn);
+            // A decision the main agent recorded is kept only with an answer (and, with a time limit, within it).
+            if (
+              memory &&
+              (result.status === "completed" || result.status === "capped") &&
+              result.answer.trim()
+            ) {
+              const left =
+                questionEnds === undefined ? undefined : Math.max(0, Math.floor(questionEnds - Date.now()));
+              await memory
+                .commit(left === undefined ? undefined : AbortSignal.timeout(left))
+                .catch((error: unknown) =>
+                  emitRun({
+                    type: "notice",
+                    level: "warn",
+                    code: NOTICE.memoryFailed,
+                    text: message("run.decisionNotSaved", {
+                      reason: errorText(error),
+                    }),
+                  }),
+                );
+            }
+            // The answer's citations, numbered for people; ids that name no record are kept apart.
+            const cited = (answer: string) => {
+              const { sources, missing } = citationsOf(answer, (id) => this.evidence.get(id));
+              return {
+                ...(sources.length ? { sources } : {}),
+                ...(missing.length ? { missingCitations: missing } : {}),
+              };
+            };
+            switch (result.status) {
+              case "completed":
+                emitRun({ type: "agent.completed", report: result.answer });
+                emitTurn({
+                  type: "turn.completed",
+                  answer: result.answer,
+                  ...cited(result.answer),
+                  usage: { ...usage },
+                  durationMs: elapsed(),
+                });
+                break;
+              case "capped":
+                emitRun({ type: "agent.capped", cap: result.cap ?? "steps" });
+                emitTurn({
+                  type: "turn.completed",
+                  answer: result.answer,
+                  ...cited(result.answer),
+                  usage: { ...usage },
+                  durationMs: elapsed(),
+                });
+                break;
+              case "cancelled":
+                emitRun({
+                  type: "agent.failed",
+                  error: { kind: "cancelled", message: message("run.cancelled") },
+                });
+                emitTurn({ type: "turn.cancelled" });
+                break;
+              case "failed":
+                emitRun({
+                  type: "agent.failed",
+                  error: result.error ?? { kind: "internal" as const, message: "failed" },
+                });
+                emitTurn({
+                  type: "turn.failed",
+                  error: result.error ?? { kind: "internal" as const, message: "failed" },
+                });
+                break;
+            }
+            // A finished turn is part of the conversation; a cancelled or failed one is not carried on.
+            const finished = result.status === "completed" || result.status === "capped";
+            // Reasoning counts only while the next turn does not carry it.
+            const measured =
+              lastStep && overhead
+                ? historySize(
+                    lastStep,
+                    this.options.client.keepsReasoning === "conversation" ? 0 : reasoning,
+                    overhead.system,
+                    overhead.tools,
+                  )
+                : undefined;
+            if (finished) {
+              const kept = this.history;
+              this.history = settled(result.messages, this.options.client);
+              this.historyTokens = measured;
+              // The turn changed what came before it (a result set aside to fit): all of it is written again.
+              // After a summary too: what was written for it is replaced by what the turn made of it.
+              if (result.messages.slice(0, before).some((message, index) => message !== kept[index])) {
+                replaced = this.history.slice(0, before);
+              }
+            } else if (replaced) {
+              this.history = earlier;
+              replaced = undefined;
+            }
+            const history = {
+              ...(replaced ? { replaced } : {}),
+              added: finished ? this.history.slice(before) : [],
+              ...(finished && measured ? { tokens: measured } : {}),
+            };
+            signal?.removeEventListener("abort", abort);
+            this.busy = false;
+            queue.close();
+            const { status, answer } = result;
+            return {
+              status,
+              answer,
               durationMs: elapsed(),
-            });
-            break;
-          case "capped":
-            emitRun({ type: "agent.capped", cap: result.cap ?? "steps" });
-            emitTurn({
-              type: "turn.completed",
-              answer: result.answer,
-              ...cited(result.answer),
               usage: { ...usage },
-              durationMs: elapsed(),
-            });
-            break;
-          case "cancelled":
-            emitRun({
-              type: "agent.failed",
-              error: { kind: "cancelled", message: message("run.cancelled") },
-            });
-            emitTurn({ type: "turn.cancelled" });
-            break;
-          case "failed":
-            emitRun({
-              type: "agent.failed",
-              error: result.error ?? { kind: "internal" as const, message: "failed" },
-            });
-            emitTurn({
-              type: "turn.failed",
-              error: result.error ?? { kind: "internal" as const, message: "failed" },
-            });
-            break;
-        }
-        // A finished turn is part of the conversation; a cancelled or failed one is not carried on.
-        const finished = result.status === "completed" || result.status === "capped";
-        // Reasoning counts only while the next turn does not carry it.
-        const measured =
-          lastStep && overhead
-            ? historySize(
-                lastStep,
-                this.options.client.keepsReasoning === "conversation" ? 0 : reasoning,
-                overhead.system,
-                overhead.tools,
-              )
-            : undefined;
-        if (finished) {
-          const kept = this.history;
-          this.history = settled(result.messages, this.options.client);
-          this.historyTokens = measured;
-          // The turn changed what came before it (a result set aside to fit): all of it is written again.
-          // After a summary too: what was written for it is replaced by what the turn made of it.
-          if (result.messages.slice(0, before).some((message, index) => message !== kept[index])) {
-            replaced = this.history.slice(0, before);
-          }
-        } else if (replaced) {
-          this.history = earlier;
-          replaced = undefined;
-        }
-        const history = {
-          ...(replaced ? { replaced } : {}),
-          added: finished ? this.history.slice(before) : [],
-          ...(finished && measured ? { tokens: measured } : {}),
-        };
-        signal?.removeEventListener("abort", abort);
-        this.busy = false;
-        queue.close();
-        const { status, answer } = result;
-        return {
-          status,
-          answer,
-          durationMs: elapsed(),
-          usage: { ...usage },
-          messages: result.messages,
-          runs,
-          history,
-          evidence: this.evidence.of(turn),
-          ...(result.cap ? { cap: result.cap } : {}),
-          ...(result.error ? { error: result.error } : {}),
-        };
-      });
+              messages: result.messages,
+              runs,
+              history,
+              evidence: this.evidence.of(turn),
+              ...(result.cap ? { cap: result.cap } : {}),
+              ...(result.error ? { error: result.error } : {}),
+            };
+          }),
+      controller.signal,
+    );
 
     return { id: turn, events: queue, outcome, cancel: abort };
   }

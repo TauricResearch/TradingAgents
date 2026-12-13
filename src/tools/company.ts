@@ -25,7 +25,6 @@ export const PROFILE = z.object({
   instrument: z.string(),
   /** The listing's trading currency, which market values are stated in. */
   currency: z.string().nullable(),
-  refreshed_at: z.string().nullable(),
   /** The company facts the profile names, in its order. */
   facts: z.record(z.string(), z.union([z.string(), z.number()])),
   /** What it does not give, and why. */
@@ -63,7 +62,7 @@ export function profileTool(profiles: Profiles) {
     name: "profile",
     description:
       "What a US-listed company is and its current key figures: sector and industry, country, market cap, valuation " +
-      "ratios, margins, growth, cash and debt, with when they were refreshed.",
+      "ratios, margins, growth, cash and debt.",
     kind: "data",
     parallelSafe: true,
     input: z.object({ symbol }),
@@ -86,24 +85,20 @@ export function profileTool(profiles: Profiles) {
         }),
       );
       const withheld = fieldNotes(answer.field_states);
-      const refreshed = answer.dataset_status?.refreshed_at ?? null;
       return {
         payload: {
           symbol,
           instrument: instrumentLine(answer.instrument),
           currency: answer.instrument?.currency ?? null,
-          refreshed_at: refreshed,
           facts,
           ...(withheld ? { not_given: withheld } : {}),
         },
-        provenance: provenanceOf(sourced, { subject: symbol, as_of: refreshed?.slice(0, 10) }),
+        provenance: provenanceOf(sourced, { subject: symbol }),
         summary: message("tool.profile", answer.sector ? { sector: String(answer.sector) } : {}),
       };
     },
     render(profile, { id, room }) {
-      const head = [
-        `${profile.instrument}: profile${profile.refreshed_at ? ` as refreshed ${profile.refreshed_at}` : ""}`,
-      ];
+      const head = [`${profile.instrument}: profile`];
       const tail = profile.not_given ? [`not given: ${profile.not_given}`] : [];
       const facts = Object.entries(profile.facts).map(([field, value]) => `${field}: ${fact(field, value)}`);
       return [
@@ -145,7 +140,7 @@ export function estimatesTool(profiles: Profiles) {
     description:
       "What analysts expect of a US-listed company: the consensus rating, price targets, the ratings' distribution and " +
       "EPS estimates; and its calendar: the next announced earnings date with its EPS and revenue estimates (or that " +
-      "none is announced yet) and the latest dividend. Each part says when its data was refreshed.",
+      "none is announced yet) and the latest dividend.",
     kind: "data",
     parallelSafe: true,
     input: z.object({ symbol }),
@@ -235,9 +230,9 @@ const INSIDERS = z.object({
       from: z.string().nullish(),
       through: z.string().nullish(),
       complete: z.boolean().nullish(),
-      requested_before_window: z.boolean().nullish(),
+      complete_reason: z.string().nullish(),
       not_yet_served: z.number().nullish(),
-      complete_after: z.string().nullish(),
+      complete_after_at: z.string().nullish(),
     })
     .nullable(),
   /** The first date asked about: `start`, or failing one, `end`. */
@@ -334,9 +329,9 @@ export function ownershipTool(ownership: Ownership) {
         { signal },
       );
       const answer = sourced.data;
-      const filings = answer.filings ?? {};
+      const filings = new Map(answer.filings.map((filing) => [filing.accession, filing]));
       const trades = answer.data.map((row) => {
-        const filing = filings[row.accession];
+        const filing = filings.get(row.accession);
         const who = (filing?.owners ?? [])
           .map((owner) => {
             const role =
@@ -384,11 +379,14 @@ export function ownershipTool(ownership: Ownership) {
       if (coverage) {
         head.push(`covered: ${coverage.from ?? "?"} to ${coverage.through ?? "?"}`);
         // Said once: when the dates asked start before the coverage, the line below says so.
-        if (coverage.requested_before_window && trades.length)
-          head.push("part of the dates asked about is before what the source covers");
+        if (coverage.complete_reason === "insufficient_history") {
+          if (trades.length) head.push("part of the dates asked about is before what the source covers");
+        } else if (coverage.complete_reason) {
+          head.push(`coverage incomplete: ${coverage.complete_reason.replaceAll("_", " ")}`);
+        }
         if (coverage.not_yet_served)
           head.push(`${coverage.not_yet_served} filings received but not yet processed`);
-        if (coverage.complete_after) head.push(`complete only after ${coverage.complete_after}`);
+        if (coverage.complete_after_at) head.push(`complete only after ${coverage.complete_after_at}`);
       }
       // "None" is said only of dates the source covers: before its coverage nothing is known either way.
       const asked = answer.asked_from;

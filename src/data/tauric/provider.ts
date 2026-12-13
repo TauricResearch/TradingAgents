@@ -15,7 +15,6 @@ import type {
   DailyBars,
   DataProvider,
   FieldStates,
-  FilingSectionName,
   InstrumentMatch,
   Quote,
   ReferenceRates,
@@ -27,53 +26,36 @@ import type {
 } from "../capabilities.js";
 import { DataError } from "../errors.js";
 import { instrumentKey, parseInstrument } from "../instrument-key.js";
-import type { Bars, FilingSection, TauricClient } from "./client.js";
+import type { Bars, TauricClient } from "./client.js";
 import { compact } from "./compact.js";
 import { marketView } from "./markets.js";
-import { failureKind } from "./transport.js";
+import { failureKind, pageMax } from "./transport.js";
 
 const NAME = "Tauric";
-
-// The sections the capability offers are exactly the ones Tauric's pinned API serves.
-const sameSections: [FilingSection["section"]] extends [FilingSectionName]
-  ? [FilingSectionName] extends [FilingSection["section"]]
-    ? true
-    : false
-  : false = true;
-void sameSections;
 
 type Answer<M extends keyof TauricClient> = TauricClient[M] extends (...args: never[]) => Promise<infer T>
   ? T
   : never;
 
 export function tauricProvider(client: TauricClient) {
-  // A window longer than Tauric serves at once is read in pieces, newest first, until it is covered or the
-  // source's history starts within a piece (an older piece would have nothing).
+  // A window is read page by page at the route's largest page, newest first, until no page follows.
   const daily = async (key: string, window: { from: string; to: string }, signal?: AbortSignal) => {
-    const pieces: DailyBars[] = [];
-    for (const piece of piecesOf(window)) {
-      const answer = await dailyPiece(key, piece, signal);
-      pieces.push(answer);
-      const since = answer.coverage.history_from;
-      if (since && since >= piece.from) break;
-    }
-    return joined(pieces);
-  };
-  const dailyPiece = async (key: string, window: { from: string; to: string }, signal?: AbortSignal) => {
     const { kind, id } = parseInstrument(key);
     const call = signal ? { signal } : {};
     const query = { interval: "1d" as const, start: window.from, end: window.to };
-    const answer =
-      kind === "security"
-        ? await client.history(id, query, call)
-        : kind === "future"
-          ? await client.futuresHistory(id, query, call)
-          : kind === "crypto"
-            ? await client.cryptoHistory(id, query, call)
-            : kind === "series"
-              ? await client.seriesHistory(id, query, call)
-              : refuse(`${key} is a currency pair: its history is reference rates, not daily bars`);
-    return bars(answer, window);
+    const page = (after: string | undefined): Promise<Bars> => {
+      const at = after ? { after } : {};
+      if (kind === "security")
+        return client.history(id, { ...query, ...at, limit: pageMax("list_security_history") }, call);
+      if (kind === "future")
+        return client.futuresHistory(id, { ...query, ...at, limit: pageMax("list_futures_history") }, call);
+      if (kind === "crypto")
+        return client.cryptoHistory(id, { ...query, ...at, limit: pageMax("list_crypto_history") }, call);
+      if (kind === "series")
+        return client.seriesHistory(id, { ...query, ...at, limit: pageMax("list_series_history") }, call);
+      return refuse(`${key} is a currency pair: its history is reference rates, not daily bars`);
+    };
+    return bars(await allPages(page), window);
   };
   return {
     name: NAME,
@@ -107,7 +89,7 @@ export function tauricProvider(client: TauricClient) {
             errors: answer.errors.map((item) => ({
               instrument: asked.get(item.key) ?? item.key,
               message: item.error.message,
-              kind: failureKind(0, item.error.code, item.error.retry ?? undefined),
+              kind: failureKind(0, item.error.code, item.error.retry),
             })),
           };
         },
@@ -117,23 +99,25 @@ export function tauricProvider(client: TauricClient) {
         referenceRates: async (key, window, call) => {
           const { kind, id } = parseInstrument(key);
           if (kind !== "fx") refuse(`${key} is not a currency pair; reference rates are for currency pairs`);
+          const query = { start: window.from, end: window.to, limit: pageMax("list_fx_reference_rates") };
           return referenceRates(
-            await client.fxReferenceRates(
-              id,
-              { start: window.from, end: window.to, limit: CALLS.referenceRates },
-              call,
+            await allPages((after) =>
+              client.fxReferenceRates(id, { ...query, ...(after ? { after } : {}) }, call),
             ),
+            window,
           );
         },
-        intraday: async (key, { interval, start, end, limit }, call) => {
+        intraday: async (key, { interval, start, end }, call?) => {
           const { kind, id } = parseInstrument(key);
           if (kind !== "security")
             refuse(`${key}: intraday bars are served for securities only; others have daily bars`);
-          const answer = await client.history(id, { interval, start, ...(end ? { end } : {}), limit }, call);
+          const query = { interval, start, ...(end ? { end } : {}), limit: pageMax("list_security_history") };
+          const answer = await client.history(id, query, call);
           // Oldest first, whatever order they are served in.
           const sorted = [...answer.data].sort((a, b) =>
-            (a.start ?? a.date).localeCompare(b.start ?? b.date),
+            (a.started_at ?? a.date).localeCompare(b.started_at ?? b.date),
           );
+          const oldest = sorted[0]?.started_at;
           const coverage = answer.coverage;
           return {
             instrument: answer.instrument,
@@ -142,19 +126,20 @@ export function tauricProvider(client: TauricClient) {
             incomplete_because:
               coverage.complete === false ? (coverage.complete_reason ?? "not stated") : null,
             bars: sorted.map((bar) => ({
-              start: bar.start ?? bar.date,
+              start: bar.started_at ?? bar.date,
               date: bar.date,
               open: bar.open ?? null,
               high: bar.high ?? null,
               low: bar.low ?? null,
               close: bar.close ?? null,
               volume: bar.volume ?? null,
-              revision: REVISION[bar.status],
+              revision: revisionOf(bar.status),
               ...(Object.keys(bar.field_states).length ? { field_states: bar.field_states } : {}),
             })),
             history_from: coverage.history_from ?? null,
-            // The bar just before the oldest one served; none at the start of the source's history.
-            earlier_end: coverage.continue_end ?? null,
+            // Older bars end just before the oldest one served (an inclusive end); none when no page follows.
+            earlier_end:
+              answer.next_cursor && oldest ? new Date(Date.parse(oldest) - 1000).toISOString() : null,
           };
         },
         // Both listings from this one source, or neither.
@@ -189,7 +174,7 @@ export function tauricProvider(client: TauricClient) {
             },
             call,
           );
-          const succession = successionOf(answer.continuity_coverage);
+          const succession = successionOf(answer);
           return {
             instrument: answer.instrument,
             succession,
@@ -233,9 +218,9 @@ export function tauricProvider(client: TauricClient) {
               published_at: article.article_time,
               time_kind: article.article_time_kind ?? null,
               annotations: {
-                summary: article.annotations.summary?.join(" ") ?? null,
-                sentiment: article.annotations.sentiment,
-                impact: article.annotations.impact,
+                summary: article.annotations?.summary?.join(" ") ?? null,
+                sentiment: article.annotations?.sentiment ?? null,
+                impact: article.annotations?.impact ?? null,
               },
             })),
             next_cursor: page.next_cursor,
@@ -254,25 +239,25 @@ export function tauricProvider(client: TauricClient) {
             time_kind: article.article_time_kind ?? null,
             word_count: article.word_count ?? null,
             annotations: {
-              summary: notes.summary?.join(" ") ?? null,
-              sentiment: notes.sentiment,
-              impact: notes.impact,
+              summary: notes?.summary?.join(" ") ?? null,
+              sentiment: notes?.sentiment ?? null,
+              impact: notes?.impact ?? null,
             },
-            topics: notes.topics ?? [],
-            instruments: notes.instruments ?? [],
-            events: (notes.events ?? []).map((event) => ({
+            topics: notes?.topics ?? [],
+            instruments: notes?.instruments ?? [],
+            events: (notes?.events ?? []).map((event) => ({
               event_type: event.event_type,
               headline: event.headline,
               date_stated: event.date_stated ?? null,
               instruments: event.instruments ?? [],
             })),
-            figures: (notes.figures ?? []).map((figure) => ({
+            figures: (notes?.figures ?? []).map((figure) => ({
               metric: figure.metric,
               value_stated: figure.value_stated,
               period_stated: figure.period_stated ?? null,
               instruments: figure.instruments ?? [],
             })),
-            quotations: (notes.quotations ?? []).map((quote) => ({
+            quotations: (notes?.quotations ?? []).map((quote) => ({
               speaker: quote.speaker ?? null,
               text: quote.text,
             })),
@@ -286,7 +271,7 @@ export function tauricProvider(client: TauricClient) {
       },
       ownership: {
         transactions: async (symbol, { limit, start, end, codes, after }, call) => {
-          const answer = await client.insider(
+          return await client.insider(
             symbol,
             {
               limit,
@@ -297,7 +282,6 @@ export function tauricProvider(client: TauricClient) {
             },
             call,
           );
-          return answer;
         },
         holders: async (symbol, { limit, quarter, after }, call) => {
           const answer = await client.institutionalHolders(
@@ -306,7 +290,7 @@ export function tauricProvider(client: TauricClient) {
             call,
           );
           const coverage = answer.coverage;
-          const filings = answer.filings ?? {};
+          const filings = new Map(answer.filings.map((filing) => [filing.accession, filing]));
           const caveats = [
             ...(coverage.cusip_state && coverage.cusip_state !== "matched"
               ? [
@@ -327,7 +311,7 @@ export function tauricProvider(client: TauricClient) {
             quarters: (coverage.periods ?? []).map((period) => period.period),
             caveats,
             holders: answer.data.map((row) => {
-              const filing = filings[row.accession];
+              const filing = filings.get(row.accession);
               return {
                 manager: filing?.manager?.name ?? "manager not named",
                 filed: filing?.filed ?? null,
@@ -366,7 +350,7 @@ export function tauricProvider(client: TauricClient) {
           const answer = await client.thesis(symbol, call);
           return {
             instrument: answer.instrument ?? null,
-            for_date: answer.evidence?.cutoff ?? null,
+            for_date: answer.evidence?.cutoff_at ?? null,
             generated_at: answer.generated_at ?? null,
             superseded: answer.superseded ?? null,
             stance: null,
@@ -412,7 +396,7 @@ export function tauricProvider(client: TauricClient) {
                   sector,
                   period_type: "annual",
                   fiscal_year: fiscalYear,
-                  limit: 25,
+                  limit: pageMax("list_equity_financials"),
                   // The cursor holds the first page's instant: an instant is sent only when one was asked for.
                   ...(knownAt ? { known_at: knownAt } : {}),
                   ...(after ? { after } : {}),
@@ -464,7 +448,6 @@ export function tauricProvider(client: TauricClient) {
               action_type: action.action_type,
               value: action.value ?? null,
               unit: unitOf(null, action.unit ?? null),
-              cash_basis: action.cash_basis ?? null,
               revised: action.revised === true,
               field_states: action.field_states,
             })),
@@ -499,8 +482,19 @@ export function tauricProvider(client: TauricClient) {
       macroSeries: {
         search: async (query, call) =>
           (await client.series({ q: query, limit: CALLS.seriesCandidates }, call)).data,
-        observations: async (key, { limit, end }, call) =>
-          observations(await client.observations(key, { limit, ...(end ? { end } : {}) }, call)),
+        observations: async (key, { limit, end }, call?) => {
+          // A page may hold fewer periods than asked: the next ones follow until `limit` are read.
+          const query = { limit, ...(end ? { end } : {}) };
+          const pages = [await client.observations(key, query, call)];
+          for (
+            let next = pages[0]?.next_cursor;
+            next && pages.reduce((count, page) => count + page.data.length, 0) < limit;
+            next = pages.at(-1)?.next_cursor
+          ) {
+            pages.push(await client.observations(key, { ...query, after: next }, call));
+          }
+          return observations(pages as [Answer<"observations">, ...Answer<"observations">[]], limit);
+        },
       },
     },
   } satisfies DataProvider;
@@ -513,16 +507,22 @@ function shown({ instrument: _instrument, ...answer }: { instrument?: unknown } 
 
 /**
  * A security's calendar. With no next earnings date announced, Tauric leaves `earnings` null and marks it
- * temporarily unavailable (a date may come later) while the earnings dataset itself is complete; that is
- * said as it is, not as an outage. An earnings dataset that is itself unavailable keeps its field state.
+ * not available yet while the earnings dataset itself is complete; that is said as it is, not as an
+ * outage. An earnings dataset that is itself unavailable keeps its field state. Dividend amounts are per
+ * share after later splits, which is said with them.
  */
 function calendar(answer: Answer<"securityCalendar">): Record<string, unknown> {
   const { earnings: state, ...states } = answer.field_states ?? {};
   const unannounced =
     answer.earnings === null &&
-    state?.reason === "temporarily_unavailable" &&
+    state?.reason === "not_available_yet" &&
     answer.earnings_status?.complete === true;
-  return unannounced ? { ...answer, earnings: "no next date announced yet", field_states: states } : answer;
+  const basis = answer.dividends.some((dividend) => dividend.amount !== null)
+    ? { dividend_amounts: "per share after later splits" }
+    : {};
+  return unannounced
+    ? { ...answer, ...basis, earnings: "no next date announced yet", field_states: states }
+    : { ...answer, ...basis };
 }
 
 /** A request this source cannot answer as asked: the model is told what to ask instead. */
@@ -530,16 +530,19 @@ function refuse(why: string): never {
   throw new DataError("invalid", `${NAME}: ${why}.`, { source: NAME });
 }
 
-function referenceRates(answer: Answer<"fxReferenceRates">): ReferenceRates {
+function referenceRates(
+  pages: readonly [Answer<"fxReferenceRates">, ...Answer<"fxReferenceRates">[]],
+  { from }: { from: string },
+): ReferenceRates {
+  const [answer] = pages;
+  // Oldest first, as bars are, whatever order they are served in.
+  const data = pages.flatMap((page) => page.data).sort((a, b) => a.date.localeCompare(b.date));
   return {
     instrument: answer.instrument,
     basis: `reference rates in ${answer.quote_currency} per ${answer.base_currency} (${answer.derivation}${answer.formula ? `: ${answer.formula}` : ""})`,
-    // Oldest first, as bars are, whatever order they are served in.
-    rates: answer.data
-      .map((rate) => ({ date: rate.date, value: rate.value }))
-      .sort((a, b) => a.date.localeCompare(b.date)),
-    complete: answer.coverage.complete ?? null,
-    earlier_end: answer.coverage.continue_end ?? null,
+    rates: data.map((rate) => ({ date: rate.date, value: rate.value })),
+    complete: answer.coverage.complete,
+    earlier_end: dayBefore(data[0]?.date ?? from, answer.coverage.history_from),
   };
 }
 
@@ -602,24 +605,35 @@ function quote(answer: Answer<"quote">): Quote {
 }
 
 /**
- * The company's filers across successions, the current one first: each link of the chain after the first
- * holds the predecessors a successor took over from on its `effective_date`.
+ * The company's filers across successions: its current registrants, then each link of the chain's
+ * predecessors, which a successor took over from on the link's `effective_date`.
  */
-function successionOf(coverage: Answer<"filings">["continuity_coverage"]): Succession {
+function successionOf({
+  registrants,
+  continuity_coverage: { chain, stop },
+}: Pick<Answer<"filings">, "registrants" | "continuity_coverage">): Succession {
+  const filer = ({
+    cik,
+    complete,
+    complete_reason,
+  }: Answer<"filings">["registrants"][number]): Registrant => ({
+    cik,
+    complete,
+    complete_reason,
+  });
   return {
-    registrants: coverage.chain.flatMap((link, index) =>
-      link.registrants.map(
-        (filer): Registrant => ({
-          cik: filer.cik,
-          complete: filer.complete,
-          complete_reason: filer.complete_reason,
-          ...(index > 0 ? { succeeded_on: link.effective_date } : {}),
-        }),
+    registrants: [
+      ...registrants.map(filer),
+      ...chain.flatMap((link) =>
+        link.registrants.map((predecessor) => ({ ...filer(predecessor), succeeded_on: link.effective_date })),
       ),
-    ),
-    stopsAt: coverage.stopped_at?.ciks ?? [],
+    ],
+    stop: stop && !NOTHING_EARLIER.has(stop.reason) ? { ciks: stop.ciks, reason: stop.reason } : null,
   };
 }
+
+/** Stops that leave nothing earlier out: no predecessor is evidenced, or succession does not apply. */
+const NOTHING_EARLIER = new Set(["no_succession_evidence", "not_applicable"]);
 
 /** Whether a filing's filer is one of the company's predecessors rather than its current registrant. */
 function isPredecessor(succession: Succession, cik: string): boolean {
@@ -652,12 +666,12 @@ export function unitOf(asFiled: string | null, unit: Unit | null): string | null
 }
 
 function statementOf(answer: Answer<"statement">): Statement {
-  const succession = successionOf(answer.continuity_coverage);
+  const succession = successionOf(answer);
   return {
     instrument: answer.instrument,
     succession,
     periods: answer.data.map((period) => ({
-      period_end: period.end,
+      period_end: period.period_end,
       lines: period.lines.map((line) => ({
         line: line.line,
         value: line.value,
@@ -677,59 +691,45 @@ function statementOf(answer: Answer<"statement">): Statement {
   };
 }
 
-/** Tauric's bar status as a revision: an `unsettled` bar may still be revised. */
-const REVISION = { settled: "final", unsettled: "provisional" } as const satisfies Record<
-  Bars["data"][number]["status"],
-  DailyBar["revision"]
->;
+/** Tauric's bar status as a revision: only a `settled` bar is final; any other may still be revised. */
+function revisionOf(status: Bars["data"][number]["status"]): DailyBar["revision"] {
+  return status === "settled" ? "final" : "provisional";
+}
 
-/** `window` as windows Tauric serves, newest first, each ending the day before the one after it starts. */
-function piecesOf({ from, to }: { from: string; to: string }): { from: string; to: string }[] {
-  const pieces: { from: string; to: string }[] = [];
-  for (let end = to; end >= from; ) {
-    const earliest = addDays(end, 1 - CALLS.dailyWindowDays);
-    const start = earliest > from ? earliest : from;
-    pieces.push({ from: start, to: end });
-    end = addDays(start, -1);
+/** Every page of a paged read, first to last: each page asked with the cursor the one before it gave. */
+async function allPages<Page extends { next_cursor: string | null }>(
+  page: (after: string | undefined) => Promise<Page>,
+): Promise<[Page, ...Page[]]> {
+  const pages: [Page, ...Page[]] = [await page(undefined)];
+  for (let next = pages[0].next_cursor; next; next = (pages.at(-1) as Page).next_cursor) {
+    pages.push(await page(next));
   }
-  // A window that ends before it starts is asked as it is, for the source to answer.
-  return pieces.length ? pieces : [{ from, to }];
+  return pages;
 }
 
 /**
- * Pieces of one window, newest first, as one: their bars oldest first, the newest piece's instrument and
- * basis, complete only when every piece is, and older bars continuing where the oldest piece says.
+ * The day before the oldest row served (the window's start when none is), where older rows may be; none
+ * once the source's history starts there.
  */
-function joined(pieces: readonly DailyBars[]): DailyBars {
-  const newest = pieces[0] as DailyBars;
-  if (pieces.length === 1) return newest;
-  const all = [...pieces].reverse();
-  const oldest = all[0] as DailyBars;
-  const dated = all.flatMap((piece) => piece.bars);
-  const completes = all.map((piece) => piece.coverage.complete);
-  return {
-    ...newest,
-    bars: dated,
-    coverage: {
-      from: dated[0]?.date ?? null,
-      through: dated.at(-1)?.date ?? null,
-      complete: completes.includes(false) ? false : completes.includes(null) ? null : true,
-      complete_reason: all.find((piece) => piece.coverage.complete_reason)?.coverage.complete_reason ?? null,
-      history_from: all.find((piece) => piece.coverage.history_from)?.coverage.history_from ?? null,
-      missing_sessions: all.reduce((sum, piece) => sum + piece.coverage.missing_sessions, 0),
-    },
-    earlier_end: oldest.earlier_end,
-  };
+function dayBefore(oldest: string, historyFrom: string | null): string | null {
+  return historyFrom && historyFrom >= oldest ? null : addDays(oldest, -1);
 }
 
-/** Tauric's answer for the window asked: the bars in it and whether every session there is accounted for. */
-function bars(answer: Bars, { from, to }: { from: string; to: string }): DailyBars {
+/**
+ * Tauric's pages of one window as one: the bars in the window oldest first, the coverage of the whole
+ * window as served (on every page), and the sessions each page names as missing.
+ */
+function bars(pages: readonly [Bars, ...Bars[]], { from, to }: { from: string; to: string }): DailyBars {
+  const [first] = pages;
   const within = (date: string) => date >= from && date <= to;
-  const inWindow = answer.data.filter((bar) => within(bar.date));
-  const coverage = answer.coverage;
+  const inWindow = pages
+    .flatMap((page) => page.data)
+    .filter((bar) => within(bar.date))
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const coverage = first.coverage;
   return {
-    instrument: answer.instrument,
-    price_basis: answer.price_basis,
+    instrument: first.instrument,
+    price_basis: first.price_basis,
     bars: inWindow.map((bar) => ({
       date: bar.date,
       open: bar.open ?? null,
@@ -737,18 +737,18 @@ function bars(answer: Bars, { from, to }: { from: string; to: string }): DailyBa
       low: bar.low ?? null,
       close: bar.close ?? null,
       volume: bar.volume ?? null,
-      revision: REVISION[bar.status],
+      revision: revisionOf(bar.status),
       ...(Object.keys(bar.field_states).length ? { field_states: bar.field_states } : {}),
     })),
     coverage: {
-      from: inWindow[0]?.date ?? null,
-      through: inWindow.at(-1)?.date ?? null,
-      complete: coverage.complete ?? null,
-      complete_reason: coverage.complete_reason ?? null,
-      history_from: coverage.history_from ?? null,
-      missing_sessions: (coverage.missing ?? []).filter((m) => within(m.start)).length,
+      from: coverage.from,
+      through: coverage.through,
+      complete: coverage.complete,
+      complete_reason: coverage.complete_reason,
+      history_from: coverage.history_from,
+      missing_sessions: pages.flatMap((page) => page.coverage.missing).filter((m) => within(m.start)).length,
     },
-    earlier_end: coverage.continue_end ?? null,
+    earlier_end: dayBefore(inWindow[0]?.date ?? from, coverage.history_from),
   };
 }
 
@@ -765,14 +765,31 @@ function technicals(answer: Answer<"technicals">): TechnicalsAnswer {
   };
 }
 
-function observations(answer: Answer<"observations">): SeriesObservations {
+function observations(
+  pages: readonly [Answer<"observations">, ...Answer<"observations">[]],
+  limit: number,
+): SeriesObservations {
+  const [first] = pages;
+  const served = pages
+    .flatMap((page) => page.data)
+    .sort((a, b) => a.period.start.localeCompare(b.period.start));
+  // The newest `limit` periods; older ones end the day before the oldest kept, when more were served or
+  // follow. A marketing-year series takes no `end`, so it offers none.
+  const data = served.slice(-limit);
+  const oldest = data[0];
+  const more =
+    (served.length > data.length || pages.at(-1)?.next_cursor) &&
+    first.series.period_kind !== "marketing_year";
   return {
-    series: answer.series,
+    series: first.series,
     coverage: {
-      missing: (answer.coverage.missing ?? []).map((m) => ({ period: { label: m.start }, reason: m.reason })),
-      continue_end: answer.coverage.continue_end ?? null,
-      complete_reason: answer.coverage.complete_reason ?? null,
+      missing: pages
+        .flatMap((page) => page.coverage.missing)
+        .filter((m) => !oldest || m.start >= oldest.period.start)
+        .map((m) => ({ period: { label: m.start }, reason: m.reason })),
+      earlier_end: more && oldest ? addDays(oldest.period.start, -1) : null,
+      complete_reason: first.coverage.complete_reason,
     },
-    observations: answer.data,
+    observations: data,
   };
 }

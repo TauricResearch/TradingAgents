@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Tauric API — applications",
-    "version": "1.3.0"
+    "version": "2.2.3"
   },
   "paths": {
     "/v1/account": {
@@ -28,7 +28,26 @@
                 }
               }
             },
-            "description": "invalid_session / account_inactive / missing_api_key / invalid_api_key / api_key_inactive / api_key_expired"
+            "description": "invalid_session / account_inactive / missing_api_key / invalid_api_key / api_key_inactive / api_key_expired",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -38,7 +57,26 @@
                 }
               }
             },
-            "description": "principal_not_permitted"
+            "description": "principal_not_permitted",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -48,7 +86,26 @@
                 }
               }
             },
-            "description": "invalid_request"
+            "description": "invalid_request",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "429": {
             "content": {
@@ -58,7 +115,26 @@
                 }
               }
             },
-            "description": "rate_limit_exceeded"
+            "description": "rate_limit_exceeded",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -68,7 +144,26 @@
                 }
               }
             },
-            "description": "server_error / temporarily_unavailable"
+            "description": "server_error / temporarily_unavailable",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -80,7 +175,9 @@
           }
         ],
         "summary": "Get your account",
-        "tags": ["account"],
+        "tags": [
+          "account"
+        ],
         "x-tauric-operation": {
           "effect": "read",
           "entitlement": null,
@@ -89,7 +186,6 @@
           "paid_result": false,
           "principal": "user",
           "quota": "exempt",
-          "reason": "the caller's own account",
           "transport": "json"
         }
       }
@@ -100,12 +196,12 @@
         "operationId": "list_application_sessions",
         "parameters": [
           {
-            "description": "the application's name in the session paths (for example `tauric`)",
+            "description": "the application's id, as in the session paths (for example `tauric`)",
             "in": "path",
             "name": "application",
             "required": true,
             "schema": {
-              "description": "the application's name in the session paths (for example `tauric`)",
+              "description": "the application's id, as in the session paths (for example `tauric`)",
               "type": "string"
             }
           },
@@ -160,16 +256,18 @@
             }
           },
           {
-            "description": "Sessions per page, up to 100",
+            "description": "Sessions per page, up to 100; default 20. A page holds at most `limit` rows and may hold fewer; follow `next_cursor`.",
             "in": "query",
             "name": "limit",
             "required": false,
             "schema": {
-              "default": 20,
-              "description": "Sessions per page, up to 100",
-              "maximum": 100,
+              "description": "Sessions per page, up to 100; default 20. A page holds at most `limit` rows and may hold fewer; follow `next_cursor`.",
               "minimum": 1,
-              "type": "integer"
+              "type": "integer",
+              "x-page": {
+                "default": 20,
+                "max": 100
+              }
             }
           },
           {
@@ -209,7 +307,26 @@
                 }
               }
             },
-            "description": "missing_api_key / invalid_api_key / api_key_inactive / api_key_expired / account_inactive"
+            "description": "missing_api_key / invalid_api_key / api_key_inactive / api_key_expired / account_inactive",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -219,7 +336,26 @@
                 }
               }
             },
-            "description": "entitlement_required / principal_not_permitted: the account lacks `sessions`, or the credential kind may not use this method"
+            "description": "entitlement_required / principal_not_permitted: the account lacks `sessions`, or this kind of credential cannot call this operation",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "404": {
             "content": {
@@ -229,17 +365,26 @@
                 }
               }
             },
-            "description": "not_found: no such application or session for this account"
-          },
-          "410": {
-            "content": {
-              "application/json": {
+            "description": "not_found: no such application for this account",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
                 }
               }
-            },
-            "description": "session_deleted: the session was deleted; its id stays reserved"
+            }
           },
           "422": {
             "content": {
@@ -249,7 +394,26 @@
                 }
               }
             },
-            "description": "invalid_request"
+            "description": "invalid_request",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "429": {
             "content": {
@@ -259,7 +423,26 @@
                 }
               }
             },
-            "description": "rate_limit_exceeded"
+            "description": "rate_limit_exceeded",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -269,11 +452,32 @@
                 }
               }
             },
-            "description": "server_error / temporarily_unavailable"
+            "description": "server_error / temporarily_unavailable",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "summary": "List an application's sessions",
-        "tags": ["application-storage"],
+        "tags": [
+          "application-storage"
+        ],
         "x-tauric-operation": {
           "effect": null,
           "entitlement": "sessions",
@@ -282,7 +486,6 @@
           "paid_result": false,
           "principal": "user",
           "quota": "storage",
-          "reason": "the account's private application storage (client-side agent records): reached by the owning application's own credential over the HTTP API, never offered to an MCP client",
           "transport": "json"
         }
       }
@@ -293,22 +496,22 @@
         "operationId": "delete_application_session",
         "parameters": [
           {
-            "description": "the application's name in the session paths (for example `tauric`)",
+            "description": "the application's id, as in the session paths (for example `tauric`)",
             "in": "path",
             "name": "application",
             "required": true,
             "schema": {
-              "description": "the application's name in the session paths (for example `tauric`)",
+              "description": "the application's id, as in the session paths (for example `tauric`)",
               "type": "string"
             }
           },
           {
-            "description": "the session's id (`ApplicationSessionView.id`)",
+            "description": "the session's id: 1 to 128 characters of `A-Z a-z 0-9 . _ -`, starting with a letter or digit",
             "in": "path",
             "name": "session_id",
             "required": true,
             "schema": {
-              "description": "the session's id (`ApplicationSessionView.id`)",
+              "description": "the session's id: 1 to 128 characters of `A-Z a-z 0-9 . _ -`, starting with a letter or digit",
               "type": "string"
             }
           }
@@ -325,7 +528,26 @@
                 }
               }
             },
-            "description": "missing_api_key / invalid_api_key / api_key_inactive / api_key_expired / account_inactive"
+            "description": "missing_api_key / invalid_api_key / api_key_inactive / api_key_expired / account_inactive",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -335,7 +557,26 @@
                 }
               }
             },
-            "description": "entitlement_required / principal_not_permitted: the account lacks `sessions`, or the credential kind may not use this method"
+            "description": "entitlement_required / principal_not_permitted: the account lacks `sessions`, or this kind of credential cannot call this operation",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "404": {
             "content": {
@@ -345,7 +586,26 @@
                 }
               }
             },
-            "description": "not_found: no such application or session for this account"
+            "description": "not_found: no such application or session for this account",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "410": {
             "content": {
@@ -355,7 +615,26 @@
                 }
               }
             },
-            "description": "session_deleted: the session was deleted; its id stays reserved"
+            "description": "session_deleted: the session was deleted; its id stays reserved",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -365,7 +644,26 @@
                 }
               }
             },
-            "description": "invalid_request"
+            "description": "invalid_request",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "429": {
             "content": {
@@ -375,7 +673,26 @@
                 }
               }
             },
-            "description": "rate_limit_exceeded"
+            "description": "rate_limit_exceeded",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "503": {
             "content": {
@@ -385,7 +702,26 @@
                 }
               }
             },
-            "description": "temporarily_unavailable: nothing was deleted; retry"
+            "description": "temporarily_unavailable: nothing was deleted; retry",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -395,11 +731,32 @@
                 }
               }
             },
-            "description": "server_error / temporarily_unavailable"
+            "description": "server_error / temporarily_unavailable",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "summary": "Delete a session",
-        "tags": ["application-storage"],
+        "tags": [
+          "application-storage"
+        ],
         "x-tauric-operation": {
           "effect": null,
           "entitlement": "sessions",
@@ -408,7 +765,6 @@
           "paid_result": false,
           "principal": "user",
           "quota": "storage",
-          "reason": "the account's private application storage (client-side agent records): reached by the owning application's own credential over the HTTP API, never offered to an MCP client",
           "transport": "json"
         }
       },
@@ -417,22 +773,22 @@
         "operationId": "get_application_session",
         "parameters": [
           {
-            "description": "the application's name in the session paths (for example `tauric`)",
+            "description": "the application's id, as in the session paths (for example `tauric`)",
             "in": "path",
             "name": "application",
             "required": true,
             "schema": {
-              "description": "the application's name in the session paths (for example `tauric`)",
+              "description": "the application's id, as in the session paths (for example `tauric`)",
               "type": "string"
             }
           },
           {
-            "description": "the session's id (`ApplicationSessionView.id`)",
+            "description": "the session's id: 1 to 128 characters of `A-Z a-z 0-9 . _ -`, starting with a letter or digit",
             "in": "path",
             "name": "session_id",
             "required": true,
             "schema": {
-              "description": "the session's id (`ApplicationSessionView.id`)",
+              "description": "the session's id: 1 to 128 characters of `A-Z a-z 0-9 . _ -`, starting with a letter or digit",
               "type": "string"
             }
           }
@@ -456,7 +812,26 @@
                 }
               }
             },
-            "description": "missing_api_key / invalid_api_key / api_key_inactive / api_key_expired / account_inactive"
+            "description": "missing_api_key / invalid_api_key / api_key_inactive / api_key_expired / account_inactive",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -466,7 +841,26 @@
                 }
               }
             },
-            "description": "entitlement_required / principal_not_permitted: the account lacks `sessions`, or the credential kind may not use this method"
+            "description": "entitlement_required / principal_not_permitted: the account lacks `sessions`, or this kind of credential cannot call this operation",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "404": {
             "content": {
@@ -476,7 +870,26 @@
                 }
               }
             },
-            "description": "not_found: no such application or session for this account"
+            "description": "not_found: no such application or session for this account",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "410": {
             "content": {
@@ -486,7 +899,26 @@
                 }
               }
             },
-            "description": "session_deleted: the session was deleted; its id stays reserved"
+            "description": "session_deleted: the session was deleted; its id stays reserved",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -496,7 +928,26 @@
                 }
               }
             },
-            "description": "invalid_request"
+            "description": "invalid_request",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "429": {
             "content": {
@@ -506,7 +957,26 @@
                 }
               }
             },
-            "description": "rate_limit_exceeded"
+            "description": "rate_limit_exceeded",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -516,11 +986,32 @@
                 }
               }
             },
-            "description": "server_error / temporarily_unavailable"
+            "description": "server_error / temporarily_unavailable",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "summary": "Get session metadata",
-        "tags": ["application-storage"],
+        "tags": [
+          "application-storage"
+        ],
         "x-tauric-operation": {
           "effect": null,
           "entitlement": "sessions",
@@ -529,7 +1020,6 @@
           "paid_result": false,
           "principal": "user",
           "quota": "storage",
-          "reason": "the account's private application storage (client-side agent records): reached by the owning application's own credential over the HTTP API, never offered to an MCP client",
           "transport": "json"
         }
       },
@@ -538,22 +1028,22 @@
         "operationId": "put_application_session",
         "parameters": [
           {
-            "description": "the application's name in the session paths (for example `tauric`)",
+            "description": "the application's id, as in the session paths (for example `tauric`)",
             "in": "path",
             "name": "application",
             "required": true,
             "schema": {
-              "description": "the application's name in the session paths (for example `tauric`)",
+              "description": "the application's id, as in the session paths (for example `tauric`)",
               "type": "string"
             }
           },
           {
-            "description": "the session's id (`ApplicationSessionView.id`)",
+            "description": "the session's id: 1 to 128 characters of `A-Z a-z 0-9 . _ -`, starting with a letter or digit",
             "in": "path",
             "name": "session_id",
             "required": true,
             "schema": {
-              "description": "the session's id (`ApplicationSessionView.id`)",
+              "description": "the session's id: 1 to 128 characters of `A-Z a-z 0-9 . _ -`, starting with a letter or digit",
               "type": "string"
             }
           }
@@ -597,7 +1087,26 @@
                 }
               }
             },
-            "description": "missing_api_key / invalid_api_key / api_key_inactive / api_key_expired / account_inactive"
+            "description": "missing_api_key / invalid_api_key / api_key_inactive / api_key_expired / account_inactive",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -607,7 +1116,26 @@
                 }
               }
             },
-            "description": "entitlement_required / principal_not_permitted: the account lacks `sessions`, or the credential kind may not use this method"
+            "description": "entitlement_required / principal_not_permitted: the account lacks `sessions`, or this kind of credential cannot call this operation",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "404": {
             "content": {
@@ -617,7 +1145,26 @@
                 }
               }
             },
-            "description": "not_found: no such application or session for this account"
+            "description": "not_found: no such application or session for this account",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "409": {
             "content": {
@@ -627,7 +1174,26 @@
                 }
               }
             },
-            "description": "conflict: a session's parent is fixed at creation"
+            "description": "conflict: a session's parent is fixed at creation",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "410": {
             "content": {
@@ -637,7 +1203,26 @@
                 }
               }
             },
-            "description": "session_deleted: the session was deleted; its id stays reserved"
+            "description": "session_deleted: the session was deleted; its id stays reserved",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -647,7 +1232,26 @@
                 }
               }
             },
-            "description": "invalid_request"
+            "description": "invalid_request",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "429": {
             "content": {
@@ -657,7 +1261,26 @@
                 }
               }
             },
-            "description": "rate_limit_exceeded"
+            "description": "rate_limit_exceeded",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -667,11 +1290,32 @@
                 }
               }
             },
-            "description": "server_error / temporarily_unavailable"
+            "description": "server_error / temporarily_unavailable",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "summary": "Create or describe a session",
-        "tags": ["application-storage"],
+        "tags": [
+          "application-storage"
+        ],
         "x-tauric-operation": {
           "effect": null,
           "entitlement": "sessions",
@@ -680,7 +1324,6 @@
           "paid_result": false,
           "principal": "user",
           "quota": "storage",
-          "reason": "the account's private application storage (client-side agent records): reached by the owning application's own credential over the HTTP API, never offered to an MCP client",
           "transport": "json"
         }
       }
@@ -691,22 +1334,32 @@
         "operationId": "get_application_session_content",
         "parameters": [
           {
-            "description": "the application's name in the session paths (for example `tauric`)",
+            "description": "the application's id, as in the session paths (for example `tauric`)",
             "in": "path",
             "name": "application",
             "required": true,
             "schema": {
-              "description": "the application's name in the session paths (for example `tauric`)",
+              "description": "the application's id, as in the session paths (for example `tauric`)",
               "type": "string"
             }
           },
           {
-            "description": "the session's id (`ApplicationSessionView.id`)",
+            "description": "the session's id: 1 to 128 characters of `A-Z a-z 0-9 . _ -`, starting with a letter or digit",
             "in": "path",
             "name": "session_id",
             "required": true,
             "schema": {
-              "description": "the session's id (`ApplicationSessionView.id`)",
+              "description": "the session's id: 1 to 128 characters of `A-Z a-z 0-9 . _ -`, starting with a letter or digit",
+              "type": "string"
+            }
+          },
+          {
+            "description": "One byte range, `bytes=a-b` or `bytes=a-`, to read part of the content. The response is `206`.",
+            "in": "header",
+            "name": "Range",
+            "required": false,
+            "schema": {
+              "pattern": "^bytes=[0-9]{1,18}-[0-9]{0,18}$",
               "type": "string"
             }
           }
@@ -721,7 +1374,25 @@
                 }
               }
             },
-            "description": "the session's bytes"
+            "description": "the session's bytes",
+            "headers": {
+              "Accept-Ranges": {
+                "description": "The content can be read in byte ranges.",
+                "schema": {
+                  "enum": [
+                    "bytes"
+                  ],
+                  "type": "string"
+                }
+              },
+              "Upload-Offset": {
+                "description": "The session's stored size in bytes: the offset for the next append.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
           },
           "206": {
             "content": {
@@ -732,7 +1403,31 @@
                 }
               }
             },
-            "description": "the requested range"
+            "description": "the requested range",
+            "headers": {
+              "Accept-Ranges": {
+                "description": "The content can be read in byte ranges.",
+                "schema": {
+                  "enum": [
+                    "bytes"
+                  ],
+                  "type": "string"
+                }
+              },
+              "Content-Range": {
+                "description": "The range returned and the full size, `bytes a-b/size`; on `416`, `bytes */size`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Upload-Offset": {
+                "description": "The session's stored size in bytes: the offset for the next append.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -742,7 +1437,26 @@
                 }
               }
             },
-            "description": "missing_api_key / invalid_api_key / api_key_inactive / api_key_expired / account_inactive"
+            "description": "missing_api_key / invalid_api_key / api_key_inactive / api_key_expired / account_inactive",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -752,7 +1466,26 @@
                 }
               }
             },
-            "description": "entitlement_required / principal_not_permitted: the account lacks `sessions`, or the credential kind may not use this method"
+            "description": "entitlement_required / principal_not_permitted: the account lacks `sessions`, or this kind of credential cannot call this operation",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "404": {
             "content": {
@@ -762,7 +1495,26 @@
                 }
               }
             },
-            "description": "not_found: no such application or session for this account"
+            "description": "not_found: no such application or session for this account",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "410": {
             "content": {
@@ -772,7 +1524,26 @@
                 }
               }
             },
-            "description": "session_deleted: the session was deleted; its id stays reserved"
+            "description": "session_deleted: the session was deleted; its id stays reserved",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "416": {
             "content": {
@@ -782,7 +1553,32 @@
                 }
               }
             },
-            "description": "range_not_satisfiable: the range does not start within the content"
+            "description": "range_not_satisfiable: the range does not start within the content",
+            "headers": {
+              "Content-Range": {
+                "description": "The range returned and the full size, `bytes a-b/size`; on `416`, `bytes */size`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -792,7 +1588,26 @@
                 }
               }
             },
-            "description": "invalid_request"
+            "description": "invalid_request",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "429": {
             "content": {
@@ -802,7 +1617,26 @@
                 }
               }
             },
-            "description": "rate_limit_exceeded"
+            "description": "rate_limit_exceeded",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -812,11 +1646,32 @@
                 }
               }
             },
-            "description": "server_error / temporarily_unavailable"
+            "description": "server_error / temporarily_unavailable",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "summary": "Get session content",
-        "tags": ["application-storage"],
+        "tags": [
+          "application-storage"
+        ],
         "x-tauric-operation": {
           "effect": null,
           "entitlement": "sessions",
@@ -825,7 +1680,6 @@
           "paid_result": false,
           "principal": "user",
           "quota": "storage",
-          "reason": "the account's private application storage (client-side agent records): reached by the owning application's own credential over the HTTP API, never offered to an MCP client",
           "transport": "json"
         }
       },
@@ -834,22 +1688,46 @@
         "operationId": "append_application_session_content",
         "parameters": [
           {
-            "description": "the application's name in the session paths (for example `tauric`)",
+            "description": "the application's id, as in the session paths (for example `tauric`)",
             "in": "path",
             "name": "application",
             "required": true,
             "schema": {
-              "description": "the application's name in the session paths (for example `tauric`)",
+              "description": "the application's id, as in the session paths (for example `tauric`)",
               "type": "string"
             }
           },
           {
-            "description": "the session's id (`ApplicationSessionView.id`)",
+            "description": "the session's id: 1 to 128 characters of `A-Z a-z 0-9 . _ -`, starting with a letter or digit",
             "in": "path",
             "name": "session_id",
             "required": true,
             "schema": {
-              "description": "the session's id (`ApplicationSessionView.id`)",
+              "description": "the session's id: 1 to 128 characters of `A-Z a-z 0-9 . _ -`, starting with a letter or digit",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The byte offset this append starts at: a non-negative integer. Send the session's current size to add new bytes, or a smaller offset to resend bytes already stored.",
+            "in": "header",
+            "name": "Upload-Offset",
+            "required": true,
+            "schema": {
+              "maximum": 1000000000000000000,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "How the body is encoded: `identity` (the default) or `gzip`, which is decompressed before it is stored.",
+            "in": "header",
+            "name": "Content-Encoding",
+            "required": false,
+            "schema": {
+              "enum": [
+                "identity",
+                "gzip"
+              ],
               "type": "string"
             }
           }
@@ -884,7 +1762,26 @@
                 }
               }
             },
-            "description": "missing_api_key / invalid_api_key / api_key_inactive / api_key_expired / account_inactive"
+            "description": "missing_api_key / invalid_api_key / api_key_inactive / api_key_expired / account_inactive",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {
@@ -894,7 +1791,26 @@
                 }
               }
             },
-            "description": "storage_full / entitlement_required / principal_not_permitted: the allowance cannot hold the append (`remaining_bytes` is given), or the credential may not write"
+            "description": "storage_full / entitlement_required / principal_not_permitted: the allowance cannot hold the append (`remaining_bytes` is given), or the credential may not write",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "404": {
             "content": {
@@ -904,7 +1820,26 @@
                 }
               }
             },
-            "description": "not_found: no such application or session for this account"
+            "description": "not_found: no such application or session for this account",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "409": {
             "content": {
@@ -914,7 +1849,26 @@
                 }
               }
             },
-            "description": "session_offset_mismatch / session_diverged: the offset is past the stored size, or another writer continued (`size` is given)"
+            "description": "session_offset_mismatch / session_diverged: the offset is past the stored size, or another writer continued (`size` is given)",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "410": {
             "content": {
@@ -924,7 +1878,26 @@
                 }
               }
             },
-            "description": "session_deleted: the session was deleted; its id stays reserved"
+            "description": "session_deleted: the session was deleted; its id stays reserved",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "413": {
             "content": {
@@ -934,7 +1907,26 @@
                 }
               }
             },
-            "description": "request_too_large: over 4 MiB encoded or decoded; send fewer bytes"
+            "description": "request_too_large: over 4 MiB encoded or decoded; send fewer bytes",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "415": {
             "content": {
@@ -944,7 +1936,26 @@
                 }
               }
             },
-            "description": "unsupported_media_type: Content-Encoding gzip or identity"
+            "description": "unsupported_media_type: Content-Encoding gzip or identity",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -954,7 +1965,26 @@
                 }
               }
             },
-            "description": "invalid_request: the gzip body is not valid gzip; invalid_request"
+            "description": "invalid_request: the gzip body is not valid gzip; invalid_request",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "429": {
             "content": {
@@ -964,7 +1994,26 @@
                 }
               }
             },
-            "description": "rate_limit_exceeded"
+            "description": "rate_limit_exceeded",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -974,11 +2023,32 @@
                 }
               }
             },
-            "description": "server_error / temporarily_unavailable"
+            "description": "server_error / temporarily_unavailable",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying. Sent only when a later retry can succeed.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "x-should-retry": {
+                "description": "`true` when the request can be retried as it is (after `Retry-After`), `false` otherwise.",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "summary": "Append session content",
-        "tags": ["application-storage"],
+        "tags": [
+          "application-storage"
+        ],
         "x-tauric-operation": {
           "effect": null,
           "entitlement": "sessions",
@@ -987,7 +2057,6 @@
           "paid_result": false,
           "principal": "user",
           "quota": "storage",
-          "reason": "the account's private application storage (client-side agent records): reached by the owning application's own credential over the HTTP API, never offered to an MCP client",
           "transport": "json"
         }
       }
@@ -995,6 +2064,24 @@
   },
   "components": {
     "schemas": {
+      "AccountInactiveError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "properties": {
+          "code": {
+            "const": "account_inactive",
+            "description": "the key's account is deactivated",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
       "AccountView": {
         "description": "The owner's view: the account and its usage (the pools, the rate card, the per-minute rate, concurrency and\nstorage).",
         "properties": {
@@ -1007,7 +2094,7 @@
                 "type": "null"
               }
             ],
-            "description": "your credit balance, used by either pool once its daily allowance is spent; null when none"
+            "description": "your credit balance; null when none"
           },
           "concurrency": {
             "$ref": "#/components/schemas/ConcurrencyView"
@@ -1021,29 +2108,29 @@
           },
           "id": {
             "description": "account id (opaque)",
-            "pattern": "^acct_[0-9A-Za-z]+$",
+            "pattern": "^acct_[1-9A-Za-z][0-9A-Za-z]*$",
             "type": "string"
           },
           "pools": {
-            "description": "the daily credit pools, always two in this order: `data`, then `ai`",
+            "description": "the daily credit pools; find each by its `id`, not its position, and handle an `id` you do not recognize",
             "items": {
               "$ref": "#/components/schemas/PoolView"
             },
             "type": "array"
           },
           "rate_limit_per_minute": {
-            "description": "requests per minute for the whole account; excess requests return 429 `rate_limit_exceeded` without a charge",
+            "description": "your requests per minute; the Limits page says which requests count toward it. Excess requests return 429 `rate_limit_exceeded` without a charge",
             "type": "integer"
           },
           "rates": {
-            "description": "the rate card, the same for every account: always three rows in this order: `input_tokens`, `output_tokens`, then `data_request`",
+            "description": "the rate card; find each rate by its `id`, not its position, and handle an `id` you do not recognize",
             "items": {
               "$ref": "#/components/schemas/RateView"
             },
             "type": "array"
           },
           "resets_at": {
-            "description": "the next reset of every pool (midnight UTC), RFC 3339",
+            "description": "the next reset of every pool (midnight UTC)",
             "format": "date-time",
             "type": "string"
           },
@@ -1054,7 +2141,7 @@
             "description": "the account's tier code",
             "type": "string"
           },
-          "tier_display_name": {
+          "tier_name": {
             "anyOf": [
               {
                 "type": "string"
@@ -1063,11 +2150,12 @@
                 "type": "null"
               }
             ],
-            "description": "Tier name to display to users"
+            "description": "the tier's name"
           }
         },
         "required": [
           "pools",
+          "balance",
           "rates",
           "rate_limit_per_minute",
           "resets_at",
@@ -1075,8 +2163,92 @@
           "storage",
           "id",
           "tier",
-          "tier_display_name",
+          "tier_name",
           "entitlements"
+        ],
+        "type": "object"
+      },
+      "AmbiguousInstrumentError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "properties": {
+          "candidates": {
+            "description": "an ambiguous crypto asset's candidates, each with its `id`, `symbol`, and `name`; send one's `id`",
+            "items": {
+              "properties": {
+                "id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "name": {
+                  "type": "string"
+                },
+                "symbol": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "symbol",
+                "name"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "code": {
+            "const": "ambiguous_instrument",
+            "description": "a spelling names more than one instrument; the message names them, and for a crypto asset `candidates` lists each one's `id`, `symbol`, and `name`",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "candidates"
+        ],
+        "type": "object"
+      },
+      "ApiKeyExpiredError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "properties": {
+          "code": {
+            "const": "api_key_expired",
+            "description": "the key has expired",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "ApiKeyInactiveError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "properties": {
+          "code": {
+            "const": "api_key_inactive",
+            "description": "the key is deactivated",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
         ],
         "type": "object"
       },
@@ -1091,7 +2263,10 @@
             "type": "integer"
           }
         },
-        "required": ["size", "verified_to"],
+        "required": [
+          "size",
+          "verified_to"
+        ],
         "type": "object"
       },
       "ApplicationSessionList": {
@@ -1112,7 +2287,7 @@
                 "type": "null"
               }
             ],
-            "description": "Cursor for the next page; null at the end of the list"
+            "description": "the cursor for the next page; null at the end of the list"
           },
           "object": {
             "const": "list",
@@ -1121,13 +2296,17 @@
             "type": "string"
           }
         },
-        "required": ["object", "next_cursor", "data"],
+        "required": [
+          "object",
+          "next_cursor",
+          "data"
+        ],
         "type": "object"
       },
       "ApplicationSessionView": {
         "properties": {
           "application": {
-            "description": "the application's key",
+            "description": "the application's id, as in the session paths (for example `tauric`)",
             "type": "string"
           },
           "created_at": {
@@ -1178,13 +2357,22 @@
             "type": "string"
           }
         },
-        "required": ["id", "application", "metadata", "size", "created_at", "updated_at"],
+        "required": [
+          "id",
+          "application",
+          "metadata",
+          "parent",
+          "size",
+          "created_at",
+          "updated_at",
+          "last_append_at"
+        ],
         "type": "object"
       },
       "ApplicationView": {
         "properties": {
           "id": {
-            "description": "the application's name in the session paths (for example `tauric`)",
+            "description": "the application's id, as in the session paths (for example `tauric`)",
             "type": "string"
           },
           "name": {
@@ -1192,13 +2380,116 @@
             "type": "string"
           }
         },
-        "required": ["id", "name"],
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "BoostActiveError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "properties": {
+          "code": {
+            "const": "boost_active",
+            "description": "your account already has an active boost; redeem the code after it ends",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "CodeAlreadyRedeemedError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "properties": {
+          "code": {
+            "const": "code_already_redeemed",
+            "description": "your account has already redeemed this invitation code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "CodeExhaustedError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "properties": {
+          "code": {
+            "const": "code_exhausted",
+            "description": "the invitation code has been redeemed as many times as it allows",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "CodeExpiredError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "properties": {
+          "code": {
+            "const": "code_expired",
+            "description": "the invitation code can no longer be redeemed",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "ConcurrencyLimitReachedError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "properties": {
+          "code": {
+            "const": "concurrency_limit_reached",
+            "description": "the account already has its limit of research runs, copilot runs, and model-inference requests in progress at once (`limit` and `in_flight` are given); retry after `Retry-After` seconds, when one finishes",
+            "type": "string"
+          },
+          "in_flight": {
+            "description": "the runs and requests the account has in progress now",
+            "type": "integer"
+          },
+          "limit": {
+            "description": "how many runs and requests the account may have in progress at once",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "limit",
+          "in_flight"
+        ],
         "type": "object"
       },
       "ConcurrencyView": {
         "properties": {
           "ai": {
-            "description": "AI units (model-inference requests, copilot turns, research runs) in flight at once; one more is refused `429 concurrency_limit_reached`",
+            "description": "AI units (model-inference requests, copilot runs, research runs) in flight at once; one more is refused `429 concurrency_limit_reached`",
             "type": "integer"
           },
           "research": {
@@ -1206,13 +2497,106 @@
             "type": "integer"
           }
         },
-        "required": ["ai", "research"],
+        "required": [
+          "ai",
+          "research"
+        ],
+        "type": "object"
+      },
+      "ConflictError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "properties": {
+          "code": {
+            "const": "conflict",
+            "description": "the request conflicts with the current state of the resource",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "ConnectionReplayedError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "properties": {
+          "code": {
+            "const": "connection_replayed",
+            "description": "an MCP sign-in was completed twice, so the connection was revoked; connect the app again",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "ConnectionRevokedError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "properties": {
+          "code": {
+            "const": "connection_revoked",
+            "description": "an app connected through MCP sign-in was disconnected; connect it again",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "ConnectionUnknownError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "properties": {
+          "code": {
+            "const": "connection_unknown",
+            "description": "an app connected through MCP sign-in is not known; connect the app again",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "CredentialLimitReachedError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "properties": {
+          "code": {
+            "const": "credential_limit_reached",
+            "description": "the account already holds its maximum of live keys; revoke one first",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
         "type": "object"
       },
       "CreditBalance": {
         "properties": {
           "expires_at": {
-            "description": "when the first of them expires (a midnight UTC), RFC 3339",
+            "description": "when the first of them expires (a midnight UTC)",
             "format": "date-time",
             "type": "string"
           },
@@ -1220,47 +2604,351 @@
             "description": "credits added by the codes still active",
             "type": "number"
           },
+          "grants": {
+            "description": "each active code's credits, in the order they are used: earliest expiry first",
+            "items": {
+              "$ref": "#/components/schemas/CreditGrantView"
+            },
+            "type": "array"
+          },
           "remaining": {
             "description": "credits left",
             "type": "number"
           }
         },
-        "required": ["remaining", "granted", "expires_at"],
+        "required": [
+          "remaining",
+          "granted",
+          "expires_at",
+          "grants"
+        ],
+        "type": "object"
+      },
+      "CreditCodeLimitReachedError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "properties": {
+          "code": {
+            "const": "credit_code_limit_reached",
+            "description": "your account already holds the maximum number of active credit codes (5)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "CreditGrantView": {
+        "properties": {
+          "expires_at": {
+            "description": "when this code's credits expire (a midnight UTC)",
+            "format": "date-time",
+            "type": "string"
+          },
+          "remaining": {
+            "description": "credits left from this code",
+            "type": "number"
+          }
+        },
+        "required": [
+          "remaining",
+          "expires_at"
+        ],
+        "type": "object"
+      },
+      "CsrfFailedError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "properties": {
+          "code": {
+            "const": "csrf_failed",
+            "description": "a website session request failed its CSRF check",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "DelistedError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "properties": {
+          "code": {
+            "const": "delisted",
+            "description": "a current read (quote, batch quote, technicals, analyst consensus, earnings calendar, research) of a delisted listing; the message names the last day listed and where its history is. Also returned for a symbol another listing holds",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
         "type": "object"
       },
       "Entitlement": {
-        "description": "Something an account's tier permits.",
-        "enum": ["data", "ai", "mcp", "sessions"],
-        "type": "string"
+        "description": "Something an account's tier permits. For a value not listed: show the value as it is, or as \"other\", and keep the item. Do not drop it or treat it as an error.",
+        "enum": [
+          "data",
+          "ai",
+          "mcp",
+          "sessions"
+        ],
+        "type": "string",
+        "x-extensible-enum": [
+          "data",
+          "ai",
+          "mcp",
+          "sessions"
+        ]
+      },
+      "EntitlementRequiredError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "properties": {
+          "code": {
+            "const": "entitlement_required",
+            "description": "your tier, or this kind of credential, does not include what this operation needs; the error's `entitlement` names it: `data`, `ai`, `mcp`, or `sessions`. For an invitation code, `param` is `code`: the code is not offered to your tier",
+            "type": "string"
+          },
+          "entitlement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Entitlement"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the entitlement the request needs"
+          }
+        },
+        "required": [
+          "code",
+          "entitlement"
+        ],
+        "type": "object"
       },
       "Error": {
-        "properties": {
-          "candidates": {
-            "description": "the instruments an ambiguous symbol could mean; send one of their keys",
-            "items": {
-              "properties": {
-                "id": {
-                  "type": ["string", "null"]
-                },
-                "name": {
-                  "type": "string"
-                },
-                "symbol": {
-                  "type": "string"
-                }
-              },
-              "required": ["id", "symbol", "name"],
-              "type": "object"
-            },
-            "type": "array"
+        "discriminator": {
+          "mapping": {
+            "account_inactive": "#/components/schemas/AccountInactiveError",
+            "ambiguous_instrument": "#/components/schemas/AmbiguousInstrumentError",
+            "api_key_expired": "#/components/schemas/ApiKeyExpiredError",
+            "api_key_inactive": "#/components/schemas/ApiKeyInactiveError",
+            "boost_active": "#/components/schemas/BoostActiveError",
+            "code_already_redeemed": "#/components/schemas/CodeAlreadyRedeemedError",
+            "code_exhausted": "#/components/schemas/CodeExhaustedError",
+            "code_expired": "#/components/schemas/CodeExpiredError",
+            "concurrency_limit_reached": "#/components/schemas/ConcurrencyLimitReachedError",
+            "conflict": "#/components/schemas/ConflictError",
+            "connection_replayed": "#/components/schemas/ConnectionReplayedError",
+            "connection_revoked": "#/components/schemas/ConnectionRevokedError",
+            "connection_unknown": "#/components/schemas/ConnectionUnknownError",
+            "credential_limit_reached": "#/components/schemas/CredentialLimitReachedError",
+            "credit_code_limit_reached": "#/components/schemas/CreditCodeLimitReachedError",
+            "csrf_failed": "#/components/schemas/CsrfFailedError",
+            "delisted": "#/components/schemas/DelistedError",
+            "entitlement_required": "#/components/schemas/EntitlementRequiredError",
+            "gone": "#/components/schemas/GoneError",
+            "insufficient_history": "#/components/schemas/InsufficientHistoryError",
+            "invalid_api_key": "#/components/schemas/InvalidApiKeyError",
+            "invalid_exchange_token": "#/components/schemas/InvalidExchangeTokenError",
+            "invalid_grant": "#/components/schemas/InvalidGrantError",
+            "invalid_identity_token": "#/components/schemas/InvalidIdentityTokenError",
+            "invalid_request": "#/components/schemas/InvalidRequestError",
+            "invalid_session": "#/components/schemas/InvalidSessionError",
+            "method_not_allowed": "#/components/schemas/MethodNotAllowedError",
+            "missing_api_key": "#/components/schemas/MissingApiKeyError",
+            "model_not_found": "#/components/schemas/ModelNotFoundError",
+            "not_available_yet": "#/components/schemas/NotAvailableYetError",
+            "not_found": "#/components/schemas/NotFoundError",
+            "not_published": "#/components/schemas/NotPublishedError",
+            "not_registered": "#/components/schemas/NotRegisteredError",
+            "not_supported": "#/components/schemas/NotSupportedError",
+            "owner_session_required": "#/components/schemas/OwnerSessionRequiredError",
+            "principal_not_permitted": "#/components/schemas/PrincipalNotPermittedError",
+            "quota_exhausted": "#/components/schemas/QuotaExhaustedError",
+            "range_not_satisfiable": "#/components/schemas/RangeNotSatisfiableError",
+            "rate_limit_exceeded": "#/components/schemas/RateLimitExceededError",
+            "request_too_large": "#/components/schemas/RequestTooLargeError",
+            "server_error": "#/components/schemas/ServerError",
+            "session_deleted": "#/components/schemas/SessionDeletedError",
+            "session_diverged": "#/components/schemas/SessionDivergedError",
+            "session_offset_mismatch": "#/components/schemas/SessionOffsetMismatchError",
+            "storage_full": "#/components/schemas/StorageFullError",
+            "temporarily_unavailable": "#/components/schemas/TemporarilyUnavailableError",
+            "unsupported_media_type": "#/components/schemas/UnsupportedMediaTypeError"
           },
+          "propertyName": "code"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/NotRegisteredError"
+          },
+          {
+            "$ref": "#/components/schemas/DelistedError"
+          },
+          {
+            "$ref": "#/components/schemas/NotSupportedError"
+          },
+          {
+            "$ref": "#/components/schemas/NotPublishedError"
+          },
+          {
+            "$ref": "#/components/schemas/NotAvailableYetError"
+          },
+          {
+            "$ref": "#/components/schemas/TemporarilyUnavailableError"
+          },
+          {
+            "$ref": "#/components/schemas/InsufficientHistoryError"
+          },
+          {
+            "$ref": "#/components/schemas/AmbiguousInstrumentError"
+          },
+          {
+            "$ref": "#/components/schemas/InvalidRequestError"
+          },
+          {
+            "$ref": "#/components/schemas/NotFoundError"
+          },
+          {
+            "$ref": "#/components/schemas/MethodNotAllowedError"
+          },
+          {
+            "$ref": "#/components/schemas/RequestTooLargeError"
+          },
+          {
+            "$ref": "#/components/schemas/ConflictError"
+          },
+          {
+            "$ref": "#/components/schemas/GoneError"
+          },
+          {
+            "$ref": "#/components/schemas/UnsupportedMediaTypeError"
+          },
+          {
+            "$ref": "#/components/schemas/RangeNotSatisfiableError"
+          },
+          {
+            "$ref": "#/components/schemas/SessionOffsetMismatchError"
+          },
+          {
+            "$ref": "#/components/schemas/SessionDivergedError"
+          },
+          {
+            "$ref": "#/components/schemas/SessionDeletedError"
+          },
+          {
+            "$ref": "#/components/schemas/StorageFullError"
+          },
+          {
+            "$ref": "#/components/schemas/ModelNotFoundError"
+          },
+          {
+            "$ref": "#/components/schemas/MissingApiKeyError"
+          },
+          {
+            "$ref": "#/components/schemas/InvalidApiKeyError"
+          },
+          {
+            "$ref": "#/components/schemas/ApiKeyInactiveError"
+          },
+          {
+            "$ref": "#/components/schemas/ApiKeyExpiredError"
+          },
+          {
+            "$ref": "#/components/schemas/AccountInactiveError"
+          },
+          {
+            "$ref": "#/components/schemas/EntitlementRequiredError"
+          },
+          {
+            "$ref": "#/components/schemas/PrincipalNotPermittedError"
+          },
+          {
+            "$ref": "#/components/schemas/OwnerSessionRequiredError"
+          },
+          {
+            "$ref": "#/components/schemas/CredentialLimitReachedError"
+          },
+          {
+            "$ref": "#/components/schemas/CodeExpiredError"
+          },
+          {
+            "$ref": "#/components/schemas/CodeExhaustedError"
+          },
+          {
+            "$ref": "#/components/schemas/CodeAlreadyRedeemedError"
+          },
+          {
+            "$ref": "#/components/schemas/CreditCodeLimitReachedError"
+          },
+          {
+            "$ref": "#/components/schemas/BoostActiveError"
+          },
+          {
+            "$ref": "#/components/schemas/InvalidSessionError"
+          },
+          {
+            "$ref": "#/components/schemas/InvalidExchangeTokenError"
+          },
+          {
+            "$ref": "#/components/schemas/InvalidIdentityTokenError"
+          },
+          {
+            "$ref": "#/components/schemas/CsrfFailedError"
+          },
+          {
+            "$ref": "#/components/schemas/ConnectionUnknownError"
+          },
+          {
+            "$ref": "#/components/schemas/ConnectionRevokedError"
+          },
+          {
+            "$ref": "#/components/schemas/ConnectionReplayedError"
+          },
+          {
+            "$ref": "#/components/schemas/InvalidGrantError"
+          },
+          {
+            "$ref": "#/components/schemas/ConcurrencyLimitReachedError"
+          },
+          {
+            "$ref": "#/components/schemas/RateLimitExceededError"
+          },
+          {
+            "$ref": "#/components/schemas/QuotaExhaustedError"
+          },
+          {
+            "$ref": "#/components/schemas/ServerError"
+          }
+        ]
+      },
+      "ErrorBase": {
+        "properties": {
           "code": {
-            "description": "the error code (the consumer guide lists each one)",
+            "description": "For a value not listed: act on the HTTP status and the error's `retry`.",
             "enum": [
               "not_registered",
               "delisted",
               "not_supported",
               "not_published",
+              "not_available_yet",
               "temporarily_unavailable",
               "insufficient_history",
               "ambiguous_instrument",
@@ -1276,7 +2964,6 @@
               "session_diverged",
               "session_deleted",
               "storage_full",
-              "archive_full",
               "model_not_found",
               "missing_api_key",
               "invalid_api_key",
@@ -1290,6 +2977,7 @@
               "code_expired",
               "code_exhausted",
               "code_already_redeemed",
+              "credit_code_limit_reached",
               "boost_active",
               "invalid_session",
               "invalid_exchange_token",
@@ -1310,6 +2998,7 @@
               "delisted",
               "not_supported",
               "not_published",
+              "not_available_yet",
               "temporarily_unavailable",
               "insufficient_history",
               "ambiguous_instrument",
@@ -1325,7 +3014,6 @@
               "session_diverged",
               "session_deleted",
               "storage_full",
-              "archive_full",
               "model_not_found",
               "missing_api_key",
               "invalid_api_key",
@@ -1339,6 +3027,7 @@
               "code_expired",
               "code_exhausted",
               "code_already_redeemed",
+              "credit_code_limit_reached",
               "boost_active",
               "invalid_session",
               "invalid_exchange_token",
@@ -1373,13 +3062,11 @@
               "4XX": "invalid_request",
               "5XX": "server_error"
             },
-            "x-tauric-deprecated-enum": ["archive_full"],
             "x-tauric-retry": {
               "account_inactive": "never",
               "ambiguous_instrument": "change_request",
               "api_key_expired": "change_request",
               "api_key_inactive": "change_request",
-              "archive_full": "change_request",
               "boost_active": "later",
               "code_already_redeemed": "never",
               "code_exhausted": "never",
@@ -1390,6 +3077,7 @@
               "connection_revoked": "change_request",
               "connection_unknown": "change_request",
               "credential_limit_reached": "change_request",
+              "credit_code_limit_reached": "later",
               "csrf_failed": "change_request",
               "delisted": "never",
               "entitlement_required": "change_request",
@@ -1404,6 +3092,7 @@
               "method_not_allowed": "change_request",
               "missing_api_key": "change_request",
               "model_not_found": "change_request",
+              "not_available_yet": "later",
               "not_found": "change_request",
               "not_published": "never",
               "not_registered": "change_request",
@@ -1423,39 +3112,16 @@
               "unsupported_media_type": "change_request"
             }
           },
-          "entitlement": {
-            "$ref": "#/components/schemas/Entitlement"
-          },
-          "in_flight": {
-            "description": "how many it has in progress now",
-            "type": "integer"
-          },
-          "limit": {
-            "description": "how many runs and requests the account may have in progress at once",
-            "type": "integer"
-          },
           "message": {
             "description": "a human-readable explanation; do not parse it",
             "type": "string"
           },
           "param": {
             "description": "the parameter the error is about",
-            "type": ["string", "null"]
-          },
-          "pool": {
-            "$ref": "#/components/schemas/Pool"
-          },
-          "remaining": {
-            "description": "the credits left in the spent pool",
-            "type": "number"
-          },
-          "remaining_bytes": {
-            "type": "integer"
-          },
-          "resets_at": {
-            "description": "when the pool resets, the next midnight UTC",
-            "format": "date-time",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "retry": {
             "allOf": [
@@ -1463,18 +3129,28 @@
                 "$ref": "#/components/schemas/Retry"
               }
             ],
-            "description": "`later`: request it again later (after `Retry-After` when it is sent); `never`: asking again does not change the answer; `change_request`: a different request (the message names it) can succeed"
-          },
-          "size": {
-            "type": "integer"
+            "description": "`later`: the same request can succeed later; `never`: asking again does not change the answer; `change_request`: a different request can succeed, and the message or the reason's action names it"
           },
           "type": {
-            "description": "the error's class: `invalid_request_error` for a request to change, `server_error` for one to retry unchanged",
-            "enum": ["invalid_request_error", "server_error"],
-            "type": "string"
+            "description": "For a value not listed: act on the HTTP status and the error's `retry`.",
+            "enum": [
+              "invalid_request_error",
+              "server_error"
+            ],
+            "type": "string",
+            "x-extensible-enum": [
+              "invalid_request_error",
+              "server_error"
+            ]
           }
         },
-        "required": ["type", "code", "message", "param", "retry"],
+        "required": [
+          "type",
+          "code",
+          "message",
+          "param",
+          "retry"
+        ],
         "type": "object"
       },
       "ErrorEnvelope": {
@@ -1483,13 +3159,328 @@
             "$ref": "#/components/schemas/Error"
           }
         },
-        "required": ["error"],
+        "required": [
+          "error"
+        ],
+        "type": "object"
+      },
+      "GoneError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "properties": {
+          "code": {
+            "const": "gone",
+            "description": "the resource existed and is no longer available",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "InsufficientHistoryError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "properties": {
+          "code": {
+            "const": "insufficient_history",
+            "description": "the history served does not reach as far back as asked",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "InvalidApiKeyError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "properties": {
+          "code": {
+            "const": "invalid_api_key",
+            "description": "the key is unknown or invalid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "InvalidExchangeTokenError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "properties": {
+          "code": {
+            "const": "invalid_exchange_token",
+            "description": "a website sign-in exchange token is invalid or already used",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "InvalidGrantError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "properties": {
+          "code": {
+            "const": "invalid_grant",
+            "description": "an MCP app's sign-in has expired or was refused; connect the app again",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "InvalidIdentityTokenError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "properties": {
+          "code": {
+            "const": "invalid_identity_token",
+            "description": "the website sign-in could not verify your identity; sign in again",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "InvalidRequestError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "properties": {
+          "code": {
+            "const": "invalid_request",
+            "description": "the request is invalid: a bad value, an unknown or repeated query parameter, an unknown body field; `param` names it",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "InvalidSessionError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "properties": {
+          "code": {
+            "const": "invalid_session",
+            "description": "a website session is missing, invalid, or ended",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "MethodNotAllowedError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "properties": {
+          "code": {
+            "const": "method_not_allowed",
+            "description": "the path exists, but not with this method",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "MissingApiKeyError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "properties": {
+          "code": {
+            "const": "missing_api_key",
+            "description": "no API key was sent",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "ModelNotFoundError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "properties": {
+          "code": {
+            "const": "model_not_found",
+            "description": "a `model` other than the served one; the message names the served id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "NotAvailableYetError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "properties": {
+          "code": {
+            "const": "not_available_yet",
+            "description": "what the request names is not available yet; ask again later",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "NotFoundError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "properties": {
+          "code": {
+            "const": "not_found",
+            "description": "no such path, id, or document",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "NotPublishedError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "properties": {
+          "code": {
+            "const": "not_published",
+            "description": "nothing is published for the request (for example, history for a weekend)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "NotRegisteredError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "properties": {
+          "code": {
+            "const": "not_registered",
+            "description": "a well-formed spelling that is not registered; for an external or retired spelling, the message names the key to use; otherwise search `GET /v1/instruments?q=…`",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "NotSupportedError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "properties": {
+          "code": {
+            "const": "not_supported",
+            "description": "outside what the API serves, for example a security with no SEC filings served, or a route of the wrong shape for a series; the message names the right one",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "OwnerSessionRequiredError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "properties": {
+          "code": {
+            "const": "owner_session_required",
+            "description": "managing keys and sessions (`/v1/account/…`) needs the owner's website session, not an API key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
         "type": "object"
       },
       "Pool": {
-        "description": "A daily credit pool.",
-        "enum": ["data", "ai"],
-        "type": "string"
+        "description": "A daily credit pool. For a value not listed: show the value as it is, or as \"other\", and keep the item. Do not drop it or treat it as an error.",
+        "enum": [
+          "data",
+          "ai"
+        ],
+        "type": "string",
+        "x-extensible-enum": [
+          "data",
+          "ai"
+        ]
       },
       "PoolBoost": {
         "properties": {
@@ -1498,7 +3489,7 @@
             "type": "number"
           },
           "ends_at": {
-            "description": "when the boost ends (a midnight UTC), RFC 3339",
+            "description": "when the boost ends (a midnight UTC)",
             "format": "date-time",
             "type": "string"
           },
@@ -1507,7 +3498,11 @@
             "type": "integer"
           }
         },
-        "required": ["percent", "base_allowance", "ends_at"],
+        "required": [
+          "percent",
+          "base_allowance",
+          "ends_at"
+        ],
         "type": "object"
       },
       "PoolView": {
@@ -1532,15 +3527,15 @@
             "type": "string"
           },
           "held": {
-            "description": "credits reserved for work running now, beside `used` (the AI pool; 0 for data)",
+            "description": "credits reserved for work running now, beside `used`; 0 for a pool that reserves nothing",
             "type": "number"
           },
           "id": {
             "$ref": "#/components/schemas/Pool",
             "description": "the pool's stable id (the 429 `quota_exhausted` names it in `pool`)"
           },
-          "label": {
-            "description": "the pool's name to show",
+          "name": {
+            "description": "the pool's name",
             "type": "string"
           },
           "reported_tokens": {
@@ -1555,22 +3550,131 @@
             "description": "the AI pool: today's reported tokens"
           },
           "resets_at": {
-            "description": "the next reset (midnight UTC), RFC 3339",
+            "description": "the next reset (midnight UTC)",
             "format": "date-time",
             "type": "string"
           },
           "used": {
-            "description": "credits charged today (≤ 2 decimals, exact)",
+            "description": "credits charged today (at most 2 decimal places, exact)",
             "type": "number"
           }
         },
-        "required": ["id", "label", "used", "held", "allowance", "resets_at", "explains"],
+        "required": [
+          "id",
+          "name",
+          "used",
+          "held",
+          "allowance",
+          "resets_at",
+          "explains",
+          "reported_tokens",
+          "boost"
+        ],
+        "type": "object"
+      },
+      "PrincipalNotPermittedError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "properties": {
+          "code": {
+            "const": "principal_not_permitted",
+            "description": "this credential cannot call this operation; use your own key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "QuotaExhaustedError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "properties": {
+          "code": {
+            "const": "quota_exhausted",
+            "description": "a daily credit pool and your credit balance are spent: `pool` names it (`data` or `ai`), with `remaining` credits and `resets_at`, the next midnight UTC; the other pool may still have credits",
+            "type": "string"
+          },
+          "pool": {
+            "$ref": "#/components/schemas/Pool",
+            "description": "the credit pool that ran out"
+          },
+          "remaining": {
+            "description": "the credits left in the spent pool",
+            "type": "number"
+          },
+          "resets_at": {
+            "description": "when the pool resets, the next midnight UTC",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "pool",
+          "remaining",
+          "resets_at"
+        ],
+        "type": "object"
+      },
+      "RangeNotSatisfiableError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "properties": {
+          "code": {
+            "const": "range_not_satisfiable",
+            "description": "the `Range` is not one range starting below the size",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "RateLimitExceededError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "properties": {
+          "code": {
+            "const": "rate_limit_exceeded",
+            "description": "the per-minute rate limit, or the hourly limit on invitation code attempts, is exceeded; retry at `X-RateLimit-Reset`",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
         "type": "object"
       },
       "RateUnit": {
-        "description": "What a rate is charged per.",
-        "enum": ["input_tokens", "output_tokens", "data_request"],
-        "type": "string"
+        "description": "What a rate is charged per. For a value not listed: show the value as it is, or as \"other\", and keep the item. Do not drop it or treat it as an error.",
+        "enum": [
+          "input_tokens",
+          "cached_input_tokens",
+          "output_tokens",
+          "data_request"
+        ],
+        "type": "string",
+        "x-extensible-enum": [
+          "input_tokens",
+          "cached_input_tokens",
+          "output_tokens",
+          "data_request"
+        ]
       },
       "RateView": {
         "properties": {
@@ -1579,9 +3683,10 @@
             "type": "number"
           },
           "id": {
-            "$ref": "#/components/schemas/RateUnit"
+            "$ref": "#/components/schemas/RateUnit",
+            "description": "the charged quantity"
           },
-          "label": {
+          "name": {
             "description": "the charged quantity's name",
             "type": "string"
           },
@@ -1590,7 +3695,12 @@
             "type": "integer"
           }
         },
-        "required": ["id", "label", "per", "credits"],
+        "required": [
+          "id",
+          "name",
+          "per",
+          "credits"
+        ],
         "type": "object"
       },
       "ReportedTokens": {
@@ -1604,13 +3714,118 @@
             "type": "integer"
           }
         },
-        "required": ["input_tokens", "output_tokens"],
+        "required": [
+          "input_tokens",
+          "output_tokens"
+        ],
+        "type": "object"
+      },
+      "RequestTooLargeError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "properties": {
+          "code": {
+            "const": "request_too_large",
+            "description": "the request body is too large",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
         "type": "object"
       },
       "Retry": {
-        "description": "When asking again can succeed: later, never, or with a changed request.",
-        "enum": ["later", "never", "change_request"],
+        "description": "`later`: the same request can succeed later; `never`: asking again does not change the answer; `change_request`: a different request can succeed, and the message or the reason's action names it",
+        "enum": [
+          "later",
+          "never",
+          "change_request"
+        ],
         "type": "string"
+      },
+      "ServerError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "properties": {
+          "code": {
+            "const": "server_error",
+            "description": "a fault on Tauric's side; report it",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "SessionDeletedError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "properties": {
+          "code": {
+            "const": "session_deleted",
+            "description": "the session was deleted; its id stays reserved",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "SessionDivergedError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "properties": {
+          "code": {
+            "const": "session_diverged",
+            "description": "the stored bytes at the offset differ: another writer continued the session (`size` is given)",
+            "type": "string"
+          },
+          "size": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "size"
+        ],
+        "type": "object"
+      },
+      "SessionOffsetMismatchError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "properties": {
+          "code": {
+            "const": "session_offset_mismatch",
+            "description": "a session append's `Upload-Offset` is past the stored size; `size` is given",
+            "type": "string"
+          },
+          "size": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "size"
+        ],
+        "type": "object"
       },
       "SessionParent": {
         "additionalProperties": false,
@@ -1621,11 +3836,14 @@
             "type": "integer"
           },
           "session_id": {
-            "description": "the id of the session this one forked from (an `ApplicationSessionView.id`, same account and application)",
+            "description": "the `id` of the session this one forked from, in the same account and application: 1 to 128 characters of `A-Z a-z 0-9 . _ -`, starting with a letter or digit",
             "type": "string"
           }
         },
-        "required": ["session_id", "offset"],
+        "required": [
+          "session_id",
+          "offset"
+        ],
         "type": "object"
       },
       "SessionPut": {
@@ -1643,7 +3861,7 @@
                 "type": "null"
               }
             ],
-            "description": "the session's description: at most 16 pairs, keys of 1-64 characters A-Z a-z 0-9 . _ -, values plain text of at most 512 characters. It replaces the whole map; `{}` clears it; omitted keeps it (a new session starts with `{}`)."
+            "description": "the session's description: at most 16 pairs, keys of 1-64 characters A-Z a-z 0-9 . _ -, values of up to 512 characters of any Unicode text except U+0000. It replaces the whole map; `{}` clears it; omitted keeps it (a new session starts with `{}`)."
           },
           "parent": {
             "anyOf": [
@@ -1659,6 +3877,28 @@
         },
         "type": "object"
       },
+      "StorageFullError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "properties": {
+          "code": {
+            "const": "storage_full",
+            "description": "the account's storage allowance cannot hold the append (`remaining_bytes` is given)",
+            "type": "string"
+          },
+          "remaining_bytes": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "remaining_bytes"
+        ],
+        "type": "object"
+      },
       "StorageView": {
         "properties": {
           "allowance_bytes": {
@@ -1672,36 +3912,51 @@
             },
             "type": "array"
           },
-          "archive_allowance_bytes": {
-            "deprecated": true,
-            "description": "the retained archive allowance",
-            "type": "integer"
-          },
-          "archive_applications": {
-            "deprecated": true,
-            "description": "the applications that archive sessions",
-            "items": {
-              "$ref": "#/components/schemas/ApplicationView"
-            },
-            "type": "array"
-          },
-          "archive_bytes": {
-            "deprecated": true,
-            "description": "retained session-archive bytes across all applications (does not reset daily; deleting a session releases its bytes)",
-            "type": "integer"
-          },
           "used_bytes": {
-            "description": "stored bytes across all applications (does not reset daily; deleting a session releases its bytes)",
+            "description": "the bytes stored across all applications (uncompressed)",
             "type": "integer"
           }
         },
         "required": [
           "used_bytes",
           "allowance_bytes",
-          "applications",
-          "archive_bytes",
-          "archive_allowance_bytes",
-          "archive_applications"
+          "applications"
+        ],
+        "type": "object"
+      },
+      "TemporarilyUnavailableError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "properties": {
+          "code": {
+            "const": "temporarily_unavailable",
+            "description": "could not be read right now; `Retry-After` says when to retry",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "UnsupportedMediaTypeError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "properties": {
+          "code": {
+            "const": "unsupported_media_type",
+            "description": "the body's `Content-Type` or `Content-Encoding` is not accepted",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
         ],
         "type": "object"
       }
@@ -1713,7 +3968,7 @@
       },
       "SessionCookie": {
         "in": "cookie",
-        "name": "tauric_session",
+        "name": "__Host-tauric_session",
         "type": "apiKey"
       }
     }

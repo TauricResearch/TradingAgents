@@ -26,7 +26,11 @@ export type Instrument = {
   /** Quotation scale against the currency's main unit (London pence: 0.01). */
   price_scale?: number | null;
   venue?: string | null;
-  listing?: { state?: string | null; delisted_at?: string | null } | null;
+  listing?: {
+    state?: string | null;
+    last_listed_date?: string | null;
+    delisting_reason?: string | null;
+  } | null;
   /** How a continuous futures series is made, when the instrument is one (rolls are not marked). */
   continuous?: unknown;
   /** What the instrument is ("stock", "future", "rate", "index", ...), as the provider classifies it. */
@@ -153,12 +157,12 @@ export interface PriceHistory {
     call?: Call,
   ): Promise<Sourced<ReferenceRates>>;
   /**
-   * A security's intraday bars from `start`, the newest `limit` of them, oldest first; `earlier_end` pages
-   * back (pass it as the next `end`, inclusive) until it is null.
+   * A security's intraday bars from `start`, the newest page of them (as many as the source serves at once),
+   * oldest first; `earlier_end` pages back (pass it as the next `end`, inclusive) until it is null.
    */
   intraday(
     symbol: string,
-    query: { interval: "15m" | "1h"; start: string; end?: string; limit: number },
+    query: { interval: "15m" | "1h"; start: string; end?: string },
     call?: Call,
   ): Promise<Sourced<IntradayBars>>;
   /** Two listings' bars over one window from one provider, for comparisons that must not mix sources. */
@@ -180,7 +184,7 @@ type StatementLine = {
   field_states?: FieldStates;
   /** The filings a value comes from, each with its filer and whether that filer is a predecessor. */
   sources?:
-    | { accession: string; form: string; accepted_at: string; cik: string; predecessor: boolean }[]
+    | { accession: string; form: string; accepted_at: string | null; cik: string; predecessor: boolean }[]
     | null;
 };
 /** A filer's coverage: whether its filings are complete as held, and why not. */
@@ -192,10 +196,11 @@ export type Registrant = {
   succeeded_on?: string | null;
 };
 /**
- * A company's filers across successions, the current one first, and the filers the source could not link
- * further back (their earlier history is not included).
+ * A company's filers across successions, the current one first, and where the source stops linking further
+ * back while an earlier predecessor may exist: the filers, and the source's reason (their earlier history
+ * is not included).
  */
-export type Succession = { registrants: Registrant[]; stopsAt: string[] };
+export type Succession = { registrants: Registrant[]; stop: { ciks: string[]; reason: string } | null };
 export type Statement = {
   instrument?: Instrument | null;
   periods: { period_end: string; lines: StatementLine[] }[];
@@ -237,7 +242,7 @@ type FilingList = {
     cik: string;
     predecessor: boolean;
     filed?: string | null;
-    accepted_at: string;
+    accepted_at: string | null;
     report_date?: string | null;
     url?: string | null;
     /** Each section the filing has: its text "available", or "by_reference" to another document. */
@@ -248,7 +253,7 @@ type FilingList = {
 type FilingSectionText = {
   form: string;
   accession: string;
-  accepted_at: string;
+  accepted_at: string | null;
   section: string;
   state?: string | null;
   /** Why no text is served (`content`), when the source says. */
@@ -432,13 +437,13 @@ export const PROFILE_FIELDS = [
   "insider_ownership",
   "fund_yield",
   "nav_price",
-  "five_year_avg_return",
+  "avg_return_5y",
   "beta_3y",
 ] as const;
 type Profile = {
   instrument?: Instrument | null;
   field_states?: FieldStates;
-  dataset_status?: { refreshed_at?: string | null } | null;
+  dataset_status?: { complete?: boolean | null; complete_reason?: string | null } | null;
 } & { [Field in (typeof PROFILE_FIELDS)[number]]?: string | number | null };
 export interface Profiles {
   /** The company today. */
@@ -453,26 +458,26 @@ export interface Profiles {
 
 type InsiderTransactions = {
   instrument?: Instrument | null;
-  filings: Record<
-    string,
-    {
-      form?: string | null;
-      accepted_at?: string | null;
-      owners?: {
-        name?: string | null;
-        officer_title?: string | null;
-        is_director?: boolean | null;
-        is_ten_percent_owner?: boolean | null;
-      }[];
-    }
-  >;
+  /** Each filing the rows refer to, once. */
+  filings: {
+    accession: string;
+    form?: string | null;
+    accepted_at?: string | null;
+    owners?: {
+      name?: string | null;
+      officer_title?: string | null;
+      is_director?: boolean | null;
+      is_ten_percent_owner?: boolean | null;
+    }[];
+  }[];
   coverage?: {
     from?: string | null;
     through?: string | null;
     complete?: boolean | null;
-    requested_before_window?: boolean | null;
+    /** Why not complete, as the source says it ("insufficient_history": the dates asked start before `from`). */
+    complete_reason?: string | null;
     not_yet_served?: number | null;
-    complete_after?: string | null;
+    complete_after_at?: string | null;
   } | null;
   data: {
     accession: string;
@@ -541,12 +546,10 @@ type CorporateAction = {
   ex_date: string;
   /** "split" or "dividend" (a special dividend reads as a dividend). */
   action_type: string;
-  /** A split: shares after over shares before (4 for 4:1); a cash action: the amount per share. */
+  /** A split: shares after over shares before (4 for 4:1); a cash action: the amount per share after later splits. */
   value: number | null;
   /** "ratio" for a split; for cash, the currency per share. */
   unit: string | null;
-  /** Cash: whether the amount is per share as of today's share count (split adjusted). */
-  cash_basis: string | null;
   /** An earlier report of this action had a different value. */
   revised: boolean;
   field_states?: FieldStates;
@@ -693,8 +696,6 @@ export type TechnicalsAnswer = {
   /** Whether volume is available, so the volume-based indicators could be computed. */
   volume_available?: boolean | null;
   field_states?: FieldStates;
-  history_rows?: number | null;
-  rows_needed?: number | null;
   /** Where the close and the averages stand against each other: "above" or "below". */
   price_vs_sma50?: string | null;
   price_vs_sma200?: string | null;
@@ -733,7 +734,8 @@ export type SeriesObservations = {
   series: SeriesMeta;
   coverage?: {
     missing?: { period: { label: string }; reason?: string | null }[] | null;
-    continue_end?: string | null;
+    /** `end` of the next older page when the source has periods before these; null when it has none. */
+    earlier_end?: string | null;
     complete_reason?: string | null;
   } | null;
   observations: SeriesObservation[];
