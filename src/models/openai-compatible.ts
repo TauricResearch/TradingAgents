@@ -1,14 +1,16 @@
 // Copyright 2026 Tauric Research
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Models served through an OpenAI-compatible chat completions endpoint: vLLM, Ollama, LM Studio
- * and the hosted services that speak the same API. The endpoint comes from configuration.
+ * Models served through OpenAI-compatible Chat Completions or Responses endpoints. The API shape,
+ * endpoint and model come from configuration; Chat Completions remains the default.
  */
 
+import { createOpenAI } from "@ai-sdk/openai";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
-import { endpointOf, type ModelClient } from "../contracts/index.js";
+import { endpointOf, type ModelClient, type ReasoningLevel } from "../contracts/index.js";
 import { REQUEST_MS } from "../contracts/limits.js";
 import { AiSdkModelClient } from "./ai-sdk.js";
+import { promptCacheKey } from "./hosted.js";
 
 /** The key a server's raw request options are sent under (the SDK reads it up to its first dot). */
 const NAME = "model";
@@ -22,6 +24,10 @@ type OpenAICompatibleConfig = {
    * chat_template_kwargs.enable_thinking (Qwen and similar templates).
    */
   thinkingSwitch?: "chat-template" | "none";
+  /** Which OpenAI-style generation API the server implements. */
+  api?: "chat-completions" | "responses";
+  /** How much a Responses API model reasons; the provider's default when unset. */
+  reasoning?: ReasoningLevel;
   fetch?: typeof globalThis.fetch;
   /** How long a request may send nothing before it is ended as stalled. */
   stallMs?: number;
@@ -32,7 +38,38 @@ export function compatibleReplayKey(server: { baseURL: string; model: string }):
   return `openai-compatible ${endpointOf(server.baseURL)} ${server.model}`;
 }
 
+/** A server model reached through OpenAI's Responses API. */
+function responsesClient(config: OpenAICompatibleConfig): ModelClient {
+  const provider = createOpenAI({
+    baseURL: config.baseURL,
+    // The SDK requires a key; a server that needs none ignores this placeholder.
+    apiKey: config.apiKey ?? "none",
+    ...(config.fetch ? { fetch: config.fetch } : {}),
+  });
+  return new AiSdkModelClient(
+    provider.responses(config.model),
+    config.model,
+    (request) => ({
+      // Responses reasoning models generally reject chat-completions sampling fields.
+      sampling: {},
+      providerOptions: {
+        openai: {
+          store: false,
+          systemMessageMode: "developer",
+          forceReasoning: true,
+          reasoningSummary: "auto",
+          ...promptCacheKey(request),
+        },
+      },
+      reasoning: config.reasoning ?? "provider-default",
+    }),
+    config.stallMs,
+    { replayKey: compatibleReplayKey(config) },
+  );
+}
+
 export function openAICompatibleClient(config: OpenAICompatibleConfig): ModelClient {
+  if (config.api === "responses") return responsesClient(config);
   const provider = createOpenAICompatible({
     name: NAME,
     baseURL: config.baseURL,
