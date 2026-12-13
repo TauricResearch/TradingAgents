@@ -427,7 +427,23 @@ export function Research({ configured }: { configured: boolean }) {
                 ))}
               </ol>
             </details>
-            {job.answer && <div className="research-answer">{job.answer}</div>}
+            {job.answer && (
+              <>
+                <div className="research-answer">{job.answer}</div>
+                {!activeJob(job) && !job.sources.length && (
+                  <p className="notice">No source citations were recorded for this answer.</p>
+                )}
+                {!activeJob(job) && (
+                  <div className="research-actions">
+                    <a href={`/api/jobs/${job.id}/report`} target="_blank" rel="noreferrer">
+                      Preview report
+                    </a>
+                    <a href={`/api/jobs/${job.id}/report?format=md&download=1`}>Download Markdown</a>
+                    <a href={`/api/jobs/${job.id}/report?format=html&download=1`}>Download HTML</a>
+                  </div>
+                )}
+              </>
+            )}
             {job.sources.length > 0 && (
               <section>
                 <h3>Sources</h3>

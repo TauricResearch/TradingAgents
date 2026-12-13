@@ -39,6 +39,22 @@ Focus accepts market/news/fundamentals/social. Detail accepts brief/standard/det
 
 Saved-session reads use existing local session files. The transcript includes top-level user/assistant messages and source references, with partial-response markers for unfinished text. Reasoning, commit payloads and sub-agent transcripts stay within their existing session-storage workflows. Known credential strings are redacted from the API view. Session browsing works independently of model generation or job storage availability.
 
+## Report preview and downloads
+
+`GET /api/jobs/{id}/report` renders a saved run's answer as HTML. Optional `format`
+accepts `html` (the default) or `md`. Set `download=1` for an attachment with a
+filename derived from the run UUID. Unknown or repeated query fields return 400.
+Running or queued jobs return 409. A terminal job without an answer returns 404.
+
+Reports include the question, run status, update timestamp, optional instrument
+and research date, notices, answer and numbered sources. Capped answers retain
+their status. An answer without recorded sources carries a notice. Rendering
+reuses the existing report Markdown parser. HTML text is escaped, links accept
+HTTP(S), and exported HTML includes its styles for offline viewing. The report
+endpoint uses the dashboard's existing local-origin checks and restricts HTML
+content with a script-free Content Security Policy. Rendering reads saved job
+snapshots and starts no model work.
+
 ## Remaining compatibility work
 
-Legacy route aliases, analyst/debate-depth parity, host overrides, dedicated IPO committee entry points, report export/history contracts and account-session browsing remain pending. Interactive question/plan approval and configurable generation concurrency also remain pending.
+Legacy route aliases, analyst/debate-depth parity, host overrides, dedicated IPO committee entry points, legacy report inventory/retrieval contracts and account-session browsing remain pending. Interactive question/plan approval and configurable generation concurrency also remain pending.

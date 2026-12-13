@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { DataError } from "../data/errors.js";
 import { JobError, type ResearchJobs } from "./jobs.js";
+import { researchReport } from "./reports.js";
 
 export async function handleJobs(
   request: IncomingMessage,
@@ -17,16 +18,17 @@ export async function handleJobs(
   };
   try {
     if (!jobs) throw new JobError(503, "Research jobs are unavailable in this dashboard");
-    if (url.search) throw new JobError(400, "This endpoint does not accept query parameters");
     const parts = url.pathname.split("/");
     const id = parts[3];
     const action = parts[4];
+    if (url.search && action !== "report")
+      throw new JobError(400, "This endpoint does not accept query parameters");
     if (id) z.uuid().parse(id);
     const collection = url.pathname === "/api/jobs";
     const valid =
       collection ||
       (id && parts.length === 4) ||
-      (id && parts.length === 5 && ["events", "cancel"].includes(action ?? ""));
+      (id && parts.length === 5 && ["events", "cancel", "report"].includes(action ?? ""));
     if (!valid) throw new JobError(404, "Research endpoint was not found");
     const allowed = collection ? ["GET", "POST"] : action === "cancel" ? ["POST"] : ["GET"];
     if (!allowed.includes(request.method ?? "")) {
@@ -58,6 +60,36 @@ export async function handleJobs(
       return true;
     }
     if (!id) throw new JobError(404, "Research job was not found");
+    if (action === "report") {
+      const values: Record<string, string> = {};
+      for (const [key, value] of url.searchParams) {
+        if (Object.hasOwn(values, key)) throw new JobError(400, "Query parameters must appear once");
+        values[key] = value;
+      }
+      const options = z
+        .object({
+          format: z.enum(["html", "md"]).default("html"),
+          download: z.literal("1").optional(),
+        })
+        .strict()
+        .parse(values);
+      const report = researchReport(jobs.get(id), options.format);
+      response.setHeader(
+        "Content-Security-Policy",
+        "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+      );
+      response.setHeader("Referrer-Policy", "no-referrer");
+      response.setHeader(
+        "Content-Disposition",
+        `${options.download ? "attachment" : "inline"}; filename="research-${id}.${options.format}"`,
+      );
+      response.writeHead(200, {
+        "content-type":
+          options.format === "html" ? "text/html; charset=utf-8" : "text/markdown; charset=utf-8",
+      });
+      response.end(report);
+      return true;
+    }
     if (action === "cancel") {
       send(200, await jobs.cancel(id));
       return true;

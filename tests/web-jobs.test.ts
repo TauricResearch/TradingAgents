@@ -333,6 +333,7 @@ test("research HTTP streams reconnectable snapshots and survives tab disconnect"
   assert.equal(response.status, 202);
   const job = await response.json();
   await until(() => fixture.finish.length === 1);
+  assert.equal((await fetch(`${dashboard.url}/api/jobs/${job.id}/report`)).status, 409);
   const stream = await fetch(`${dashboard.url}/api/jobs/${job.id}/events`);
   assert.match(stream.headers.get("content-type") ?? "", /event-stream/);
   const reader = stream.body?.getReader();
@@ -342,6 +343,24 @@ test("research HTTP streams reconnectable snapshots and survives tab disconnect"
   assert.equal(jobs.get(job.id).status, "running");
   fixture.finish[0]?.();
   await until(() => jobs.get(job.id).status === "completed");
+  const reportUrl = `${dashboard.url}/api/jobs/${job.id}/report`;
+  const report = await fetch(reportUrl);
+  assert.equal(report.status, 200);
+  assert.match(report.headers.get("content-type") ?? "", /text\/html/);
+  assert.match(report.headers.get("content-security-policy") ?? "", /default-src 'none'/);
+  assert.match(await report.text(), /Result \[1\]/);
+  const markdown = await fetch(`${reportUrl}?format=md&download=1`);
+  assert.equal(markdown.status, 200);
+  assert.match(markdown.headers.get("content-type") ?? "", /text\/markdown/);
+  assert.equal(markdown.headers.get("content-disposition"), `attachment; filename="research-${job.id}.md"`);
+  assert.match(await markdown.text(), /Fixture source/);
+  const htmlDownload = await fetch(`${reportUrl}?download=1`);
+  assert.match(htmlDownload.headers.get("content-disposition") ?? "", /attachment.*\.html/);
+  await htmlDownload.text();
+  for (const query of ["format=pdf", "format=md&format=html", "unknown=1", "download=0"])
+    assert.equal((await fetch(`${reportUrl}?${query}`)).status, 400);
+  assert.equal((await fetch(reportUrl, { method: "POST" })).status, 405);
+  assert.equal((await fetch(reportUrl, { headers: { origin: "https://example.test" } })).status, 403);
   const replay = await fetch(`${dashboard.url}/api/jobs/${job.id}/events`, {
     headers: { "last-event-id": "1" },
   });

@@ -218,6 +218,13 @@ follow-up in the selected job's session. Saved jobs appear after reloading or
 restarting the dashboard. A job interrupted by a process exit is shown as
 interrupted. Start a new question or use its saved session to continue.
 
+After a run finishes with an answer, **Preview report** opens a formatted report
+in a new tab. **Download Markdown** and **Download HTML** save the answer with its
+question, run status, research date, notices and numbered sources. HTML downloads
+include their styles for offline reading. Saved runs retain these export options
+after restarting the dashboard. A capped run's report keeps its capped status.
+Reports with no recorded citations show that limitation.
+
 The API streams job snapshots over SSE and supports polling fallback. Metadata
 is kept under `web-jobs` in the configured application home. Storage warnings
 identify unsaved jobs. Research uses the shared engine's configured providers,
