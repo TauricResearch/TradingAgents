@@ -81,6 +81,9 @@ const openAICompatible: ProviderDefinition<Extract<ModelRoute, { provider: "open
       baseURL: route.baseURL,
       model: route.model,
       thinkingSwitch: route.thinking,
+      ...(route.api ? { api: route.api } : {}),
+      ...(route.contextWindow ? { contextWindow: route.contextWindow } : {}),
+      ...(route.numCtx ? { numCtx: route.numCtx } : {}),
       ...(deps.stallMs !== undefined ? { stallMs: deps.stallMs } : {}),
       ...(route.apiKey ? { apiKey: route.apiKey } : {}),
       ...(deps.fetch ? { fetch: deps.fetch } : {}),
@@ -90,12 +93,15 @@ const openAICompatible: ProviderDefinition<Extract<ModelRoute, { provider: "open
     serverContextWindow({
       baseURL: route.baseURL,
       model: route.model,
+      ...(route.api ? { api: route.api } : {}),
+      ...(route.contextWindow ? { contextWindow: route.contextWindow } : {}),
+      ...(route.numCtx ? { numCtx: route.numCtx } : {}),
       ...(route.apiKey ? { apiKey: route.apiKey } : {}),
       ...(deps.fetch ? { fetch: deps.fetch } : {}),
     }),
   windowFromPlan: false,
-  // A server's thinking can be switched off only through its chat template.
-  sampling: (route) => ({ ...route.sampling, canSkipThinking: route.thinking === "chat-template" }),
+  // Thinking is controlled through the server's chat template or Ollama's native switch.
+  sampling: (route) => ({ ...route.sampling, canSkipThinking: route.thinking !== "none" }),
   limits: () => ({}),
 };
 

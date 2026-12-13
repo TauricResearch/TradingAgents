@@ -100,6 +100,8 @@ export const CONTEXT = {
   savedCharsPerToken: 4,
   /** Tokens kept free beside the request and its output. */
   marginTokens: 2_048,
+  /** Minimum useful output when a step has to use less than its normal budget. */
+  minOutputTokens: 256,
   /** A result shorter than this is not worth setting aside. */
   minElidedChars: 400,
   /** Compaction: the summary's output, the time it may take, and the characters of a call's arguments shown. */

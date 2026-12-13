@@ -1,5 +1,30 @@
 # Using TradingAgents
 
+## Local web dashboard
+
+From the repository root, run `npm run build`, then `npm run web`. Open
+`http://127.0.0.1:8000`. The `web` and `ui` commands start the same dashboard.
+For another port, run `node dist/cli/main.js web --port 8123`.
+
+The current interface supports India/global equity lookup, explicit NSE/BSE identity,
+latest quotes, completed daily history, date/period controls, chart inspection and an
+OHLCV table. Quotes and history show their independent sources, dates and price bases.
+Unavailable observations retain their reasons. A Cancel action stops an active lookup.
+
+The Configuration view edits model connections and private API keys for all supported
+providers. It shows the applicable reasoning, context, endpoint and sampling settings
+and configured data capabilities. Saved changes apply as research jobs start.
+The Research view uses the configured model for submitted jobs.
+
+The local dashboard also includes Indian mutual-fund scheme search by name or AMFI code, dated NAV, returns, and a NAV chart and table.
+
+The dashboard includes Indian ETF and IPO directories and details. ETF snapshots link to price history. IPO listing verification can open a verified listed equity.
+
+The equities **Instrument** field suggests companies as you type a name or ticker.
+Suggestions start after two characters and follow the selected market and exchange.
+Choose a result with the mouse or arrow keys and Enter, then select **Load instrument**.
+Press Escape to dismiss suggestions. Exchange symbols can also be entered directly.
+
 ## In the terminal
 
 `tradingagents` starts a session. It opens with the version and the model in use, and a line of news: where to get a Tauric API key when there is none, what changed in a new version, or that a newer release is out. Type a question and press Enter; the plan, the tools it calls and the agents it briefs show as they run, and the thinking streams as it happens. Esc or Ctrl+C stops the running question. With nothing running, Ctrl+C, Ctrl+D on an empty line, or `/exit` leaves.
@@ -180,3 +205,38 @@ tradingagents -p "Full analysis of AAPL" --limit question.time=20m --limit quest
 | `modelStall`                              | how long the model may send nothing before the request is ended         |
 
 Times are durations such as `90s`, `20m` or `2h`. With a time limit, research stops early enough to leave time to write the answer from what was gathered. A model's own output limit always holds.
+
+## Dashboard research
+
+Open **Research** and enter a question after configuring a model. **Start research**
+adds a job to the queue. Select a run to inspect progress, its answer and source
+references. **Cancel research** stops a queued or running job. Leaving the view or
+closing its browser tab keeps the job running.
+
+Jobs run one at a time and use separate sessions. **Continue session** opens a
+follow-up in the selected job's session. Saved jobs appear after reloading or
+restarting the dashboard. A job interrupted by a process exit is shown as
+interrupted. Start a new question or use its saved session to continue.
+
+After a run finishes with an answer, **Preview report** opens a formatted report
+in a new tab. **Download Markdown** and **Download HTML** save the answer with its
+question, run status, research date, notices and numbered sources. HTML downloads
+include their styles for offline reading. Saved runs retain these export options
+after restarting the dashboard. A capped run's report keeps its capped status.
+Reports with no recorded citations show that limitation.
+
+The API streams job snapshots over SSE and supports polling fallback. Metadata
+is kept under `web-jobs` in the configured application home. Storage warnings
+identify unsaved jobs. Research uses the shared engine's configured providers,
+models and limits. [Research API contracts](web-research-contracts.md)
+
+Enable **Add asset and research preferences** to choose the market, asset,
+instrument, as-of date, research focus and report detail. Stocks and ETFs support
+company suggestions. Mutual funds accept an AMFI code or scheme name. IPOs accept
+an offering name. Focus/detail guide the request while configured execution limits
+apply. Historical source coverage depends on the providers.
+
+Open **Saved sessions** to browse local dashboard and CLI conversations. Use
+**Previous sessions** and **Next sessions** for more results. Select a conversation
+to read its messages and sources, then choose **Continue saved session** to ask a
+follow-up. **Refresh sessions** picks up sessions created or updated through the CLI.

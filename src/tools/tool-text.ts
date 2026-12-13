@@ -48,19 +48,19 @@ export const isoDate = z
   .refine(isCalendarDate, "a day on the calendar");
 
 /**
- * An instrument: a US ticker, MIC:SYMBOL, or a typed key as find_instrument names it. Keys keep their
- * spelling (series keys are lower case); a bare ticker is upper-cased.
+ * An instrument: a US ticker, MIC:SYMBOL, or a typed key as find_instrument names it. Series keys are lower case,
+ * and Yahoo-style Indian symbols become explicit exchange keys.
  */
 export const instrument = z
   .string()
   .trim()
-  .regex(/^[A-Za-z0-9.:_/-]{1,80}$/, "a ticker such as AAPL, or an instrument key such as fx:EURUSD")
+  .regex(/^[A-Za-z0-9.&:_/-]{1,80}$/, "a ticker such as AAPL, or an instrument key such as fx:EURUSD")
   .refine(
     isInstrumentKey,
     "a ticker such as AAPL, or a key as find_instrument gives it (fx:EURUSD, crypto:BTC-USDT)",
   )
   .describe(
-    "A US ticker such as AAPL, or an instrument key from find_instrument: future:XNYM:CL, fx:EURUSD, crypto:BTC-USDT, series:us.equity_index.sp500",
+    "A ticker such as AAPL or RELIANCE.NS, or an instrument key from find_instrument: future:XNYM:CL, fx:EURUSD, crypto:BTC-USDT, series:us.equity_index.sp500",
   )
   .transform((value) => {
     // A bare ticker stays a ticker; a typed key is written as answers name it.
@@ -73,9 +73,10 @@ export const symbol = z
   .string()
   .trim()
   .transform((value) => value.replace(/^security:/i, ""))
-  .pipe(z.string().regex(/^[A-Za-z0-9.:-]{1,32}$/, "a ticker such as AAPL, or MIC:SYMBOL"))
-  .describe("A US ticker such as AAPL, or MIC:SYMBOL such as XNAS:AAPL when a ticker is ambiguous")
-  .transform((value) => value.toUpperCase());
+  .pipe(z.string().regex(/^[A-Za-z0-9.&:_-]{1,32}$/, "a ticker such as AAPL, or MIC:SYMBOL"))
+  .refine((value) => !/[&_]/.test(value) || isInstrumentKey(`security:${value}`), "an Indian listing key")
+  .describe("A ticker such as AAPL or RELIANCE.NS, or an explicit exchange key such as XNSE:RELIANCE")
+  .transform((value) => parseInstrument(`security:${value}`).id);
 
 /** "Apple Inc. (security:AAPL, XNAS, USD)", with the listing's state when it is no longer listed. */
 export function instrumentLine(instrument: Instrument | null | undefined): string {

@@ -17,6 +17,7 @@ import {
   type Sourced,
 } from "./capabilities.js";
 import { DataError, type DataErrorKind, LISTING_STATE_CODES } from "./errors.js";
+import { parseInstrument } from "./instrument-key.js";
 import { type ProviderName, ROUTES } from "./routes.js";
 
 /** Kinds after which the next provider is asked. */
@@ -37,6 +38,9 @@ const BATCHES: ReadonlySet<string> = new Set(["quotes.many"]);
 
 /** Each capability's name as a sentence starts it. */
 export const CAPABILITY_LABELS: { readonly [Name in Capability]: string } = {
+  mutualFunds: "Indian mutual funds",
+  etfs: "NSE ETF directory",
+  ipos: "Indian IPO disclosures",
   quotes: "Quotes",
   priceHistory: "Price history",
   statements: "Financial statements",
@@ -61,7 +65,12 @@ type Routed = {
 };
 
 type Method = (...args: unknown[]) => Promise<unknown>;
-type Link = { source: string; implementation: Partial<Record<string, Method>>; syncs?: true };
+type Link = {
+  name: ProviderName;
+  source: string;
+  implementation: Partial<Record<string, Method>>;
+  syncs?: true;
+};
 
 /** The providers a setup has, by name. */
 export type Providers = { readonly [Name in ProviderName]?: DataProvider };
@@ -82,6 +91,7 @@ export function route(providers: Providers, { keyFix }: { keyFix?: KeyFix } = {}
       return provider && implementation
         ? [
             {
+              name,
               source: provider.name,
               implementation: implementation as unknown as Partial<Record<string, Method>>,
               ...(provider.syncs ? { syncs: true as const } : {}),
@@ -100,9 +110,104 @@ function chained(capability: Capability, chain: readonly Link[], keyFix: KeyFix 
   return Object.fromEntries(
     (METHODS[capability] as readonly string[]).map((method) => [
       method,
-      (...args: unknown[]) => call(capability, chain, method, args, keyFix),
+      (...args: unknown[]) => {
+        const keys = args[0];
+        if (
+          capability === "quotes" &&
+          method === "many" &&
+          Array.isArray(keys) &&
+          chain.some((link) => exchangeOf(link))
+        ) {
+          const grouped = new Map<string, string[]>();
+          for (const key of keys) {
+            const venue = venueOf(key);
+            const group = grouped.get(venue) ?? [];
+            group.push(key);
+            grouped.set(venue, group);
+          }
+          if (grouped.size > 1) {
+            return mixedQuotes(
+              [...grouped.values()],
+              (group) =>
+                call(capability, chain, method, [group, ...args.slice(1)], keyFix) as Promise<
+                  Sourced<QuoteBatch>
+                >,
+            );
+          }
+        }
+        return call(capability, chain, method, args, keyFix);
+      },
     ]),
   );
+}
+
+/** Preserve each venue's routing and attribution when one batch spans providers. */
+async function mixedQuotes(
+  groups: readonly string[][],
+  fetchGroup: (keys: string[]) => Promise<Sourced<QuoteBatch>>,
+): Promise<Sourced<QuoteBatch>> {
+  const answers = await Promise.allSettled(groups.map(fetchGroup));
+  const data: QuoteBatch = { quotes: [], errors: [] };
+  const sources: string[] = [];
+  const notes: string[] = [];
+  const after: string[] = [];
+  let syncs = true;
+  for (const [index, answer] of answers.entries()) {
+    if (answer.status === "rejected") {
+      for (const instrument of groups[index] ?? []) {
+        data.errors.push({ instrument, message: errorText(answer.reason) });
+      }
+      continue;
+    }
+    const result = answer.value;
+    data.quotes.push(
+      ...result.data.quotes.map((quote) => ({ ...quote, source: quote.source ?? result.source })),
+    );
+    data.errors.push(...result.data.errors);
+    if (result.data.quotes.length) sources.push(result.source);
+    notes.push(...result.notes);
+    after.push(...result.after);
+    syncs &&= Boolean(result.syncs);
+  }
+  if (answers.every((answer) => answer.status === "rejected")) {
+    throw new DataError("unavailable", data.errors.map((one) => one.message).join("; "), {
+      source: "Quotes",
+    });
+  }
+  return {
+    data,
+    source: [...new Set(sources)].join(" and ") || "Quotes",
+    notes,
+    after: [...new Set(after)],
+    ...(syncs ? { syncs: true } : {}),
+  };
+}
+
+function exchangeOf(link: Link): string | undefined {
+  if (link.name === "bse") return "XBOM";
+  if (link.name === "nseQuote" || link.name === "nseHistory") return "XNSE";
+  return undefined;
+}
+
+function venueOf(key: unknown): string {
+  if (typeof key !== "string") return "";
+  const { kind, id } = parseInstrument(key);
+  if (kind === "security" && /^(XBOM|XNSE):/.test(id)) return id.slice(0, 4);
+  return "";
+}
+
+function servingLinks(chain: readonly Link[], method: string, input: unknown): Link[] {
+  const serving = chain.filter(
+    (link) => link.implementation[method] && (link.name !== "screener" || Boolean(venueOf(input))),
+  );
+  if (!serving.some(exchangeOf)) return serving;
+  const keys = Array.isArray(input) ? input : [input];
+  const exchange =
+    keys.length && keys.every((key) => venueOf(key) === venueOf(keys[0])) ? venueOf(keys[0]) : "";
+  const primary = serving.find((link) => exchange && exchangeOf(link) === exchange);
+  return primary
+    ? serving.filter((link) => link === primary || link.name === "yahoo")
+    : serving.filter((link) => !exchangeOf(link));
 }
 
 async function call(
@@ -113,7 +218,7 @@ async function call(
   keyFix: KeyFix | undefined,
 ): Promise<Sourced<unknown>> {
   // The providers that serve this method: one may serve a capability's other methods only.
-  const serving = chain.filter((link) => link.implementation[method]);
+  const serving = servingLinks(chain, method, args[0]);
   if (!serving.length) {
     throw new DataError(
       "not_configured",

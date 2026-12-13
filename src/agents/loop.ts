@@ -30,7 +30,7 @@ import { addUsage, type ErrorKind, message, NOTICE } from "../contracts/index.js
 import { CALLS, CONTEXT, MODEL } from "../contracts/limits.js";
 import type { EvidenceScope } from "../tools/evidence-store.js";
 import type { CallOutcome, ToolContext, ToolRegistry } from "../tools/index.js";
-import { elideOldest, fitToWindow, type Measured, requestChars } from "./budget.js";
+import { elideOldest, estimateTokens, fitToWindow, type Measured, requestChars } from "./budget.js";
 import { WRAP_UP } from "./prompts.js";
 import { abortableSleep, underPolicy } from "./recovery.js";
 
@@ -207,17 +207,39 @@ export async function runAgent(
 
       const final = cap !== undefined;
       const lastFinal = final && finalSteps === MODEL.finalSteps - 1;
+      // The wrap-up instruction is for this request only; do not add it to saved history.
+      const wrapUp = { role: "user" as const, text: WRAP_UP };
+      let limit = outputLimit(spec, final, window);
+      let outputRoom = Number.POSITIVE_INFINITY;
       if (window !== undefined) {
         const tools = deps.registry.specs(spec.tools);
-        const output = outputLimit(spec, final, window) ?? MODEL.defaultOutputTokens;
+        const output = limit ?? MODEL.defaultOutputTokens;
         // The window holds the request and its output; a model may take in less than that leaves.
+        const wrapUpTokens = final
+          ? Math.ceil((JSON.stringify(wrapUp).length + 1) / CONTEXT.charsPerToken)
+          : 0;
         const bound = spec.inputLimit !== undefined ? Math.min(window, spec.inputLimit + output) : window;
-        const elided = fitToWindow(bound, spec.system, messages, tools, output, measured, keeping);
+        const elided = fitToWindow(
+          bound - wrapUpTokens,
+          spec.system,
+          messages,
+          tools,
+          output,
+          measured,
+          keeping,
+        );
         if (elided === undefined) {
-          return end("failed", "", {
-            kind: "context",
-            message: message("run.tooMuchContext"),
-          });
+          const input =
+            estimateTokens(requestChars(spec.system, messages, tools), 0, measured) + wrapUpTokens;
+          const remaining = window - input;
+          if (
+            (spec.inputLimit !== undefined && input > spec.inputLimit) ||
+            remaining < Math.min(output, CONTEXT.minOutputTokens)
+          ) {
+            return end("failed", "", { kind: "context", message: message("run.tooMuchContext") });
+          }
+          outputRoom = remaining;
+          limit = Math.min(output, outputRoom);
         }
         if (elided && !elisionNoted) {
           elisionNoted = true;
@@ -229,10 +251,8 @@ export async function runAgent(
           });
         }
       }
-      // The wrap-up instruction is for this request only; the saved conversation does not keep it.
-      const request = final ? [...messages, { role: "user" as const, text: WRAP_UP }] : messages;
+      const request = final ? [...messages, wrapUp] : messages;
       const chars = requestChars(spec.system, request, deps.registry.specs(spec.tools));
-      const limit = outputLimit(spec, final, window);
       // A final answer a time limit forced is written without thinking, where the model allows it.
       const hurried = final && cap === "time" ? spec.hurriedSampling : undefined;
       const stepSpec = hurried ? { ...spec, sampling: hurried } : spec;
@@ -243,6 +263,7 @@ export async function runAgent(
         // Twice the output stays within the final answer's limit (the model's own) and a quarter of the window.
         ceiling: Math.min(
           spec.finalOutputTokens ?? MODEL.finalOutputTokens,
+          outputRoom,
           window === undefined ? Number.POSITIVE_INFINITY : Math.floor(window / 4),
         ),
       });

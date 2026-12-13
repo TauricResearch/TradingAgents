@@ -7,15 +7,28 @@
  */
 import type { Capability } from "./capabilities.js";
 
-export type ProviderName = "tauric" | "yahoo" | "polymarket";
+export type ProviderName =
+  | "tauric"
+  | "yahoo"
+  | "polymarket"
+  | "nseQuote"
+  | "nseHistory"
+  | "bse"
+  | "mfapi"
+  | "screener"
+  | "nseEtfs"
+  | "ipoWatch";
 
 export const ROUTES: { readonly [Name in Capability]: readonly ProviderName[] } = {
-  quotes: ["tauric", "yahoo"],
-  priceHistory: ["tauric", "yahoo"],
+  etfs: ["nseEtfs"],
+  ipos: ["ipoWatch"],
+  mutualFunds: ["mfapi"],
+  quotes: ["nseQuote", "bse", "tauric", "yahoo"],
+  priceHistory: ["nseHistory", "bse", "tauric", "yahoo"],
   statements: ["tauric"],
   filings: ["tauric"],
   news: ["tauric"],
-  profiles: ["tauric"],
+  profiles: ["screener", "tauric"],
   ownership: ["tauric"],
   corporateActions: ["tauric"],
   technicals: ["tauric"],
