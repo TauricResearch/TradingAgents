@@ -900,6 +900,7 @@ function usage(app: string): string {
     ["sessions", "list sessions, newest first, with those in your Tauric account when sync is on"],
     ["sessions delete <id> [--yes]", "delete a session (and its copy in your Tauric account)"],
     ["sync on|off|status", "sync sessions with your Tauric account"],
+    ["web", "run the local web research interface"],
     ["key <name>", "store a key: tauric, model (a server's), or a provider's (typed hidden, or piped in)"],
     ["--model provider/id", "use this model for this run"],
     ["--reasoning level", "how hard the model reasons this run: none to max"],
