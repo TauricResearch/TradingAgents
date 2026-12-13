@@ -88,6 +88,36 @@ sources follows.
 
 Shift+Tab switches to plan mode, where the agent proposes a research plan first.
 
+## Local dashboard
+
+Build and start the local browser interface from the repository root.
+
+```powershell
+npm run build
+npm run web
+```
+
+Open `http://127.0.0.1:8000`. The first dashboard slice provides exchange-aware equity
+quotes, price-history charts, daily observation tables, source details and read-only
+configuration/capability information. Data requests use the shared providers directly.
+`node dist/cli/main.js ui` is an alias. Use `web --port 8123` to select another port.
+
+The local dashboard also includes Indian mutual-fund scheme search by name or AMFI code, dated NAV, returns, and a NAV chart and table.
+
+The dashboard includes Indian ETF and IPO directories and details. ETF snapshots link to price history. IPO listing verification can open a verified listed equity.
+
+In the equities **Instrument** field, type at least two letters of a company
+name to see listing suggestions for the selected market and exchange. Choose a
+suggestion with the mouse or arrow keys and Enter, then select **Load instrument**.
+
+The **Research** view submits questions to the configured model, shows queued/running
+jobs and progress, supports cancellation, and reopens saved jobs after a restart.
+**Continue session** asks a follow-up using the saved engine session.
+Optional research preferences select asset, date, focus and report detail.
+**Saved sessions** browses local CLI/dashboard conversations and can continue them.
+Research jobs run one at a time. [Research API contracts](docs/web-research-contracts.md)
+describe persistence, streaming and the remaining legacy compatibility work.
+
 ## Architecture
 
 <p align="center">

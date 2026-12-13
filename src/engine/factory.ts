@@ -91,6 +91,9 @@ export async function resolveContextWindow(
   // What the model takes in and writes at most, apart from the window: the catalog's, when it lists it.
   const { input, output } = provider.limits;
   const known = { ...(input ? { input } : {}), ...(output ? { output } : {}) };
+  if (model.provider === "openai-compatible" && model.numCtx) {
+    return { window: Math.min(model.contextWindow ?? model.numCtx, model.numCtx), ...known };
+  }
   if (model.contextWindow) return { window: model.contextWindow, ...known };
   const reported = await provider.reportedWindow(deps);
   if (reported) return { window: reported, ...known };

@@ -50,8 +50,10 @@ const contextWindow = z.number().int().min(4_096);
 /** An OpenAI-compatible server's settings, each checked on its own: one bad field drops only itself. */
 const serverFields = {
   baseURL: z.string().min(1),
+  api: z.enum(["openai", "ollama"]),
   /** How the server is told to think: vLLM-style chat template switch, or not at all. */
-  thinking: z.enum(["chat-template", "none"]),
+  thinking: z.enum(["chat-template", "ollama", "none"]),
+  numCtx: contextWindow.optional(),
   /** Model-card sampling for each mode; unset values are left to the server. */
   sampling: z.object({ thinking: sampling.optional(), plain: sampling.optional() }).strict(),
   contextWindow,
@@ -255,6 +257,8 @@ export async function loadSettings(
         baseURL,
         model: choice.model,
         thinking: server.thinking ?? "none",
+        ...(server.api ? { api: server.api } : {}),
+        ...(server.numCtx ? { numCtx: server.numCtx } : {}),
         sampling: {
           thinking: setOnly(server.sampling?.thinking),
           plain: setOnly(server.sampling?.plain),

@@ -9,6 +9,7 @@ import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { endpointOf, type ModelClient } from "../contracts/index.js";
 import { REQUEST_MS } from "../contracts/limits.js";
 import { AiSdkModelClient } from "./ai-sdk.js";
+import { type CompatibleApi, ollamaChatFetch, ollamaContext, ollamaURL } from "./ollama.js";
 
 /** The key a server's raw request options are sent under (the SDK reads it up to its first dot). */
 const NAME = "model";
@@ -16,12 +17,15 @@ const NAME = "model";
 type OpenAICompatibleConfig = {
   baseURL: string;
   model: string;
+  api?: CompatibleApi;
+  contextWindow?: number;
   apiKey?: string;
   /**
    * How the server switches a model's thinking on and off. "chat-template" sends vLLM's
    * chat_template_kwargs.enable_thinking (Qwen and similar templates).
    */
-  thinkingSwitch?: "chat-template" | "none";
+  thinkingSwitch?: "chat-template" | "ollama" | "none";
+  numCtx?: number;
   fetch?: typeof globalThis.fetch;
   /** How long a request may send nothing before it is ended as stalled. */
   stallMs?: number;
@@ -33,37 +37,58 @@ export function compatibleReplayKey(server: { baseURL: string; model: string }):
 }
 
 export function openAICompatibleClient(config: OpenAICompatibleConfig): ModelClient {
+  const ollama = ollamaURL(config.baseURL, config.api);
   const provider = createOpenAICompatible({
     name: NAME,
     baseURL: config.baseURL,
     includeUsage: true,
+    ...(ollama ? { supportsStructuredOutputs: true } : {}),
     ...(config.apiKey ? { apiKey: config.apiKey } : {}),
-    ...(config.fetch ? { fetch: config.fetch } : {}),
+    ...(ollama
+      ? { fetch: ollamaChatFetch(ollama, ollamaContext(config), config.fetch ?? fetch) }
+      : config.fetch
+        ? { fetch: config.fetch }
+        : {}),
   });
   return new AiSdkModelClient(
     provider.chatModel(config.model),
     config.model,
     (request) => {
       const { topK, thinking, ...sampling } = request.sampling ?? {};
-      const raw: Record<string, number | { enable_thinking: boolean }> = {};
+      const raw: Record<string, number | boolean | { enable_thinking: boolean } | { num_ctx: number }> = {};
+      if (config.numCtx !== undefined) {
+        raw.num_ctx = config.numCtx;
+        raw.options = { num_ctx: config.numCtx };
+      }
       if (topK !== undefined) raw.top_k = topK; // the SDK maps no top_k for this provider
       if (thinking !== undefined && config.thinkingSwitch === "chat-template") {
         raw.chat_template_kwargs = { enable_thinking: thinking };
       }
+      if (
+        ollama &&
+        config.thinkingSwitch !== "none" &&
+        config.thinkingSwitch !== undefined &&
+        thinking !== undefined
+      )
+        raw.think = thinking;
       return Object.keys(raw).length ? { sampling, providerOptions: { [NAME]: raw } } : { sampling };
     },
     config.stallMs,
-    { replayKey: compatibleReplayKey(config) },
+    { replayKey: compatibleReplayKey(config), textToolCalls: true },
   );
 }
 
 /**
- * The context window the server reports for `model` (vLLM lists it as `max_model_len`), or undefined
- * when it reports none or cannot be asked within a few seconds.
+ * Ollama's enforced request allocation, or the context window the compatible server reports for
+ * `model` (vLLM's max_model_len). An unavailable probe leaves the window unknown.
  */
 export async function serverContextWindow(
-  config: Pick<OpenAICompatibleConfig, "baseURL" | "model" | "apiKey" | "fetch">,
+  config: Pick<
+    OpenAICompatibleConfig,
+    "baseURL" | "model" | "apiKey" | "fetch" | "api" | "numCtx" | "contextWindow"
+  >,
 ): Promise<number | undefined> {
+  if (ollamaURL(config.baseURL, config.api)) return ollamaContext(config);
   try {
     const response = await (config.fetch ?? fetch)(`${config.baseURL.replace(/\/$/, "")}/models`, {
       headers: config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {},

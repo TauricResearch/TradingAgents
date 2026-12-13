@@ -196,13 +196,23 @@ export function yahooProvider(
   } satisfies DataProvider;
 }
 
-function defaultClient(fetchImpl: typeof globalThis.fetch = fetch): YahooClient {
+export function defaultClient(fetchImpl: typeof globalThis.fetch = fetch) {
   const silent = { info() {}, warn() {}, error() {}, debug() {}, dir() {} };
   return new YahooFinance({
     suppressNotices: ["yahooSurvey", "ripHistorical"],
     logger: silent,
     fetch: answeredOrThrown(fetchImpl),
-  } as never) as unknown as YahooClient;
+  } as never) as unknown as YahooClient & {
+    search(query: string, options?: unknown, module?: { fetchOptions?: RequestInit }): Promise<unknown>;
+  };
+}
+
+export function searchListingKey(symbol: string, exchange: string): string | null {
+  const base = symbol.includes(".") ? symbol.slice(0, symbol.lastIndexOf(".")) : symbol;
+  for (const [mic, venue] of Object.entries(VENUES)) {
+    if (venue.venues.includes(exchange) && venue.spell(base) === symbol) return `${mic}:${base}`;
+  }
+  return null;
 }
 
 /**
