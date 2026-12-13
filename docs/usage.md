@@ -11,9 +11,9 @@ latest quotes, completed daily history, date/period controls, chart inspection a
 OHLCV table. Quotes and history show their independent sources, dates and price bases.
 Unavailable observations retain their reasons. A Cancel action stops an active lookup.
 
-The Configuration view shows effective model/context information and configured data
-capabilities. It reads the application's existing settings and exposes credential-present
-flags. Provider configuration remains in the existing config/environment workflow.
+The Configuration view edits model connections and private API keys for all supported
+providers. It shows the applicable reasoning, context, endpoint and sampling settings
+and configured data capabilities. Saved changes apply as research jobs start.
 The Research view uses the configured model for submitted jobs.
 
 The local dashboard also includes Indian mutual-fund scheme search by name or AMFI code, dated NAV, returns, and a NAV chart and table.

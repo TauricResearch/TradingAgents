@@ -8,11 +8,17 @@ import { JobError, ResearchJobs } from "./jobs.js";
 import { researchDate } from "./research-question.js";
 import { webText } from "./sanitize.js";
 
-export function openResearchJobs(settings: Settings, paths: Paths) {
-  const clean = webText(settings);
+export function openResearchJobs(
+  settingsSource: Settings | (() => Settings),
+  paths: Paths,
+  sanitize?: (text: string) => string,
+) {
+  const getSettings = () => (typeof settingsSource === "function" ? settingsSource() : settingsSource);
+  const clean = sanitize ?? ((text: string) => webText(getSettings())(text));
   return ResearchJobs.start(
     join(paths.home, "web-jobs"),
     async (id, signal, notice, request) => {
+      const settings = getSettings();
       const model = settings.model;
       if (!model) throw new JobError(503, "Configure a model before starting research");
       const context = await resolveContextWindow(model, {

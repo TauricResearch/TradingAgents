@@ -11,6 +11,7 @@ import type {
 import { parseInstrument } from "../src/data/instrument-key.js";
 import "./app.css";
 import { CompanySearch } from "./company-search.js";
+import { Configuration } from "./configuration.js";
 import { Funds } from "./funds.js";
 import { Listings } from "./listings.js";
 import { Research } from "./research.js";
@@ -427,70 +428,7 @@ function App() {
         ) : funds ? (
           <Funds chart={(history) => <PriceChart history={history} />} />
         ) : settings ? (
-          <div className="content">
-            <div className="page-heading">
-              <div>
-                <h1>Configuration</h1>
-                <p>Effective model settings and configured data capabilities.</p>
-              </div>
-            </div>
-            {configError && (
-              <div className="notice error" role="alert">
-                {configError}
-              </div>
-            )}
-            <section className="panel settings-panel">
-              <div className="section-heading">
-                <h2>Model connection</h2>
-              </div>
-              <dl className="settings-grid">
-                <div>
-                  <dt>Provider</dt>
-                  <dd>{config?.model?.provider ?? "No model configured"}</dd>
-                </div>
-                <div>
-                  <dt>Model</dt>
-                  <dd>{config?.model?.name ?? "Unavailable"}</dd>
-                </div>
-                <div>
-                  <dt>Endpoint</dt>
-                  <dd>{config?.model?.endpoint ?? "Provider managed"}</dd>
-                </div>
-                <div>
-                  <dt>Configured context</dt>
-                  <dd>
-                    {config?.model?.contextWindow
-                      ? `${number(config.model.contextWindow, 0)} tokens`
-                      : "Determined at research startup"}
-                  </dd>
-                </div>
-                <div>
-                  <dt>Thinking mode</dt>
-                  <dd>{config?.model?.thinking ?? "Provider default"}</dd>
-                </div>
-                <div>
-                  <dt>Tauric credential</dt>
-                  <dd>{config?.credentials.tauric ? "Configured" : "Not configured"}</dd>
-                </div>
-              </dl>
-            </section>
-            <section className="panel">
-              <div className="section-heading">
-                <h2>Data capabilities</h2>
-                <span className="secondary">Provider coverage varies by instrument</span>
-              </div>
-              <div className="capabilities">
-                {config?.capabilities.map((capability) => (
-                  <div className="capability" key={capability.id}>
-                    <span>{capability.label}</span>
-                    <span className={capability.configured ? "available-text" : "secondary"}>
-                      {capability.configured ? "Configured" : "Not configured"}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </section>
-          </div>
+          <Configuration config={config} onSaved={setConfig} />
         ) : (
           <div className="content">
             <div className="page-heading">

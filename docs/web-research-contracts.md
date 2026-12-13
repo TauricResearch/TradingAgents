@@ -39,6 +39,32 @@ Focus accepts market/news/fundamentals/social. Detail accepts brief/standard/det
 
 Saved-session reads use existing local session files. The transcript includes top-level user/assistant messages and source references, with partial-response markers for unfinished text. Reasoning, commit payloads and sub-agent transcripts stay within their existing session-storage workflows. Known credential strings are redacted from the API view. Session browsing works independently of model generation or job storage availability.
 
+## Configuration editing
+
+`GET /api/config` includes an `editor` object when the dashboard is started through
+its CLI entry point. This contains the model connection, provider/model choices,
+supported reasoning levels, credential-present flags, active environment override
+names and configuration problems. Credentials and endpoint query values are omitted.
+
+`PUT /api/config` saves provider, model, configured context and reasoning settings.
+OpenAI-compatible connections also carry a `server` object with `baseURL`, `api`
+(`auto`, `openai`, `ollama`), `thinking`, nullable `numCtx` and separate `thinking`
+and `plain` sampling presets. Nullable context values clear an explicit override.
+Sampling supports temperature, top P, top K and presence penalty within the same
+bounds used by the CLI configuration loader. Known models accept their offered
+reasoning levels. Native Ollama thinking requires an Ollama connection.
+
+`PUT /api/config/credentials` accepts `name` and `value`, with an optional `endpoint`
+for a compatible server's `model` key. Names are `model`, `tauric`, `openai`,
+`anthropic`, `google`, `deepseek` and `openrouter`. Server keys remain endpoint-bound.
+Connection settings and credentials have separate writes and save actions.
+
+Writes require JSON, a body of at most 16 KiB and the existing local-origin checks.
+Updates are serialized and use a private file lock. Invalid or unreadable existing
+configuration is preserved on failure. Saved settings are reloaded into the
+dashboard, and jobs take a settings snapshot as they start. Previously observed
+credentials remain covered by the dashboard's redaction while it runs.
+
 ## Report preview and downloads
 
 `GET /api/jobs/{id}/report` renders a saved run's answer as HTML. Optional `format`

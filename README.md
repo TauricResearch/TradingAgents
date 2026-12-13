@@ -98,8 +98,8 @@ npm run web
 ```
 
 Open `http://127.0.0.1:8000`. The first dashboard slice provides exchange-aware equity
-quotes, price-history charts, daily observation tables, source details and read-only
-configuration/capability information. Data requests use the shared providers directly.
+quotes, price-history charts, daily observation tables, source details, editable model
+connections and data-capability information. Data requests use the shared providers directly.
 `node dist/cli/main.js ui` is an alias. Use `web --port 8123` to select another port.
 
 The local dashboard also includes Indian mutual-fund scheme search by name or AMFI code, dated NAV, returns, and a NAV chart and table.
