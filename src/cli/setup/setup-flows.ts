@@ -79,6 +79,7 @@ const FAMILY: Record<string, string> = {
   openai: "OpenAI",
   google: "Google",
   deepseek: "DeepSeek",
+  minimax: "MiniMax",
 };
 
 const isHosted = (provider: string): provider is HostedProvider =>
