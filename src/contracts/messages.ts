@@ -494,6 +494,8 @@ event odds from Polymarket; the rest is not available.
   "run.noReportEmpty": () => "it ended without writing a report (its answer was empty)",
   "run.noReason": () => "no reason given",
   "answer.sources": () => "Sources:",
+  "answer.missingCitations": ({ ids }: { ids: readonly string[] }) =>
+    `The answer cites results that do not exist: ${ids.join(", ")}.`,
   "run.busy": () => "a turn is already running in this session",
   "run.timeLimitReached": () => "the time limit was reached",
   "run.noAnswerAtLimit": () => "No answer was written at the limit.",
