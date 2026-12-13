@@ -271,7 +271,9 @@ function instrumentOf(raw: {
 }
 
 function quote(raw: YahooQuote): Quote {
-  const date = raw.regularMarketTime ? localDate(raw.regularMarketTime, raw.exchangeTimezoneName) : null;
+  const date = raw.regularMarketTime
+    ? dateFormatter(raw.exchangeTimezoneName).format(raw.regularMarketTime)
+    : null;
   return {
     instrument: instrumentOf(raw),
     quote_kind: raw.marketState === "REGULAR" ? "last" : "last_close",
@@ -295,11 +297,11 @@ function quote(raw: YahooQuote): Quote {
 }
 
 function bars(answer: YahooChart, { from, to }: { from: string; to: string }, now: Date): DailyBars {
-  const zone = answer.meta.exchangeTimezoneName;
+  const dates = dateFormatter(answer.meta.exchangeTimezoneName);
   const sessionEnd = answer.meta.currentTradingPeriod?.regular?.end;
-  const today = localDate(now, zone);
+  const today = dates.format(now);
   const all = answer.quotes
-    .map((row) => ({ row, date: localDate(row.date, zone) }))
+    .map((row) => ({ row, date: dates.format(row.date) }))
     // The session under way is not a daily bar yet.
     .filter(({ date }) => !(date === today && (!sessionEnd || now < sessionEnd)));
   const latest = all.at(-1)?.date;
@@ -326,7 +328,7 @@ function bars(answer: YahooChart, { from, to }: { from: string; to: string }, no
       revision: latest !== undefined && date < latest ? "final" : "provisional",
     });
   }
-  const first = answer.meta.firstTradeDate ? localDate(answer.meta.firstTradeDate, zone) : undefined;
+  const first = answer.meta.firstTradeDate ? dates.format(answer.meta.firstTradeDate) : undefined;
   return {
     instrument: instrumentOf(answer.meta),
     price_basis: "split_dividend_adjusted",
@@ -342,7 +344,7 @@ function bars(answer: YahooChart, { from, to }: { from: string; to: string }, no
   };
 }
 
-/** The date of `instant` at the exchange (UTC when the zone is unknown). */
-function localDate(instant: Date, zone: string | undefined): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: zone ?? "UTC" }).format(instant);
+/** Calendar dates at the exchange (UTC when the zone is unknown). */
+function dateFormatter(zone: string | undefined): Intl.DateTimeFormat {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: zone ?? "UTC" });
 }
