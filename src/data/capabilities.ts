@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
  * What the tools can ask for, one interface per capability, with result types of our own. Providers
- * (data/tauric, data/yahoo, data/polymarket) implement the capabilities they offer; the router
+ * (data/tauric, data/yahoo, data/polymarket, data/cftc) implement the capabilities they offer; the router
  * (data/router.ts) picks among them by the routing table (data/routes.ts). Nothing above data/
  * knows which provider answered except through `source` and `notes` on each result.
  */
@@ -840,6 +840,76 @@ export interface PredictionMarkets {
   search(topic: string, now: Date, call?: Call): Promise<Sourced<MarketSearch>>;
 }
 
+// Commitments of traders -----------------------------------------------------------------------
+
+/** One trader class's positions in a report: its longs and shorts, their net, and how they changed. */
+export type CotTrader = {
+  label: string;
+  long: number | null;
+  short: number | null;
+  net: number | null;
+  /** The net's change from the report before, when both reports give the sides. */
+  netChange: number | null;
+  /** The class's share of open interest, in percent. */
+  pctLong: number | null;
+  pctShort: number | null;
+};
+
+/** What the report family's lead trader class says: its side, its change, and where it sits in the window. */
+export type CotLead = {
+  label: string;
+  net: number;
+  netChange: number;
+  /** The share of the window's reports whose net was at or below this one, in percent. */
+  percentile: number;
+  /** The reports the percentile is over: those that carry both sides of the class. */
+  window: number;
+  side: "net long" | "net short" | "flat";
+  crowding: "crowded long" | "crowded short" | "middle";
+};
+
+export type CotReport = { reportDate: string; net: number };
+
+/** One read of the reports: the market matched, the latest report released by the day asked about, and the classes. */
+export type CommitmentsOfTraders = {
+  /** The market the reports cover, as the source names it. */
+  market: string;
+  /** The report family: Traders in Financial Futures, Disaggregated or Legacy. */
+  dataset: string;
+  /** The trader class the family reads as its signal. */
+  lead: string;
+  /** The query that found the market. */
+  query: string;
+  /** The topic asked for, when a proxy market answered it. */
+  fallbackFrom?: string;
+  /** The Tuesday the latest report is a snapshot of. */
+  latestReportDate: string;
+  /** The first day that report is likely public (Tuesday plus the release lag). */
+  releaseDate: string;
+  /** The day the read is for; no later report is served. */
+  asOf: string;
+  /** Released weekly reports in the window. */
+  reports: number;
+  openInterest: number | null;
+  openInterestChange: number | null;
+  traders: CotTrader[];
+  leadSignal: CotLead | null;
+  /** The lead class's net in the latest reports, newest first. */
+  recent: CotReport[];
+};
+
+export interface Positioning {
+  /**
+   * The commitments for the futures market `topic` names (or a ticker whose proxy is read), from reports
+   * released by `asOf`; a market whose reports are all newer is `no_data`.
+   */
+  commitments(
+    topic: string | undefined,
+    query: { weeks: number; asOf: string },
+    call?: Call,
+  ): Promise<Sourced<CommitmentsOfTraders>>;
+}
+
 // The whole set --------------------------------------------------------------------------------
 
 export type Capabilities = {
@@ -858,6 +928,7 @@ export type Capabilities = {
   instruments: Instruments;
   markets: Markets;
   predictionMarkets: PredictionMarkets;
+  positioning: Positioning;
 };
 export type Capability = keyof Capabilities;
 
@@ -878,6 +949,7 @@ export const METHODS: { readonly [Name in Capability]: readonly (keyof Capabilit
   instruments: ["search"],
   markets: ["view"],
   predictionMarkets: ["search"],
+  positioning: ["commitments"],
 };
 
 /** A capability as a provider implements it: the same methods, answering the data alone (the router adds the rest). */

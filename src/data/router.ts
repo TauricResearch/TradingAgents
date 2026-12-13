@@ -52,6 +52,7 @@ export const CAPABILITY_LABELS: { readonly [Name in Capability]: string } = {
   instruments: "Instrument search",
   markets: "Market overviews",
   predictionMarkets: "Prediction markets",
+  positioning: "Commitments of traders",
 };
 
 type Routed = {

@@ -1,6 +1,7 @@
 // Copyright 2026 Tauric Research
 // SPDX-License-Identifier: Apache-2.0
 export { calcTool } from "./calc.js";
+export { commitmentsOfTradersTool } from "./commitments-of-traders.js";
 export { estimatesTool, ownershipTool, profileTool } from "./company.js";
 export { corporateActionsTool } from "./corporate-actions.js";
 export { correlationTool } from "./correlation.js";

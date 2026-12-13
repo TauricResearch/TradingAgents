@@ -4,6 +4,7 @@
 import type { Clock } from "../contracts/index.js";
 import type { Capabilities, Capability } from "../data/capabilities.js";
 import { calcTool } from "./calc.js";
+import { commitmentsOfTradersTool } from "./commitments-of-traders.js";
 import { estimatesTool, ownershipTool, profileTool } from "./company.js";
 import { corporateActionsTool } from "./corporate-actions.js";
 import { correlationTool } from "./correlation.js";
@@ -73,6 +74,11 @@ export const DATA_TOOLS: readonly DataToolEntry[] = [
     name: "prediction_markets",
     capability: "predictionMarkets",
     make: (data, clock) => predictionMarketsTool(data.predictionMarkets, clock),
+  },
+  {
+    name: "commitments_of_traders",
+    capability: "positioning",
+    make: (data, clock) => commitmentsOfTradersTool(data.positioning, clock),
   },
 ];
 

@@ -75,12 +75,12 @@ Every session is kept. `tradingagents sessions` lists them, newest first; `--con
 
 The main agent answers with its own tools: data tools, compute tools for arithmetic, statistics, technical indicators, portfolio risk and weights over what it has read, a plan, memory, and the results it has recorded. For depth it briefs a specialist agent (`run_agent`), which researches the brief in its own context with its own tools and reports back with its sources; a broad question can go to several at once. For a known kind of research it loads a skill: the method it follows.
 
-| Agent                      | Researches                                                                                                           |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| Equity Research (`equity`) | a company's business and results: statements and filings, estimates, valuation and peers, ownership, news and events |
-| Macro Strategy (`macro`)   | the economy and markets as a whole: growth, inflation, rates and the yield curve, sectors, event odds, macro news    |
-| Quant Research (`quant`)   | how instruments have traded: returns, volatility and drawdowns, correlation and beta, technicals, screens            |
-| Risk Analysis (`risk`)     | what could make a position lose: drawdowns and tail risk, balance-sheet strength, the events ahead                   |
+| Agent                      | Researches                                                                                                                             |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Equity Research (`equity`) | a company's business and results: statements and filings, estimates, valuation and peers, ownership, news and events                   |
+| Macro Strategy (`macro`)   | the economy and markets as a whole: growth, inflation, rates and the yield curve, sectors, event odds, futures positioning, macro news |
+| Quant Research (`quant`)   | how instruments have traded: returns, volatility and drawdowns, correlation and beta, technicals, screens                              |
+| Risk Analysis (`risk`)     | what could make a position lose: drawdowns and tail risk, balance-sheet strength, the events ahead                                     |
 
 | Skill                  | Group     | For                                                                         |
 | ---------------------- | --------- | --------------------------------------------------------------------------- |
@@ -102,6 +102,8 @@ The main agent answers with its own tools: data tools, compute tools for arithme
 | thesis-review          | Risk      | a challenge to a view: the case against, a pre-mortem, what would break it  |
 
 `/agents` and `/skills` list what a session has, and where each comes from.
+
+CFTC Commitments of Traders positioning is read through `commitments_of_traders`: net long and short by trader class for a futures market (or a fund whose futures proxy is tracked, such as SPY for E-mini S&P 500), the weekly change, and how crowded the lead class is in its own history. Reports are Tuesday snapshots released Friday, and only reports public by the session's date are read; it is a crowding input, not a timing signal.
 
 ## Your own agents and skills
 
