@@ -36,6 +36,8 @@ test("ETF catalog tool ranks turnover and preserves dates, missing fields and ge
   );
   const gold = screen.data.listings[1];
   assert.equal(gold?.canonical_symbol, "GOLDBEES.NS");
+  assert.equal(gold?.nav_date, feed.navDate);
+  assert.equal(gold?.observed_at, feed.timestamp);
   assert.equal(gold?.turnover_cr, 2);
   assert.equal(gold?.nav_premium_discount_pct, 2);
   assert.equal(gold?.day_change_pct, 0);

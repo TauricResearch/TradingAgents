@@ -1,0 +1,50 @@
+{
+  "commit": "4796a7ee2ac968d7cd0737f4636595dc20b7e6fe",
+  "implementation": "cli/web_app.py",
+  "tests": "tests/test_web_dashboard.py",
+  "normalizationCases": [
+    {
+      "request": { "ticker": "RELIANCE", "market": "india", "asset_type": "stock" },
+      "ticker": "RELIANCE.NS",
+      "asset_type": "stock"
+    },
+    {
+      "request": { "ticker": "500325.BO", "market": "india", "asset_type": "stock" },
+      "ticker": "500325.BO",
+      "asset_type": "stock"
+    },
+    { "request": { "ticker": "QQQ", "market": "global" }, "ticker": "QQQ", "asset_type": "stock" },
+    { "request": { "ticker": "0700.HK", "market": "global" }, "ticker": "0700.HK", "asset_type": "stock" },
+    {
+      "request": { "ticker": "MON100.NS", "market": "india", "asset_type": "etf" },
+      "ticker": "MON100.NS",
+      "asset_type": "etf"
+    },
+    { "request": { "ticker": "AAPL", "asset_type": "stock" }, "ticker": "AAPL", "asset_type": "stock" }
+  ],
+  "invalidRequests": [
+    { "path": "/api/run", "body": "{", "status": 400 },
+    { "path": "/api/run", "body": "[]", "status": 400 },
+    { "path": "/api/run", "body": "{\"ticker\":42}", "status": 400 },
+    { "path": "/api/run", "body": "{\"ticker\":\"INFY\",\"depth\":false}", "status": 400 },
+    { "path": "/api/run", "body": "{\"ticker\":\"INFY\",\"date\":\"2026-02-30\"}", "status": 400 },
+    { "path": "/api/ipo/analyze", "body": "{}", "status": 400 }
+  ],
+  "runStatuses": { "accepted": 200, "busy": 409, "threadStartFailure": 500 },
+  "pollFields": [
+    "status",
+    "error_message",
+    "ticker",
+    "trade_date",
+    "host_mode",
+    "log_file",
+    "agent_statuses",
+    "new_messages",
+    "total_messages",
+    "has_report",
+    "final_decision",
+    "generation_time",
+    "equity_quote"
+  ],
+  "implementationStatus": "Recovered source and test assertions. Legacy aliases and pipeline parity remain pending."
+}

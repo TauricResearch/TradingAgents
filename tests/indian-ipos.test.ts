@@ -5,6 +5,23 @@ import { ipoProvider, parseIpoCatalog, parseIpoProspectus } from "../src/data/ip
 import { route } from "../src/data/router.js";
 import { ipoDetailsTool, ipoListTool } from "../src/tools/indian-ipos.js";
 
+test("current IPOWatch headers parse unclassified cells and keep zero GMP and price bands", () => {
+  const html = `<table><tr><th>IPO NAME</th><th>IPO GMP</th><th>TREND</th><th>PRICE BAND</th><th>Unlisted Price</th><th>DATE</th><th>TYPE</th><th>STATUS</th><th>LAST UPDATED</th></tr>
+  <tr><td><a href="/example-ipo-details/">Example 2 Technologies</a></td><td>₹0</td><td>→</td><td>₹95 - ₹100</td><td>₹100 (0.00%)</td><td>15 Dec - 17 Dec</td><td>Mainboard</td><td>Upcoming</td><td>12 Dec 2026</td></tr>
+  <tr><td><a href="/pending-ipo-details/">Pending</a></td><td>--</td><td></td><td>₹0</td><td></td><td>TBA</td><td>SME</td><td>Upcoming</td><td></td></tr></table>
+  <table><tr><th>Company</th><th>Issue Price</th></tr><tr><td>Unrelated</td><td>₹500</td></tr></table>`;
+  const rows = parseIpoCatalog(html);
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0]?.name, "Example 2 Technologies");
+  assert.equal(rows[0]?.gmp, 0);
+  assert.equal(rows[0]?.min_price, 95);
+  assert.equal(rows[0]?.cut_off_price, 100);
+  assert.equal(rows[0]?.detail_url, "https://ipowatch.in/example-ipo-details/");
+  assert.equal(rows[0]?.listing_gain_reported, "0.00%");
+  assert.equal(rows[1]?.gmp, null);
+  assert.equal(rows[1]?.cut_off_price, null);
+});
+
 // Shared disclosure fixtures from the Python IPO pipeline suite.
 const feed = `
 <table>
@@ -103,6 +120,34 @@ const detail = `
 
 const fixed = () => new Date("2026-12-10T12:00:00Z");
 const context = () => ({ signal: new AbortController().signal });
+
+test("current reordered IPO disclosures distinguish financials, ownership, dates and proceeds", () => {
+  const parsed = parseIpoProspectus(`
+    <table><tr><td>Listing Date</td><td>18 Dec 2026</td></tr><tr><td>Listing At</td><td>BSE &amp; NSE</td></tr>
+    <tr><td>Price Band</td><td>₹120 - ₹127</td></tr><tr><td>Lot Size</td><td>118 Shares</td></tr>
+    <tr><td>Total Issue Size</td><td>Approx 1329.57 Cr10,46,90,222 Equity Shares</td></tr>
+    <tr><td>Fresh Issue</td><td>Approx 425.00 Cr</td></tr><tr><td>Offer for Sale</td><td>904.57 Cr</td></tr></table>
+    <table><tr><th>Particular</th><th>Pre IPO</th><th>Post IPO</th></tr><tr><td>Promoter</td><td>27.55%</td><td>25.93%</td></tr></table>
+    <ul class="ipo-objectives"><li><span>01</span>Repayment : 90.00 Cr</li><li><span>02</span>General corporate purposes : - Cr</li></ul>
+    <table><tr><th>Period Ended</th><th>31 MAR 2026</th><th>31 MAR 2025</th></tr>
+    <tr><td>Total Income</td><td>1324.03</td><td>1000.65</td></tr><tr><td>Profit After Tax</td><td>-148.88</td><td>-117.41</td></tr>
+    <tr><td>Assets</td><td>1194.64</td><td>951.12</td></tr><tr><td>NET Worth</td><td>222.04</td><td>107.91</td></tr></table>
+    <table><tr><th>KPI</th><th>31 Mar 2026</th></tr><tr><td>ROE</td><td>-67.05%</td></tr></table>`);
+  assert.equal(parsed?.exchange, "BSE & NSE");
+  assert.equal(parsed?.lot_size, 118);
+  assert.equal(parsed?.issue_size_cr, 1329.57);
+  assert.equal(parsed?.fresh_issue_cr, 425);
+  assert.equal(parsed?.ofs_cr, 904.57);
+  assert.deepEqual(parsed?.objects_of_issue, [
+    { description: "Repayment", amount_cr: 90 },
+    { description: "General corporate purposes", amount_cr: null },
+  ]);
+  assert.equal(parsed?.financials[0]?.pat, "-148.88");
+  assert.equal(parsed?.financials[1]?.revenue, "1000.65");
+  assert.equal(parsed?.roe, "-67.05%");
+  assert.equal(parsed?.post_ipo_shares, null);
+  assert.equal(parseIpoProspectus("<table><tr><td>Unrelated</td><td>7</td></tr></table>"), null);
+});
 
 test("IPO directory preserves feed status, real zero GMP and source links", () => {
   const rows = parseIpoCatalog(feed);

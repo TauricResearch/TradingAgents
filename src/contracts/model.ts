@@ -148,8 +148,12 @@ export type ModelRoute =
       model: string;
       baseURL: string;
       apiKey?: string;
-      /** How the server is told to think: vLLM-style chat template switch, or not at all. */
-      thinking: "chat-template" | "none";
+      /** Native Ollama, or OpenAI chat completions. Local port 11434 selects Ollama automatically. */
+      api?: "openai" | "ollama";
+      /** The server's chat-template or native Ollama thinking switch; none disables native Ollama thinking. */
+      thinking: "chat-template" | "ollama" | "none";
+      /** Explicit context allocation for Ollama-compatible hosts. */
+      numCtx?: number;
       /** Model-card sampling for each mode. */
       sampling: { thinking: SamplingSettings; plain: SamplingSettings };
       contextWindow?: number;

@@ -92,6 +92,54 @@ function detailUrl(href: string | undefined): string | null {
 }
 export function parseIpoCatalog(html: string): z.infer<typeof ipoListing>[] {
   const $ = load(html);
+  const current = $("table")
+    .toArray()
+    .flatMap((table) => {
+      const headings = $(table)
+        .find("tr")
+        .first()
+        .find("th")
+        .toArray()
+        .map((cell) => $(cell).text().trim().toUpperCase());
+      if (!headings.includes("IPO NAME") || !headings.includes("IPO GMP") || !headings.includes("STATUS"))
+        return [];
+      return $(table)
+        .find("tr")
+        .toArray()
+        .flatMap((row) => {
+          const cells = $(row).find("td");
+          const cell = (heading: string) => cells.filter((index) => index === headings.indexOf(heading));
+          const link = cell("IPO NAME").find("a").first();
+          const name = link.text().trim();
+          const status = cell("STATUS").text().trim();
+          if (!name || !["Open", "Closed", "Listed", "Upcoming"].includes(status)) return [];
+          const prices =
+            cell("PRICE BAND")
+              .text()
+              .replaceAll(",", "")
+              .match(/\d+(?:\.\d+)?/g)
+              ?.map(Number) ?? [];
+          const low = prices[0] ?? null;
+          const high = prices.at(-1) ?? null;
+          return [
+            {
+              symbol: name.toUpperCase().replaceAll(" ", "").replaceAll("&", "").slice(0, 12),
+              name,
+              status: status as z.infer<typeof ipoListing>["status"],
+              gmp: numeric(cell("IPO GMP").text()),
+              min_price: low !== null && low > 0 ? low : null,
+              cut_off_price: high !== null && high > 0 ? high : null,
+              listing_gain_reported:
+                cell("Unlisted Price".toUpperCase())
+                  .text()
+                  .match(/\(([^)]+)\)/)?.[1] ?? null,
+              dates_summary: cell("DATE").text().trim() || null,
+              detail_url: detailUrl(link.attr("href")),
+            },
+          ];
+        });
+    });
+  if (current.length) return current;
   return $("table tr")
     .toArray()
     .flatMap((row) => {
@@ -124,6 +172,18 @@ export function parseIpoCatalog(html: string): z.infer<typeof ipoListing>[] {
 }
 function financialRows(rows: string[][]) {
   const headings = rows[0] ?? [];
+  if (/period/i.test(headings[0] ?? "") && headings.slice(1).some((value) => /\b\d{4}\b/.test(value))) {
+    const metric = (pattern: RegExp, index: number) =>
+      rows.slice(1).find((row) => pattern.test(row[0] ?? ""))?.[index] || null;
+    return headings.slice(1).map((period, index) => ({
+      period,
+      revenue: metric(/revenue|total income/i, index + 1),
+      expense: metric(/expense/i, index + 1),
+      pat: metric(/profit after tax|^pat$/i, index + 1),
+      assets: metric(/^assets|total assets/i, index + 1),
+      net_worth: metric(/net worth/i, index + 1),
+    }));
+  }
   const column = (row: string[], pattern: RegExp) => {
     const index = headings.findIndex((heading) => pattern.test(heading));
     return index < 0 ? null : row[index] || null;
@@ -155,9 +215,12 @@ export function parseIpoProspectus(html: string): z.infer<typeof ipoProspectus> 
             .map((cell) => $(cell).text().trim()),
         ),
     );
-  if (!tables.length) return null;
+  const summaryTable = tables.find((rows) =>
+    rows.some((row) => /^(price band|issue price)$/i.test(row[0] ?? "")),
+  );
+  if (!summaryTable) return null;
   const summary = Object.fromEntries(
-    (tables[0] ?? [])
+    summaryTable
       .filter((row) => row.length >= 2)
       .map((row) => [(row[0] as string).toLowerCase(), row[1] as string]),
   );
@@ -165,7 +228,8 @@ export function parseIpoProspectus(html: string): z.infer<typeof ipoProspectus> 
     Object.entries(summary).find(([label]) => pattern.test(label))?.[1];
   const crores = (pattern: RegExp) => {
     const text = summaryValue(pattern);
-    return text && /crore/i.test(text) ? numeric(text) : null;
+    const amount = text?.match(/([\d,]+(?:\.\d+)?)\s*(?:crores?|cr)(?![a-z])/i)?.[1];
+    return amount ? numeric(amount) : null;
   };
   const prices =
     summaryValue(/price band|issue price/)
@@ -175,9 +239,26 @@ export function parseIpoProspectus(html: string): z.infer<typeof ipoProspectus> 
   const issueSize = crores(/issue size/);
   const fresh = crores(/fresh issue/);
   const reportedOfs = crores(/offer for sale/);
-  const postShares = numeric(tables[5]?.find((row) => row.length >= 4 && /total/i.test(row[0] ?? ""))?.[3]);
+  const postShares = numeric(
+    tables
+      .flat()
+      .find(
+        (row) => row.length >= 4 && /^total$/i.test(row[0] ?? "") && /equity shares/i.test(row[1] ?? ""),
+      )?.[3],
+  );
+  const financials = tables.find((rows) => /period/i.test(rows[0]?.[0] ?? "")) ?? [];
+  const objects = tables.find((rows) => /objects|use of proceeds/i.test(rows[0]?.[0] ?? "")) ?? [];
+  const peers =
+    tables.find(
+      (rows) => /^company$/i.test(rows[0]?.[0] ?? "") && rows[0]?.some((cell) => /p\/?e/i.test(cell)),
+    ) ?? [];
+  const lots = tables.flat().find((row) => /retail/i.test(row[0] ?? "") && /min/i.test(row[0] ?? ""));
   const kpis = Object.fromEntries(
-    (tables[8] ?? [])
+    (
+      tables.find((rows) =>
+        rows.some((row) => /^(kpi|debt to equity|net asset value)/i.test(row[0] ?? "")),
+      ) ?? []
+    )
       .filter((row) => row.length >= 2)
       .map((row) => [(row[0] as string).toLowerCase(), row[1] as string]),
   );
@@ -190,22 +271,35 @@ export function parseIpoProspectus(html: string): z.infer<typeof ipoProspectus> 
     ofs_cr:
       reportedOfs ??
       (issueSize !== null && fresh !== null ? Math.max(0, Number((issueSize - fresh).toFixed(2))) : null),
-    exchange: summaryValue(/listing/) ?? null,
-    lot_size: numeric(tables[1]?.find((row) => /retail min/i.test(row[0] ?? ""))?.[2]),
+    exchange: summaryValue(/^listing at$|listing exchange/i) ?? null,
+    lot_size: numeric(summaryValue(/^lot size$/i)) ?? numeric(lots?.[2]),
     post_ipo_shares: postShares,
     market_cap_cr:
       postShares !== null && cutoff ? Number(((postShares * Number(cutoff)) / 1e7).toFixed(2)) : null,
-    objects_of_issue: (tables[6] ?? [])
-      .slice(1)
-      .filter((row) => row.length >= 2 && row[0])
-      .map((row) => ({ description: row[0] as string, amount_cr: numeric(row[1]) })),
-    financials: financialRows(tables[7] ?? []),
+    objects_of_issue: objects.length
+      ? objects
+          .slice(1)
+          .filter((row) => row.length >= 2 && row[0])
+          .map((row) => ({ description: row[0] as string, amount_cr: numeric(row[1]) }))
+      : $(".ipo-objectives li")
+          .toArray()
+          .map((item) => {
+            const row = $(item).clone();
+            row.find("span").remove();
+            const text = row.text().trim();
+            const split = text.lastIndexOf(":");
+            return {
+              description: split < 0 ? text : text.slice(0, split).trim(),
+              amount_cr: split < 0 ? null : numeric(text.slice(split + 1)),
+            };
+          }),
+    financials: financialRows(financials),
     debt_to_equity: numeric(kpi(/debt to equity/) ?? undefined),
     net_asset_value_per_share: numeric(kpi(/net asset value|nav/) ?? undefined),
     ronw: kpi(/ronw/),
     roe: kpi(/roe/),
     ebitda_margin: kpi(/ebitda margin/),
-    peers: (tables[9] ?? [])
+    peers: peers
       .slice(1)
       .filter((row) => row.length >= 3 && row[0])
       .map((row) => ({

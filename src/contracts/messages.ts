@@ -892,6 +892,7 @@ function keyLabel(name: string): string {
 function usage(app: string): string {
   const commands: [string, string][] = [
     ["", "start a session in this terminal"],
+    ["web [--port 8000]", "start the local market dashboard (ui is an alias)"],
     ['-p "question"', "answer one question and print the answer"],
     ['-p "question" --json', "print every event as a JSON line instead"],
     ["--continue", "continue the latest session (with -p too)"],

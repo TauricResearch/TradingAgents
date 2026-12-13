@@ -100,6 +100,13 @@ async function main(argv: string[]): Promise<number> {
   if (command === "update") return update(paths);
   if (command === "login") return loginChatGPT(rest[1], paths);
   if (command === "logout") return logoutChatGPT(paths);
+  if (command === "web" || command === "ui") {
+    const { runDashboard } = await import("../web/command.js");
+    return runDashboard({
+      ...(values.host !== undefined ? { host: values.host } : {}),
+      ...(values.port !== undefined ? { port: values.port } : {}),
+    });
+  }
 
   // Limits given on the command line come over config.json's, field by field.
   const flags = limitFlags(values.limit ?? []);

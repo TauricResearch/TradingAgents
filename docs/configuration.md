@@ -87,3 +87,42 @@ node scripts/start-bse-mcp.mjs
 Set `TRADINGAGENTS_BSE_MCP_QUOTE_URL=http://127.0.0.1:3000/mcp` in the shell
 that starts TradingAgents. The launcher preserves the scrip code and exchange
 timestamp for quote validation.
+
+Local Ollama servers on port 11434 use the native `/api/chat` endpoint. Both
+`http://localhost:11434` and `http://localhost:11434/v1` work. For a remote,
+custom-port or Colab Ollama host, set `providers.openai-compatible.api` to
+`"ollama"`. Set `api` to `"openai"` to select standard chat completions explicitly.
+
+Ollama requests send `options.num_ctx` on every turn. Allocation uses `numCtx`,
+then `contextWindow`, then the application's 32768-token default. The request
+budget is capped at the allocation even when `contextWindow` is larger. This
+also works before a model is loaded. Smaller settings can leave too little room
+for the full research tool catalog, which is reported before the request runs.
+Longer contexts require more memory and processing time.
+
+Native Ollama requests default to `think: false` for local responsiveness. Set
+`thinking` to `"ollama"` to enable thinking during research and disable it for
+time-limited final answers. The existing `"chat-template"` setting also maps to
+the native thinking switch on Ollama.
+
+```json
+{
+  "model": "openai-compatible/qwen3:8b",
+  "providers": {
+    "openai-compatible": {
+      "baseURL": "http://127.0.0.1:11434",
+      "api": "ollama",
+      "numCtx": 32768,
+      "contextWindow": 32768
+    }
+  }
+}
+```
+
+OpenAI-compatible servers can return tool calls as a complete JSON object, array,
+or a single JSON code fence. Supported calls use `name` and `arguments`, including
+OpenAI-style `function` and `tool_calls` envelopes. Recovery checks the offered
+tool names and argument schemas before passing calls to the normal tool registry.
+Native calls take precedence. Recovery requires a completed response with tool
+use allowed. Structured-output requests, prose containing examples, and invalid
+call batches retain their text handling.

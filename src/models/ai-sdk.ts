@@ -35,6 +35,7 @@ import type {
 } from "../contracts/index.js";
 import { message as catalog, errorText } from "../contracts/index.js";
 import { CONTEXT, MODEL } from "../contracts/limits.js";
+import { textToolCalls } from "./text-tool-calls.js";
 
 /**
  * How one provider spells a step's sampling: the settings the SDK maps natively, plus raw request
@@ -72,19 +73,30 @@ export class AiSdkModelClient implements ModelClient {
       settleReplay?: (replay: Replay) => Replay | undefined;
       /** The provider's own reading of a failure, first; undefined leaves it to the shared rules. */
       classify?: ProviderClassifier;
+      /** Recover complete JSON call responses from compatible servers that omit native tool calls. */
+      textToolCalls?: boolean;
     } = {},
   ) {
     this.classifyFirst = identity.classify;
     this.replayKey = identity.replayKey;
     this.keepsReasoning = identity.keepsReasoning ?? "turn";
     this.settleReplay = identity.settleReplay;
+    this.recoverTextCalls = identity.textToolCalls ?? false;
   }
 
   private readonly classifyFirst: ProviderClassifier | undefined;
+  private readonly recoverTextCalls: boolean;
 
   async *stream(request: ModelRequest, signal?: AbortSignal): AsyncIterable<ModelChunk> {
     const { sampling, providerOptions, sendOutputCap = true, reasoning } = this.stepOptions(request);
     let ended = false;
+    const recoverText =
+      this.recoverTextCalls &&
+      request.tools.length > 0 &&
+      request.toolChoice !== "none" &&
+      !request.responseFormat;
+    let responseText = "";
+    let nativeCalls = false;
     // A route that takes no output cap is held to it here: written characters are counted as tokens
     // (conservatively) and the request is ended at the bound, as the provider would end it.
     // Text, reasoning and tool arguments all count; a delta past the bound is cut at it.
@@ -166,6 +178,7 @@ export class AiSdkModelClient implements ModelClient {
           case "text-end": {
             const { kept, reached } = allowed(part.type === "text-delta" ? part.text : "");
             const replay = replayOf(part.providerMetadata);
+            if (recoverText) responseText += kept;
             // At the bound the request is ended first, so it stops even if this stream is not read on.
             if (reached) {
               ended = true;
@@ -209,6 +222,7 @@ export class AiSdkModelClient implements ModelClient {
             }
             break;
           case "tool-call": {
+            nativeCalls = true;
             // A call that arrives whole counts its arguments now; one over the bound is never run.
             if (!streamed.has(part.toolCallId) && allowed(JSON.stringify(part.input)).reached) {
               ended = true;
@@ -226,7 +240,7 @@ export class AiSdkModelClient implements ModelClient {
             };
             break;
           }
-          case "finish":
+          case "finish": {
             ended = true;
             // The provider's stream ended without its finish: the SDK closes the step with "other" and
             // no raw reason, and a provider that saw its completion event missing says "interrupted".
@@ -237,9 +251,14 @@ export class AiSdkModelClient implements ModelClient {
               yield { type: "error", error: unfinished() };
               return;
             }
+            const recovered =
+              recoverText && !nativeCalls && !signal?.aborted && part.finishReason === "stop"
+                ? textToolCalls(responseText, request.tools)
+                : [];
+            for (const call of recovered) yield { type: "tool-call", ...call };
             yield {
               type: "finish",
-              reason: finishReason(part.finishReason),
+              reason: recovered.length ? "tool-calls" : finishReason(part.finishReason),
               usage: {
                 inputTokens: part.totalUsage.inputTokens ?? 0,
                 outputTokens: part.totalUsage.outputTokens ?? 0,
@@ -255,6 +274,7 @@ export class AiSdkModelClient implements ModelClient {
               },
             };
             break;
+          }
           case "error":
             ended = true;
             yield { type: "error", error: classify(part.error, signal, this.classifyFirst) };

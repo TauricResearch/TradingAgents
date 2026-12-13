@@ -30,6 +30,8 @@ export function parse(argv: string[]) {
       reasoning: { type: "string" },
       help: { type: "boolean", short: "h" },
       version: { type: "boolean", short: "v" },
+      host: { type: "string" },
+      port: { type: "string" },
     },
   });
 }
@@ -42,6 +44,8 @@ const ARGUMENTS: Record<string, number> = {
   login: 2,
   logout: 1,
   update: 0,
+  web: 0,
+  ui: 0,
 };
 /** Flags only a question (a session or -p) reads. */
 const RUN_FLAGS = ["prompt", "limit", "json", "continue", "resume", "model", "reasoning"] as const;
@@ -55,6 +59,18 @@ export function misuseOf(
   rest: string[],
   values: Args["values"],
 ): string | undefined {
+  const web = command === "web" || command === "ui";
+  if (web && values.host !== undefined && !["127.0.0.1", "localhost", "::1"].includes(values.host))
+    return "Choose a loopback host such as 127.0.0.1.";
+  if (!web && (values.host !== undefined || values.port !== undefined))
+    return "--host and --port apply to web and ui commands.";
+  if (
+    web &&
+    values.port !== undefined &&
+    (!/^\d+$/.test(values.port) || Number(values.port) < 1 || Number(values.port) > 65535)
+  )
+    return "Choose a port between 1 and 65535.";
+  if (web && values.yes) return message("cli.flagNotFor", { flag: "yes", command });
   if (command !== undefined && Object.hasOwn(ARGUMENTS, command)) {
     const flag = RUN_FLAGS.find((name) => values[name] !== undefined);
     if (flag) return message("cli.flagNotFor", { flag, command });

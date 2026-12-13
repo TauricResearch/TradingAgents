@@ -168,7 +168,16 @@ export function etfProvider(
       const timeout = AbortSignal.timeout(8000),
         signal = call?.signal ? AbortSignal.any([timeout, call.signal]) : timeout;
       const input = await fetchPage(signal);
-      const rows = input.data.map(listing).sort((a, b) => (b.turnover_cr ?? -1) - (a.turnover_cr ?? -1));
+      const rows = input.data
+        .map((raw) => {
+          const row = listing(raw);
+          return {
+            ...row,
+            nav_date: row.nav_date ?? input.navDate ?? null,
+            observed_at: row.observed_at ?? input.timestamp ?? null,
+          };
+        })
+        .sort((a, b) => (b.turnover_cr ?? -1) - (a.turnover_cr ?? -1));
       const data = {
         observed_at: input.timestamp ?? null,
         nav_date: input.navDate ?? null,
