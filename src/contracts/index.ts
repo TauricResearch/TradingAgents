@@ -5,6 +5,7 @@ export * from "./dates.js";
 export * from "./errors.js";
 // The JSON Schema of the envelope (eventJsonSchema) is for the tests, not the public surface.
 export {
+  type ArticleSource,
   ASK_TOOL,
   addUsage,
   type Cap,

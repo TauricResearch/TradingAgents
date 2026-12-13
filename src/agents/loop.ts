@@ -588,6 +588,7 @@ async function runCalls(
             ...(outcome.evidence ? { evidence: outcome.evidence } : {}),
             ...(outcome.asOf ? { asOf: outcome.asOf } : {}),
             ...(outcome.preview ? { preview: outcome.preview } : {}),
+            ...(outcome.articleSources ? { articleSources: outcome.articleSources } : {}),
           },
     );
     if (outcome.ends && !outcome.failure) ends[index] = outcome.ends;
