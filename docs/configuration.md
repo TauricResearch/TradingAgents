@@ -44,6 +44,30 @@ A complete `config.json`:
 
 Settings come from the command line first, then the environment, then `config.json`.
 
+## Dashboard settings
+
+Open **Configuration** to edit the model connection. The provider selector includes
+Tauric, ChatGPT, OpenAI, Anthropic, Google, DeepSeek, OpenRouter and OpenAI-compatible
+servers. Hosted providers offer the application's catalog models and supported
+reasoning levels. You can also enter a model ID. Leave configured context blank
+to use model metadata, server detection or the application's default.
+
+OpenAI-compatible connections expose the endpoint, automatic/OpenAI/Ollama API
+selection, thinking mode, Ollama context allocation and optional sampling settings
+for research steps and final answers/summaries. Native Ollama supports local and
+remote endpoints. Blank sampling fields use the server defaults.
+
+**Save connection** writes the model settings. The separate API-key forms store or
+replace model credentials and the Tauric data/model credential. Existing key values
+are represented by their configured status. ChatGPT uses its existing account
+sign-in through `tradingagents login chatgpt`. **Refresh configuration** reloads
+saved settings and sign-in status.
+
+Each research job takes the effective settings when it starts, including a queued
+job that starts after an update. Environment variables retain precedence and their
+names appear in the configuration view when active. Settings use the same private
+files as the CLI. Other provider blocks, limits and sync settings are preserved.
+
 ## NSE market data
 
 Set `TRADINGAGENTS_NSE_MCP_ENABLED=1` to enable direct NSE cash-market quotes and

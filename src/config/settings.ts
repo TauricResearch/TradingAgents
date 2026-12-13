@@ -26,6 +26,11 @@ import {
   type SamplingSettings,
 } from "../contracts/index.js";
 import { KEYS, type Limits } from "../contracts/limits.js";
+import {
+  type ModelConnection,
+  modelConnection,
+  samplingSettings as sampling,
+} from "../contracts/settings.js";
 import { type BseSettings, bseSettings } from "../data/bse/provider.js";
 import { type NseSettings, nseSettings } from "../data/nse/provider.js";
 import { UnsafeFileError, writePrivate } from "../store/index.js";
@@ -34,15 +39,6 @@ import { ENV, KEY_VARS } from "./env.js";
 import { isRecord, parseJson, pick } from "./json.js";
 import { resolveLimits } from "./limits.js";
 import { CONFIG_FILE, type Paths, resolvePaths } from "./paths.js";
-
-const sampling = z
-  .object({
-    temperature: z.number().min(0).max(2).optional(),
-    topP: z.number().gt(0).max(1).optional(),
-    topK: z.number().int().positive().optional(),
-    presencePenalty: z.number().min(-2).max(2).optional(),
-  })
-  .strict();
 
 /** The model's context window in tokens, when its provider does not report it. */
 const contextWindow = z.number().int().min(4_096);
@@ -356,7 +352,7 @@ export async function saveCredential(
   return path;
 }
 
-async function readConfigFile(
+export async function readConfigFile(
   path: string,
   problems: string[],
 ): Promise<{
@@ -477,6 +473,51 @@ export function saveModel(choice: RouteName, paths: Paths): Promise<string> {
       ...rest,
       model: `${choice.provider}/${choice.model}`,
       ...(choice.reasoning ? { reasoning: choice.reasoning } : {}),
+    };
+  });
+}
+
+/** Save all model connection fields together while preserving other provider blocks and limits. */
+export function saveModelConnection(input: ModelConnection, paths: Paths): Promise<string> {
+  const connection = modelConnection.parse(input);
+  const problem = connection.server && checkEndpoint(connection.server.baseURL);
+  if (problem) throw new Error(problem);
+  return rewriteConfig(paths, (current) => {
+    const blocks = isRecord(current.providers) ? current.providers : {};
+    const value = blocks[connection.provider];
+    const previous = isRecord(value) ? value : {};
+    const { contextWindow: _window, ...provider } = previous;
+    const { reasoning: _reasoning, ...rest } = current;
+    let block: Record<string, unknown> = {
+      ...provider,
+      ...(connection.contextWindow === null ? {} : { contextWindow: connection.contextWindow }),
+    };
+    if (connection.server) {
+      const { api: _api, numCtx: _numCtx, ...compatible } = block;
+      const server = connection.server;
+      // Public configuration omits URL queries. Preserve a stored query when its visible endpoint is unchanged.
+      const requested = new URL(server.baseURL);
+      const baseURL =
+        typeof previous.baseURL === "string" &&
+        !requested.search &&
+        !requested.hash &&
+        endpointOf(previous.baseURL) === endpointOf(server.baseURL)
+          ? previous.baseURL
+          : server.baseURL;
+      block = {
+        ...compatible,
+        baseURL,
+        thinking: server.thinking,
+        sampling: server.sampling,
+        ...(server.api === "auto" ? {} : { api: server.api }),
+        ...(server.numCtx === null ? {} : { numCtx: server.numCtx }),
+      };
+    }
+    return {
+      ...rest,
+      model: `${connection.provider}/${connection.model}`,
+      ...(connection.reasoning === "provider-default" ? {} : { reasoning: connection.reasoning }),
+      providers: { ...blocks, [connection.provider]: block },
     };
   });
 }

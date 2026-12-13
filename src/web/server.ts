@@ -5,6 +5,8 @@ import { ZodError } from "zod";
 import { VERSION } from "../contracts/product.js";
 import { DataError } from "../data/errors.js";
 import { dashboardAssets } from "./assets.js";
+import { handleConfiguration } from "./config-http.js";
+import type { DashboardConfiguration } from "./configuration.js";
 import { handleJobs } from "./job-http.js";
 import type { ResearchJobs } from "./jobs.js";
 import type { DashboardService } from "./service.js";
@@ -14,19 +16,21 @@ import type { SavedSessions } from "./sessions.js";
 const page = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TradingAgents | Market workspace</title><link rel="stylesheet" href="/assets/app.css"></head><body><div id="root"></div><script type="module" src="/assets/app.js"></script></body></html>`;
 
 export async function startDashboard(
-  service: DashboardService,
+  service: DashboardService | (() => DashboardService),
   {
     port = 8000,
     host = "127.0.0.1",
     assets = dashboardAssets,
     jobs,
     sessions,
+    configuration,
   }: {
     port?: number;
     host?: string;
     assets?: typeof dashboardAssets;
     jobs?: ResearchJobs;
     sessions?: SavedSessions;
+    configuration?: DashboardConfiguration;
   } = {},
 ) {
   if (!["127.0.0.1", "localhost", "::1"].includes(host))
@@ -70,6 +74,8 @@ export async function startDashboard(
       }
       if (await handleJobs(request, response, url, jobs, controller.signal)) return;
       if (await handleSessions(request, response, url, sessions, controller.signal)) return;
+      if (await handleConfiguration(request, response, url, configuration, controller.signal)) return;
+      const currentService = typeof service === "function" ? service() : service;
       if (request.method !== "GET") {
         response.setHeader("Allow", "GET");
         send(405, { error: { code: "method_not_allowed", message: "This endpoint accepts GET requests" } });
@@ -80,24 +86,24 @@ export async function startDashboard(
         return;
       }
       if (url.pathname === "/api/config") {
-        send(200, service.config());
+        send(200, currentService.config());
         return;
       }
       if (url.pathname === "/api/capabilities") {
-        send(200, service.config().capabilities);
+        send(200, currentService.config().capabilities);
         return;
       }
       const handlers = {
-        "/api/equities/snapshot": service.snapshot,
-        "/api/equities/search": service.companies,
-        "/api/equities/history": service.history,
-        "/api/funds/search": service.fundSearch,
-        "/api/funds/nav": service.fundNav,
-        "/api/etfs": service.etfScreen,
-        "/api/etfs/details": service.etfDetails,
-        "/api/ipos": service.ipoList,
-        "/api/ipos/details": service.ipoDetails,
-        "/api/listings/status": service.listingStatus,
+        "/api/equities/snapshot": currentService.snapshot,
+        "/api/equities/search": currentService.companies,
+        "/api/equities/history": currentService.history,
+        "/api/funds/search": currentService.fundSearch,
+        "/api/funds/nav": currentService.fundNav,
+        "/api/etfs": currentService.etfScreen,
+        "/api/etfs/details": currentService.etfDetails,
+        "/api/ipos": currentService.ipoList,
+        "/api/ipos/details": currentService.ipoDetails,
+        "/api/listings/status": currentService.listingStatus,
       };
       const handler = Object.hasOwn(handlers, url.pathname)
         ? handlers[url.pathname as keyof typeof handlers]

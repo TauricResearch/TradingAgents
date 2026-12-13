@@ -9,6 +9,7 @@ export type ListingStatus = z.output<NonNullable<ReturnType<typeof listingStatus
 
 import type { BARS } from "../tools/price-history.js";
 import { isCalendarDate } from "./dates.js";
+import type { ModelSettingsView } from "./settings.js";
 export type EtfScreen = z.output<typeof etfScreen>;
 export type EtfDetails = z.output<NonNullable<ReturnType<typeof etfDetailsTool>["output"]>>;
 export type IpoCatalog = z.output<typeof ipoCatalog>;
@@ -61,6 +62,7 @@ export type EquitySnapshot = {
 };
 export type EquityHistory = Omit<EquitySnapshot, "quote">;
 export type DashboardConfig = {
+  editor?: ModelSettingsView;
   version: string;
   model: {
     provider: string;

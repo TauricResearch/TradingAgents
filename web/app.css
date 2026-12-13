@@ -571,6 +571,63 @@ th:first-child {
   font-size: 0.9rem;
   overflow-wrap: anywhere;
 }
+.configuration-form fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.config-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.config-field input,
+.config-field select {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #d5dfd6;
+  border-radius: 8px;
+  background: #fff;
+  padding: 11px 12px;
+  color: #243e2c;
+}
+.config-field small {
+  color: #687d70;
+  line-height: 1.5;
+}
+.config-actions,
+.config-feedback,
+.sampling-settings {
+  margin: 0 24px 24px;
+}
+.sampling-settings summary {
+  cursor: pointer;
+  margin-bottom: 20px;
+}
+.sampling-settings legend {
+  margin-bottom: 14px;
+  font-weight: 600;
+}
+.sampling-settings .settings-grid {
+  padding-left: 0;
+  padding-right: 0;
+}
+.configuration-credentials {
+  border-top: 1px solid #e4ebe5;
+  padding: 24px;
+  display: grid;
+  gap: 24px;
+}
+.credential-form {
+  display: grid;
+  gap: 12px;
+  max-width: 560px;
+}
+.credential-form > button.secondary-button {
+  justify-self: start;
+}
 .capabilities {
   display: grid;
   grid-template-columns: 1fr 1fr;
