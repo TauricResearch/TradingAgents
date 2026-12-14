@@ -1,0 +1,85 @@
+name: Desk alerts
+
+# The desk's phone alerts (desk/README.md). Weekday mornings before the open it grades yesterday's
+# ideas, scans the watch list and sends the alerts to Telegram. Through the day it logs your Paper trade
+# it, Pass and Kill switch taps. "Run workflow" on the Actions tab runs any of these by hand.
+#
+# Repository secrets (Settings > Secrets and variables > Actions):
+#   TAURIC_API_KEY       market data for the scan
+#   TELEGRAM_BOT_TOKEN   your bot's token from @BotFather
+#   TELEGRAM_CHAT_ID     your chat with the bot ("npm run desk -- telegram chat-id" prints it)
+#
+# The desk only reads market data and sends messages; it cannot place an order (see the paper-only guard).
+
+on:
+  schedule:
+    # Times are UTC. 13:08 is 6:08 AM MT in winter, 7:08 AM in summer: before the open either way.
+    - cron: "8 13 * * 1-5"
+    # Taps and pass notes, hourly through the session.
+    - cron: "17 14-22 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      command:
+        description: What to run
+        type: choice
+        default: telegram test
+        options:
+          - telegram test
+          - telegram check
+          - scan
+          - status
+
+permissions:
+  contents: read
+
+# One run at a time, so two runs never write the ledger at once. A later run waits; none is cancelled.
+concurrency:
+  group: desk
+  cancel-in-progress: false
+
+jobs:
+  desk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      # The ledger (paper account, kill switch, taps already handled) carries over from the last run.
+      - name: Restore the ledger
+        id: ledger
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: desk/data
+          key: desk-ledger-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: desk-ledger-
+      - name: Note a new ledger
+        if: steps.ledger.outputs.cache-matched-key == ''
+        run: echo "::warning::No saved ledger found, so this run starts a new one."
+
+      - name: Run the desk
+        env:
+          COMMAND: ${{ github.event_name == 'workflow_dispatch' && inputs.command || (github.event.schedule == '8 13 * * 1-5' && 'scan' || 'telegram check') }}
+          TAURIC_API_KEY: ${{ secrets.TAURIC_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          case "$COMMAND" in
+            "scan" | "status" | "telegram test" | "telegram check") ;;
+            *) echo "Unknown command: $COMMAND"; exit 2 ;;
+          esac
+          # Word splitting is wanted: "telegram test" is two arguments.
+          # shellcheck disable=SC2086
+          npm run desk -- $COMMAND
+
+      # Saved even after a failed run: taps it handled must not be handled again next time.
+      - name: Save the ledger
+        if: always() && hashFiles('desk/data/desk.db') != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: desk/data
+          key: desk-ledger-${{ github.run_id }}-${{ github.run_attempt }}

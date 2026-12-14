@@ -147,6 +147,19 @@ Keep `npm run desk -- telegram listen` running on the desk's server so taps are 
 them. If it isn't running, the next `scan` picks up waiting taps first, so a kill switch tapped in the
 meantime still stops that scan's alerts. Telegram keeps waiting taps for about a day.
 
+### Running it on GitHub Actions
+
+`.github/workflows/desk.yml` runs the desk without a server. Weekdays at 13:08 UTC (6:08 AM MT in
+winter, 7:08 in summer) it runs `scan`, and hourly from 14:17 to 22:17 UTC it runs `telegram check`
+to log your taps. The Actions tab's "Run workflow" button runs `telegram test`, `telegram check`,
+`scan` or `status` by hand. It needs three repository secrets (Settings > Secrets and variables >
+Actions): `TAURIC_API_KEY`, `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`.
+
+The ledger carries over between runs in the Actions cache, separate from any ledger on your own
+machine. GitHub drops a cache after 7 days without a run, so a week with no runs starts a new ledger;
+the run says so with a warning. Don't run `telegram listen` elsewhere at the same time: whichever
+reads a tap first logs it in its own ledger.
+
 ## Alpaca
 
 The repository registers Alpaca's MCP server in `../.mcp.json` with only its stock data and news tools

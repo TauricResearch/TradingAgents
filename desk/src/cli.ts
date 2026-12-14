@@ -34,6 +34,7 @@ Phone alerts (Telegram):
   telegram chat-id   find your chat ID: message your bot first, then run this
   telegram test      send a test alert, with buttons, to TELEGRAM_CHAT_ID
   telegram listen    keep running to log your Paper trade it, Pass and Kill switch taps
+  telegram check     log the taps waiting now, once (for a schedule instead of listen)
 Safety:
   kill        kill switch: stop all alerts until "resume"
   resume      clear the kill switch and the drawdown halt
@@ -226,8 +227,8 @@ Add this line to .env (use another ID above if that isn't you):`);
 }
 
 async function telegram(sub: string | undefined, ledger: Ledger): Promise<number> {
-  if (sub !== "test" && sub !== "listen")
-    throw new ConfigError("usage: npm run desk -- telegram <chat-id|test|listen>");
+  if (sub !== "test" && sub !== "listen" && sub !== "check")
+    throw new ConfigError("usage: npm run desk -- telegram <chat-id|test|listen|check>");
   const bot = botOrExplain();
   const chatId = telegramChatId();
   if (!chatId)
@@ -238,6 +239,12 @@ async function telegram(sub: string | undefined, ledger: Ledger): Promise<number
     await sendAlert(desk, TEST_ALERT_ID, TEST_ALERT);
     console.log(`Test alert sent from ${name} to chat ${chatId}. Check your phone.`);
     console.log('Run "npm run desk -- telegram listen" to try its buttons; taps on it change nothing.');
+    return 0;
+  }
+  if (sub === "check") {
+    const lines = await handleUpdates(desk);
+    for (const line of lines) console.log(line);
+    console.log(lines.length ? `Handled ${lines.length} taps and replies.` : "No taps waiting.");
     return 0;
   }
   // Ctrl+C stops it at any point: each tap is saved as it's handled, so nothing is lost or repeated.
