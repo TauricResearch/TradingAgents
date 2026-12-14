@@ -43,7 +43,22 @@ CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT NOT NULL, upd
 CREATE TABLE IF NOT EXISTS user_actions (
   alert_id TEXT NOT NULL, action TEXT NOT NULL, note TEXT, created_at TEXT NOT NULL
 );
+-- which Telegram message carries which alert, so a tap or a reply can be traced back to it
+CREATE TABLE IF NOT EXISTS alert_messages (
+  chat_id TEXT NOT NULL, message_id INTEGER NOT NULL, alert_id TEXT NOT NULL, kind TEXT NOT NULL,
+  created_at TEXT NOT NULL, PRIMARY KEY (chat_id, message_id)
+);
 `;
+
+/** Your answer to an alert: you paper traded it, passed on it, or hit the kill switch from it. */
+export type UserActionKind = "paper_trade" | "pass" | "kill";
+
+export interface UserAction {
+  alertId: string;
+  action: UserActionKind;
+  note: string | null;
+  createdAt: string;
+}
 
 export interface ProposalRow extends Proposal {
   shares: number;
@@ -259,6 +274,62 @@ export class Ledger {
         avgRBest: row.avg_r_best == null ? null : Number(row.avg_r_best),
         createdAt: String(row.created_at),
       }));
+  }
+
+  alert(id: string): Alert | null {
+    const row = this.db.prepare("SELECT * FROM alerts WHERE id = ?").get(id);
+    return row ? toAlert(row) : null;
+  }
+
+  /** Ties a sent Telegram message to its alert. kind "alert" is the alert; "why" asks why you passed. */
+  addAlertMessage(chatId: string, messageId: number, alertId: string, kind: "alert" | "why"): void {
+    this.db
+      .prepare(
+        "INSERT OR REPLACE INTO alert_messages (chat_id, message_id, alert_id, kind, created_at) VALUES (?, ?, ?, ?, ?)",
+      )
+      .run(chatId, messageId, alertId, kind, now());
+  }
+
+  alertMessage(chatId: string, messageId: number): { alertId: string; kind: "alert" | "why" } | null {
+    const row = this.db
+      .prepare("SELECT alert_id, kind FROM alert_messages WHERE chat_id = ? AND message_id = ?")
+      .get(chatId, messageId);
+    return row ? { alertId: String(row.alert_id), kind: row.kind as "alert" | "why" } : null;
+  }
+
+  addUserAction(alertId: string, action: UserActionKind, note: string | null = null): void {
+    this.db
+      .prepare("INSERT INTO user_actions (alert_id, action, note, created_at) VALUES (?, ?, ?, ?)")
+      .run(alertId, action, note, now());
+  }
+
+  /** Adds your few words to the latest pass on an alert. False if you never passed on it. */
+  notePass(alertId: string, note: string): boolean {
+    const result = this.db
+      .prepare(
+        `UPDATE user_actions SET note = ? WHERE rowid =
+           (SELECT MAX(rowid) FROM user_actions WHERE alert_id = ? AND action = 'pass')`,
+      )
+      .run(note, alertId);
+    return Number(result.changes) > 0;
+  }
+
+  /** Your latest paper trade or pass on an alert; a kill switch tap is not an answer to the alert. */
+  userAction(alertId: string): UserAction | null {
+    const row = this.db
+      .prepare(
+        `SELECT * FROM user_actions WHERE alert_id = ? AND action IN ('paper_trade', 'pass')
+         ORDER BY rowid DESC LIMIT 1`,
+      )
+      .get(alertId);
+    return row
+      ? {
+          alertId: String(row.alert_id),
+          action: row.action as UserActionKind,
+          note: row.note == null ? null : String(row.note),
+          createdAt: String(row.created_at),
+        }
+      : null;
   }
 
   getState(key: string): string | null {

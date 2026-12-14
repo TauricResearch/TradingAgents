@@ -116,10 +116,36 @@ day-trade setups need intraday levels and minute bars, which is step 4.
 The desk cannot place an order:
 
 - Every network request goes through `dataFetch` in `src/core/guard.ts`, which allows only `GET`
-  requests to market data hosts (`api.tauric.ai`, `data.alpaca.markets`). No broker trading host is
-  on the list.
+  requests to market data hosts (`api.tauric.ai`, `data.alpaca.markets`), or `alertFetch`, which
+  allows only the bot calls phone alerts need on `api.telegram.org` (`getMe`, `getUpdates`,
+  `sendMessage`, `answerCallbackQuery`, `editMessageReplyMarkup`). No broker
+  trading host is on either list.
 - `test/guard.test.ts` fails the build if any desk code calls `fetch` directly or mentions an order
   endpoint, Alpaca's trading API or Webull.
+
+## Phone alerts (Telegram)
+
+1. Make a bot with @BotFather and put its token in `.env` as `TELEGRAM_BOT_TOKEN`.
+2. Open Telegram and send your bot any message, like "hi".
+3. Run `npm run desk -- telegram chat-id` and copy the `TELEGRAM_CHAT_ID=` line it prints into `.env`.
+4. Run `npm run desk -- telegram test` to get a test alert on your phone.
+
+After that, `scan` sends each morning alert to Telegram as well as printing it, with three buttons. A
+failed send is reported and never stops the scan.
+
+| Button         | What it does                                                                                      |
+| -------------- | ------------------------------------------------------------------------------------------------- |
+| Paper trade it | Logs that you paper traded the alert. Nothing is ordered                                          |
+| Pass           | Logs that you passed, then asks why; reply with a few words ("in a meeting") and Coach reads them |
+| Kill switch    | Turns the kill switch on: no alerts until you run `npm run desk -- resume` on the desk            |
+
+Typing `/kill` to the bot does the same as the Kill switch button. Only taps and replies from
+`TELEGRAM_CHAT_ID` count; anyone else's are ignored. The alert's buttons change to show your choice,
+and `journal` shows each alert's tap and your taps in all.
+
+Keep `npm run desk -- telegram listen` running on the desk's server so taps are logged as you make
+them. If it isn't running, the next `scan` picks up waiting taps first, so a kill switch tapped in the
+meantime still stops that scan's alerts. Telegram keeps waiting taps for about a day.
 
 ## Alpaca
 
@@ -141,7 +167,7 @@ npm run test:desk
 | ------- | ------------------------------------------------------------------------- | ----- |
 | 0       | Foundation: ledger, recipes, trial ledger, Risk Desk, paper-only guard    | done  |
 | 1       | Rico v0: morning scan, blueprint-format alerts, paper journal             | done  |
-| 2       | Phone alerts: Telegram bot with Paper trade it, Pass and Kill switch      | next  |
+| 2       | Phone alerts: Telegram bot with Paper trade it, Pass and Kill switch      | done  |
 | 3       | Theo: walk-forward tests, random-entry baseline, sealed vault             |       |
 | 4       | Alpaca minute bars, then Rico v1: opening range, VWAP reclaim, trend days |       |
 | 5 to 11 | Dex, Hank, Sam, Ivan, Marcus, Coach, Zoe                                  |       |

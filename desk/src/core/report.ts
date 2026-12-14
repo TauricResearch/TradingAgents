@@ -18,11 +18,13 @@ export function printSummary(title: string, s: Summary): void {
   );
 }
 
-export function table(head: string[], rows: string[][], leftColumns = 1): void {
+export function table(head: string[], rows: string[][], leftColumns = 1, alsoLeft: number[] = []): void {
   const widths = head.map((h, i) => Math.max(h.length, ...rows.map((r) => (r[i] ?? "").length)));
   const line = (cells: string[]) =>
     cells
-      .map((c, i) => (i < leftColumns ? c.padEnd(widths[i] ?? 0) : c.padStart(widths[i] ?? 0)))
+      .map((c, i) =>
+        i < leftColumns || alsoLeft.includes(i) ? c.padEnd(widths[i] ?? 0) : c.padStart(widths[i] ?? 0),
+      )
       .join("  ")
       .trimEnd();
   console.log(line(head));
