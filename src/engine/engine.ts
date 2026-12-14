@@ -506,9 +506,6 @@ export class Engine {
               added: finished ? this.history.slice(before) : [],
               ...(finished && measured ? { tokens: measured } : {}),
             };
-            signal?.removeEventListener("abort", abort);
-            this.busy = false;
-            queue.close();
             const { status, answer } = result;
             return {
               status,
@@ -524,7 +521,11 @@ export class Engine {
             };
           }),
       controller.signal,
-    );
+    ).finally(() => {
+      signal?.removeEventListener("abort", abort);
+      this.busy = false;
+      queue.close();
+    });
 
     return { id: turn, events: queue, outcome, cancel: abort };
   }
