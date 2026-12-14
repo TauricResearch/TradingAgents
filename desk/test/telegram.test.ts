@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { checkAlertRequest, GuardError } from "../src/core/guard.ts";
-import { Telegram, TelegramError, telegramChatId, telegramToken } from "../src/notify/telegram.ts";
+import {
+  Telegram,
+  TelegramError,
+  telegramChatId,
+  telegramToken,
+  tellChatIds,
+} from "../src/notify/telegram.ts";
 
 const TOKEN = "123456:TEST-token";
 
@@ -75,4 +81,26 @@ test("send posts the text to the chat and errors never show the token", async ()
     throw new TypeError(`fetch failed for https://api.telegram.org/bot${TOKEN}/getMe`);
   });
   await assert.rejects(offline.send("42", "x"), (e: Error) => !e.message.includes(TOKEN));
+});
+
+test("tellChatIds sends each chat its own ID instead of printing it", async () => {
+  const calls: URL[] = [];
+  const bot = new Telegram(
+    TOKEN,
+    fakeBot(
+      {
+        getUpdates: [
+          { message: { chat: { id: 7, type: "private", first_name: "Pat" } } },
+          { message: { chat: { id: 7, type: "private", first_name: "Pat" } } },
+        ],
+        sendMessage: { message_id: 1 },
+      },
+      calls,
+    ),
+  );
+  assert.equal(await tellChatIds(bot), 1);
+  const sent = calls.filter((c) => c.pathname.endsWith("/sendMessage"));
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0]?.searchParams.get("chat_id"), "7");
+  assert.match(sent[0]?.searchParams.get("text") ?? "", /chat ID with this bot is 7/);
 });

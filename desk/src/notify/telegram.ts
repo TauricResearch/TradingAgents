@@ -159,6 +159,21 @@ export class Telegram {
   }
 }
 
+/**
+ * Sends each chat that messaged the bot its own chat ID, in Telegram. For setting up from a phone or
+ * from CI, where printing the ID would put it in a log. Returns how many chats were sent one.
+ */
+export async function tellChatIds(bot: Telegram): Promise<number> {
+  const chats = await bot.recentChats();
+  for (const c of chats) {
+    await bot.send(
+      String(c.id),
+      `Your chat ID with this bot is ${c.id}\nSave it as TELEGRAM_CHAT_ID: in .env, or as a GitHub repository secret.`,
+    );
+  }
+  return chats.length;
+}
+
 export const TEST_ALERT = [
   "TEST ALERT from the trading desk",
   "If you can read this on your phone, alerts are connected.",

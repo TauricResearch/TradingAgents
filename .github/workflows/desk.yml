@@ -7,7 +7,8 @@ name: Desk alerts
 # Repository secrets (Settings > Secrets and variables > Actions):
 #   TAURIC_API_KEY       market data for the scan
 #   TELEGRAM_BOT_TOKEN   your bot's token from @BotFather
-#   TELEGRAM_CHAT_ID     your chat with the bot ("npm run desk -- telegram chat-id" prints it)
+#   TELEGRAM_CHAT_ID     your chat with the bot: message the bot, then run "telegram chat-id --send"
+#                        here and the bot sends you the ID in Telegram (kept out of this public log)
 #
 # The desk only reads market data and sends messages; it cannot place an order (see the paper-only guard).
 
@@ -25,6 +26,7 @@ on:
         default: telegram test
         options:
           - telegram test
+          - telegram chat-id --send
           - telegram check
           - scan
           - status
@@ -69,7 +71,7 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
           case "$COMMAND" in
-            "scan" | "status" | "telegram test" | "telegram check") ;;
+            "scan" | "status" | "telegram test" | "telegram check" | "telegram chat-id --send") ;;
             *) echo "Unknown command: $COMMAND"; exit 2 ;;
           esac
           # Word splitting is wanted: "telegram test" is two arguments.
