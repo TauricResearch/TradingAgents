@@ -55,6 +55,8 @@ export function correlate(
 }
 
 function pearson(xs: number[], ys: number[]): number | null {
+  // A repeated decimal can differ from its computed mean after rounding in the sum.
+  if (xs.every((x) => x === xs[0]) || ys.every((y) => y === ys[0])) return null;
   const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
   const mx = mean(xs);
   const my = mean(ys);
