@@ -48,6 +48,7 @@ const contextWindow = z.number().int().min(4_096);
 /** An OpenAI-compatible server's settings, each checked on its own: one bad field drops only itself. */
 const serverFields = {
   baseURL: z.string().min(1),
+  api: z.enum(["chat", "responses"]),
   /** How the server is told to think: vLLM-style chat template switch, or not at all. */
   thinking: z.enum(["chat-template", "none"]),
   /** Model-card sampling for each mode; unset values are left to the server. */
@@ -70,6 +71,14 @@ const providerFields: Record<ProviderId, Record<string, z.ZodType>> = {
 type ProviderBlocks = { "openai-compatible"?: ServerFields } & {
   [P in Exclude<ProviderId, "openai-compatible">]?: { contextWindow?: number };
 };
+
+function compatibleApi(raw: string | undefined, configured: ServerFields["api"]): ServerFields["api"] {
+  if (raw === undefined) return configured;
+  const value = raw.toLowerCase();
+  if (["true", "1", "yes", "on"].includes(value)) return "responses";
+  if (["false", "0", "no", "off"].includes(value)) return "chat";
+  throw new Error(`${ENV.compatibleResponses} must be a boolean (true/false, 1/0, yes/no or on/off)`);
+}
 
 export type Settings = {
   /** Undefined until a model is set that can be reached (a key for a hosted one, a base URL for a server). */
@@ -228,6 +237,7 @@ export async function loadSettings(
         ...(window ? { contextWindow: window } : {}),
       };
   } else if (choice?.provider === "openai-compatible") {
+    const api = compatibleApi(fromEnv(ENV.compatibleResponses), server.api);
     const baseURL = envBaseURL ?? server.baseURL;
     const endpoint = baseURL === undefined ? undefined : checkEndpoint(baseURL);
     if (baseURL === undefined) problems.push(message("config.noBaseUrl", { var: ENV.baseURL }));
@@ -248,6 +258,7 @@ export async function loadSettings(
         provider: "openai-compatible",
         baseURL,
         model: choice.model,
+        ...(api ? { api } : {}),
         thinking: server.thinking ?? "none",
         sampling: {
           thinking: setOnly(server.sampling?.thinking),

@@ -1,10 +1,9 @@
 // Copyright 2026 Tauric Research
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Models served through an OpenAI-compatible chat completions endpoint: vLLM, Ollama, LM Studio
- * and the hosted services that speak the same API. The endpoint comes from configuration.
+ * Models served through an OpenAI-compatible chat completions or Responses endpoint.
  */
-
+import { createOpenAI } from "@ai-sdk/openai";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { endpointOf, type ModelClient } from "../contracts/index.js";
 import { REQUEST_MS } from "../contracts/limits.js";
@@ -17,6 +16,7 @@ type OpenAICompatibleConfig = {
   baseURL: string;
   model: string;
   apiKey?: string;
+  api?: "chat" | "responses";
   /**
    * How the server switches a model's thinking on and off. "chat-template" sends vLLM's
    * chat_template_kwargs.enable_thinking (Qwen and similar templates).
@@ -28,11 +28,37 @@ type OpenAICompatibleConfig = {
 };
 
 /** Who a server's replay data may be sent back to: its endpoint and model. */
-export function compatibleReplayKey(server: { baseURL: string; model: string }): string {
-  return `openai-compatible ${endpointOf(server.baseURL)} ${server.model}`;
+export function compatibleReplayKey(server: {
+  baseURL: string;
+  model: string;
+  api?: "chat" | "responses";
+}): string {
+  const provider = server.api === "responses" ? "openai-compatible-responses" : "openai-compatible";
+  return `${provider} ${endpointOf(server.baseURL)} ${server.model}`;
 }
 
 export function openAICompatibleClient(config: OpenAICompatibleConfig): ModelClient {
+  if (config.api === "responses") {
+    const provider = createOpenAI({
+      baseURL: config.baseURL,
+      apiKey: config.apiKey ?? "EMPTY",
+      ...(config.fetch ? { fetch: config.fetch } : {}),
+    });
+    return new AiSdkModelClient(
+      provider.responses(config.model),
+      config.model,
+      (request) => ({
+        sampling: request.sampling ?? {},
+        providerOptions: {
+          openai: {
+            store: false,
+          },
+        },
+      }),
+      config.stallMs,
+      { replayKey: compatibleReplayKey(config) },
+    );
+  }
   const provider = createOpenAICompatible({
     name: NAME,
     baseURL: config.baseURL,
