@@ -306,7 +306,7 @@ export function compsTool(profiles: Profiles) {
     }),
     label: ({ symbol, peers }) => `${symbol} vs ${peers.join(", ")}`,
     async run({ symbol: target, peers }, { signal }) {
-      const names = [target, ...peers.filter((peer) => peer !== target)];
+      const names = [...new Set([target, ...peers])];
       const read = await Promise.allSettled(names.map((name) => profiles.profile(name, { signal })));
       const first = read[0];
       if (!first || first.status === "rejected") throw first?.reason;
