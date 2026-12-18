@@ -54,7 +54,14 @@ export function correlate(
   };
 }
 
+function isConstant(values: readonly number[]): boolean {
+  if (values.length === 0) return true;
+  const first = values[0];
+  return values.every((value) => value === first);
+}
+
 function pearson(xs: number[], ys: number[]): number | null {
+  if (isConstant(xs) || isConstant(ys)) return null;
   const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
   const mx = mean(xs);
   const my = mean(ys);
