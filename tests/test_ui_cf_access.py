@@ -24,14 +24,14 @@ def make_key():
 
 def jwk(key, kid):
     n = key.public_key().public_numbers()
-    return dict(kty="RSA", kid=kid, alg="RS256",
-                n=b64(n.n.to_bytes(256, "big")), e=b64(n.e.to_bytes(3, "big")))
+    return {"kty": "RSA", "kid": kid, "alg": "RS256",
+            "n": b64(n.n.to_bytes(256, "big")), "e": b64(n.e.to_bytes(3, "big"))}
 
 
 def token(key, kid="k1", alg="RS256", **over):
-    claims = dict(aud=[AUD], iss=ISS, exp=NOW + 600)
+    claims = {"aud": [AUD], "iss": ISS, "exp": NOW + 600}
     claims.update(over)
-    h = b64(json.dumps(dict(alg=alg, kid=kid)).encode())
+    h = b64(json.dumps({"alg": alg, "kid": kid}).encode())
     p = b64(json.dumps(claims).encode())
     sig = key.sign(f"{h}.{p}".encode(), padding.PKCS1v15(), hashes.SHA256())
     return f"{h}.{p}.{b64(sig)}"
@@ -80,15 +80,15 @@ def test_negative(tok):
 
 
 def test_unsigned_none_token():
-    h = b64(json.dumps(dict(alg="none", kid="k1")).encode())
-    p = b64(json.dumps(dict(aud=[AUD], iss=ISS, exp=NOW + 9)).encode())
+    h = b64(json.dumps({"alg": "none", "kid": "k1"}).encode())
+    p = b64(json.dumps({"aud": [AUD], "iss": ISS, "exp": NOW + 9}).encode())
     assert verifier()[0].verify(f"{h}.{p}.") is False
 
 
 def test_hs256_garbage_signature():
     v, _ = verifier()
-    h = b64(json.dumps(dict(alg="HS256", kid="k1")).encode())
-    p = b64(json.dumps(dict(aud=[AUD], iss=ISS, exp=NOW + 9)).encode())
+    h = b64(json.dumps({"alg": "HS256", "kid": "k1"}).encode())
+    p = b64(json.dumps({"aud": [AUD], "iss": ISS, "exp": NOW + 9}).encode())
     assert v.verify(f"{h}.{p}.{b64(b'x' * 32)}") is False
 
 
@@ -121,7 +121,7 @@ def test_cache_one_hour():
     assert len(calls) == 2
 
 
-@pytest.mark.parametrize("keys", [None, "x", [None], [dict(kid="k1")], [dict(kid="k1", kty="RSA", n="!", e="!")]])
+@pytest.mark.parametrize("keys", [None, "x", [None], [{"kid": "k1"}], [{"kid": "k1", "kty": "RSA", "n": "!", "e": "!"}]])
 def test_bad_keys(keys):
     v = AccessVerifier(TEAM, AUD, lambda: keys, Clock())
     assert v.verify(token(KEY)) is False
@@ -148,7 +148,7 @@ def test_default_fetch_reads_team_certs_url(monkeypatch):
 
     def fake_urlopen(url, timeout=None):
         seen.append(url)
-        return Resp(json.dumps(dict(keys=[jwk(KEY, "k1")], public_cert={})).encode())
+        return Resp(json.dumps({"keys": [jwk(KEY, "k1")], "public_cert": {}}).encode())
 
     monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
     v = AccessVerifier(TEAM, AUD, now=Clock())
@@ -176,21 +176,21 @@ def test_env_example_lines():
         assert f"\n#TRADINGAGENTS_{k}=\n" in text
 
 
-@pytest.mark.parametrize("cfg", [{}, dict(ui_allowed_hosts=""), dict(ui_allowed_hosts=None), dict(ui_allowed_hosts=" , ,")])
+@pytest.mark.parametrize("cfg", [{}, {"ui_allowed_hosts": ""}, {"ui_allowed_hosts": None}, {"ui_allowed_hosts": " , ,"}])
 def test_settings_unset(cfg):
     assert ui_public_settings(cfg) == ((), None)
 
 
 def test_settings_ok():
-    hosts, v = ui_public_settings(dict(ui_allowed_hosts=" A.Example.com, ,b.example.com,",
-                                       cf_access_team="acme", cf_access_aud="x"))
+    hosts, v = ui_public_settings({"ui_allowed_hosts": " A.Example.com, ,b.example.com,",
+                                       "cf_access_team": "acme", "cf_access_aud": "x"})
     assert hosts == ("a.example.com", "b.example.com")
     assert isinstance(v, AccessVerifier) and v.team == "acme" and v.aud == "x"
 
 
 @pytest.mark.parametrize("cfg,has,hasnt", [
-    (dict(cf_access_team="t"), ["TRADINGAGENTS_CF_ACCESS_AUD"], ["TRADINGAGENTS_CF_ACCESS_TEAM"]),
-    (dict(cf_access_aud="a"), ["TRADINGAGENTS_CF_ACCESS_TEAM"], ["TRADINGAGENTS_CF_ACCESS_AUD"]),
+    ({"cf_access_team": "t"}, ["TRADINGAGENTS_CF_ACCESS_AUD"], ["TRADINGAGENTS_CF_ACCESS_TEAM"]),
+    ({"cf_access_aud": "a"}, ["TRADINGAGENTS_CF_ACCESS_TEAM"], ["TRADINGAGENTS_CF_ACCESS_AUD"]),
     ({}, ["TRADINGAGENTS_CF_ACCESS_TEAM", "TRADINGAGENTS_CF_ACCESS_AUD"], []),
 ])
 def test_settings_missing(cfg, has, hasnt):
