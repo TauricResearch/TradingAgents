@@ -1,0 +1,12 @@
+[Unit]
+Description=TradingAgents web UI
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/TradingAgents
+EnvironmentFile=%h/TradingAgents/.env
+ExecStart=%h/TradingAgents/.venv/bin/tradingagents ui --port 8700
+Restart=always
+RestartSec=5

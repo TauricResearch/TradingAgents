@@ -1,0 +1,9 @@
+[Unit]
+Description=TradingAgents rank-watch schedule
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 15:40:00 Asia/Ho_Chi_Minh
+Persistent=false
+
+[Install]
+WantedBy=timers.target
