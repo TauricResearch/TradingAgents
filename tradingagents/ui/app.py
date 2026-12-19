@@ -15,6 +15,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from tradingagents import rank
@@ -123,11 +124,55 @@ async def _sse_with_replay(version: Callable[[], int], build: Callable[[], dict]
                 yield ": keepalive\n\n"
 
 
+class _AccessGate:
+    """Pure ASGI middleware: a request on a public host name needs a valid Cloudflare Access JWT."""
+
+    def __init__(self, app, public_hosts: tuple[str, ...], access):
+        self.app = app
+        self.public = frozenset(public_hosts)
+        self.access = access
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] not in ("http", "websocket"):
+            await self.app(scope, receive, send)
+            return
+        headers = {k.lower(): v for k, v in scope.get("headers", [])}
+        host = headers.get(b"host", b"").decode("latin-1").strip().lower()
+        if host.startswith("["):
+            host = host[:host.find("]") + 1] if "]" in host else host
+        else:
+            host = host.split(":", 1)[0]
+        if host.rstrip(".") not in self.public and host not in self.public:
+            await self.app(scope, receive, send)
+            return
+        try:
+            raw = headers.get(b"cf-access-jwt-assertion")
+            token = raw.decode("latin-1") if raw is not None else None
+            ok = await run_in_threadpool(self.access.verify, token) is True
+        except Exception:  # noqa: BLE001 - any failure of the check is a refusal, never a 500
+            ok = False
+        if ok:
+            # the host check inside compares case-sensitively: hand it the normalised name
+            scope = dict(scope)
+            scope["headers"] = [(k, host.encode("latin-1") if k == b"host" else v) for k, v in scope["headers"]]
+            await self.app(scope, receive, send)
+            return
+        if scope["type"] == "websocket":
+            await send({"type": "websocket.close", "code": 1008})
+            return
+        await JSONResponse(status_code=403, content={"error": "cloudflare access required"})(scope, receive, send)
+
+
 def create_app(config: dict, basket: str = "VN30", loop=None, now: Callable = rank.hanoi_now,
                dist: Path = DIST, allowed_hosts: tuple[str, ...] = ("127.0.0.1", "localhost"),
-               replay=None, runner=None) -> FastAPI:
+               replay=None, runner=None, public_hosts: tuple[str, ...] = (), access=None) -> FastAPI:
+    public = tuple(h.strip().lower() for h in public_hosts if h and h.strip())
+    if public and access is None:
+        raise ValueError("public_hosts needs an AccessVerifier: a public host name is never served unchecked")
     app = FastAPI(title="TradingAgents", docs_url=None, redoc_url=None, openapi_url=None)
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(allowed_hosts))  # against DNS rebinding
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=[*allowed_hosts, *public])  # against DNS rebinding
+    if public:
+        app.add_middleware(_AccessGate, public_hosts=public, access=access)  # outermost: covers every path
 
     @app.get("/api/overview")
     def overview():
