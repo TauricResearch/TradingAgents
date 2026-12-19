@@ -1257,7 +1257,14 @@ def ui(
         if probe.connect_ex((HOST, port)) == 0:
             console.print(f"[red]Cổng {port} đang được dùng: chọn cổng khác bằng --port.[/red]")
             raise typer.Exit(code=1)
+    from tradingagents.ui.cf_access import ui_public_settings
+
     config = get_config()
+    try:
+        public_hosts, access = ui_public_settings(config)
+    except ValueError as exc:
+        console.print(f"[red]{escape(str(exc))}[/red]")
+        raise typer.Exit(code=1) from None
     loop = ScanLoop(config, basket.upper())
     replay = ReplayEngine()
     runner = CommandRunner(portfolio="tcbs")
@@ -1268,7 +1275,8 @@ def ui(
         threading.Timer(1.0, webbrowser.open, args=(url,)).start()
     try:
         # An open tab holds an endless stream: without a limit, Ctrl+C would wait for it forever.
-        uvicorn.run(create_app(config, basket.upper(), loop, replay=replay, runner=runner),
+        uvicorn.run(create_app(config, basket.upper(), loop, replay=replay, runner=runner,
+                               public_hosts=public_hosts, access=access),
                     host=HOST, port=port, log_level="warning", timeout_graceful_shutdown=2)
     finally:
         loop.stop()
