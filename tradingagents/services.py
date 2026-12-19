@@ -56,7 +56,7 @@ def _files(config: dict, name: str) -> tuple[Path, Path]:
 
 def _command_of(pid: int) -> str:
     """The process's command line, empty when there is no such process."""
-    result = subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True)
+    result = subprocess.run(["ps", "-ww", "-o", "command=", "-p", str(pid)], capture_output=True, text=True)
     return result.stdout.strip()
 
 
@@ -128,7 +128,7 @@ def docgraph_servers(listing: str) -> list[int]:
 def _other_docgraphs() -> list[int]:
     """Every DocGraph server process on this machine, including one no longer listening that still
     holds the index open while it waits to exit."""
-    return docgraph_servers(subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True).stdout)
+    return docgraph_servers(subprocess.run(["ps", "-axwwo", "pid=,command="], capture_output=True, text=True).stdout)
 
 
 def docgraph_program(folder: str | Path, run: Callable = subprocess.run) -> Path | None:
