@@ -84,6 +84,9 @@ def test_readme_headings():
         assert any(want in h for h in heads), want
     for token in [
         "apt install git python3-venv chromium",
+        'pip install -e ".[ui]"',
+        "npm ci && npm run build",
+        "disable --now tradingagents-deploy.timer",
         "rsync",
         "--exclude 'cache/'",
         "tradingagents down",

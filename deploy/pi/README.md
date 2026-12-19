@@ -26,8 +26,13 @@ Các unit systemd giả định repo nằm ở `~/TradingAgents` (xem mục "Đ�
    cd ~/TradingAgents
    git checkout vn-market
    python3 -m venv .venv
-   .venv/bin/pip install -e .
+   .venv/bin/pip install -e ".[ui]"
+   (cd ui && npm ci && npm run build)
    ```
+
+   Extra `ui` (fastapi/uvicorn) và bản build của `ui/` (Node 22) phải có trước khi bật unit, nếu không
+   `tradingagents ui` thoát lỗi và `tradingagents-ui.service` chạy lại liên tục. Lần `pip install -e .` của deploy
+   về sau giữ nguyên các extra đã cài.
 
 5. Chép `.env` vào `~/TradingAgents/.env` (khoá API, token Telegram, ...). Không commit file này.
 
@@ -104,7 +109,11 @@ Log của deploy còn nằm trong file `deploy.log`.
 
 ## Quay về commit trước bằng tay
 
+Trước hết dừng timer deploy, nếu không trong vòng 5 phút nó sẽ đưa HEAD về lại `origin/vn-market`
+(hoặc thêm SHA hỏng vào `deploy.bad` để deploy bỏ qua nó):
+
 ```bash
+systemctl --user disable --now tradingagents-deploy.timer
 cd ~/TradingAgents
 git checkout <sha-truoc>
 .venv/bin/pip install -e .
