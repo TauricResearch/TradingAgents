@@ -27,6 +27,9 @@ _ENV_OVERRIDES = {
     "TRADINGAGENTS_MAX_TOKENS":           "max_tokens",
     "TRADINGAGENTS_DOCGRAPH_URL":         "docgraph_url",
     "TRADINGAGENTS_DOCGRAPH_DIR":         "docgraph_dir",
+    "TRADINGAGENTS_UI_ALLOWED_HOSTS":     "ui_allowed_hosts",
+    "TRADINGAGENTS_CF_ACCESS_TEAM":       "cf_access_team",
+    "TRADINGAGENTS_CF_ACCESS_AUD":        "cf_access_aud",
     # Provider-specific reasoning/thinking knobs (None = each provider's own
     # default). Settable here for non-interactive runs; the CLI also offers an
     # interactive choice, which is skipped when the matching var is set.
@@ -114,6 +117,11 @@ def build_default_config() -> dict:
         "docgraph_url": None,
         # DocGraph's source folder, for `tradingagents up` to start it there from its Poetry environment.
         "docgraph_dir": None,
+        # Public hostnames the UI accepts (comma-separated) and the Cloudflare Access team / AUD tag
+        # that guard them. Empty = local only, no Access check.
+        "ui_allowed_hosts": None,
+        "cf_access_team": None,
+        "cf_access_aud": None,
         # Pid files and logs of what `tradingagents up` starts (see services.py).
         "services_dir": os.getenv("TRADINGAGENTS_SERVICES_DIR") or os.path.join(_TRADINGAGENTS_HOME, "run"),
         "docgraph_folder": "tradingagents",
