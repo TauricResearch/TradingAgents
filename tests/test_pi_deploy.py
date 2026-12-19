@@ -76,10 +76,17 @@ class Env:
         """)
         _fake(self.fakebin / "flock", log + 'exit "${FAKE_FLOCK_RC:-0}"\n')
         _fake(self.fakebin / "curl", log + 'exit "${FAKE_CURL_RC:-0}"\n')
-        _fake(self.fakebin / "npm", log + 'exit "${FAKE_NPM_RC:-0}"\n')
-        for name, var in (("pip", "FAKE_PIP_RC"), ("python", "FAKE_PY_RC"),
-                          ("tradingagents", "FAKE_TA_RC")):
-            _fake(self.ta / ".venv" / "bin" / name, log + f'exit "${{{var}:-0}}"\n')
+        _fake(self.fakebin / "npm", log + """
+            # FAKE_NPM_FAIL_ON=ci|run fails only the first call of that subcommand
+            if [ "$1" = "${FAKE_NPM_FAIL_ON:-}" ] && [ "$(grep -c "^npm $1 " "%s")" = 1 ]; then exit 1; fi
+            exit 0
+        """ % self.calls)
+        # *_RC fails every call; *_FAIL_FIRST fails only the first call
+        for name, var in (("pip", "PIP"), ("python", "PY"), ("tradingagents", "TA")):
+            _fake(self.ta / ".venv" / "bin" / name, log + f"""
+                if [ -n "${{FAKE_{var}_FAIL_FIRST:-}}" ] && [ "$(grep -c "^{name} " "{self.calls}")" = 1 ]; then exit 1; fi
+                exit "${{FAKE_{var}_RC:-0}}"
+            """)
 
     def commit(self, files=None, msg="c"):
         for name, content in (files or {"a.txt": msg}).items():
@@ -328,4 +335,118 @@ def test_known_bad_commit_skipped_silently(env):
     assert cp.returncode == 0
     assert env.head() == old
     assert not env.called("pip") and not env.called("curl")
+    env.assert_data_intact()
+
+
+BAD_STEP_CASES = [
+    ("FAKE_PY_FAIL_FIRST", "kiểm import", {}),
+    ("FAKE_PIP_FAIL_FIRST", "pip install", {}),
+    ("FAKE_TA_FAIL_FIRST", "tradingagents --help", {}),
+    ("FAKE_NPM_FAIL_ON", "npm build", {"value": "ci", "ui": True}),
+    ("FAKE_NPM_FAIL_ON", "npm build", {"value": "run", "ui": True}),
+    ("FAKE_UI_ACTIVE", "kiểm is-active", {"value": "failed"}),
+    ("FAKE_TG_ACTIVE", "kiểm is-active", {"value": "inactive"}),
+]
+
+
+@pytest.mark.parametrize("var,step,opt", BAD_STEP_CASES)
+def test_failing_step_rolls_back(env, var, step, opt):  # AC-27..AC-29
+    old = env.head()
+    new = env.commit({"ui/x.txt": "changed"} if opt.get("ui") else None)
+    cp = env.run(**{var: opt.get("value", "1")})
+    assert cp.returncode == 0, cp.stderr
+    assert env.head() == old
+    assert (env.state / "deploy.bad").read_text().split() == [new]
+    calls = env.calls_list()
+    assert len([c for c in calls if c.startswith("pip install -e .")]) >= 2
+    assert any("--user restart" in c for c in calls)
+    curls = env.called("curl")
+    assert len(curls) == 2
+    assert all(new[:7] in c and step in c for c in curls)
+    if opt.get("ui"):
+        assert len(env.called("npm run build")) >= 1  # rollback rebuilt the UI
+    env.assert_data_intact()
+
+
+def test_restart_failure_rolls_back(env):  # AC-28
+    old = env.head()
+    new = env.commit()
+    sc = env.fakebin / "systemctl"
+    sc.write_text(sc.read_text().replace(
+        'exit "${FAKE_RESTART_RC:-0}"',
+        f'[ "$(git -C "{env.ta}" rev-parse HEAD)" = "{old}" ] && exit 0; exit 1'))
+    cp = env.run()
+    assert cp.returncode == 0
+    assert env.head() == old
+    assert (env.state / "deploy.bad").read_text().split() == [new]
+    assert len([c for c in env.called("systemctl") if "--user restart" in c]) == 2
+    assert all("restart" in c and new[:7] in c for c in env.called("curl"))
+    env.assert_data_intact()
+
+
+def test_settle_seconds_waited_before_check(env):  # AC-29
+    import time
+    env.commit()
+    t = time.time()
+    assert env.run(TA_SETTLE_SECONDS="2").returncode == 0
+    assert time.time() - t >= 2
+
+
+def test_newer_commit_after_bad_is_deployed(env):  # AC-31
+    bad = env.commit({"a.txt": "bad"})
+    env.state.mkdir(parents=True)
+    (env.state / "deploy.bad").write_text(bad + "\n")
+    newer = env.commit({"a.txt": "good"})
+    assert env.run().returncode == 0
+    assert env.head() == newer
+    assert (env.state / "deploy.bad").read_text().split() == [bad]
+
+
+def test_bad_list_kept_and_old_bad_stays_skipped(env):  # AC-32
+    x = env.commit({"a.txt": "x"})
+    env.state.mkdir(parents=True)
+    (env.state / "deploy.bad").write_text(x + "\n")
+    y = env.commit({"a.txt": "y"})
+    assert env.run().returncode == 0
+    assert env.head() == y
+    git(env.work, "push", "-q", "--force", "origin", f"{x}:vn-market")
+    env.calls.write_text("")
+    cp = env.run()
+    assert cp.returncode == 0
+    assert env.head() == y
+    assert not env.called("pip") and not env.called("curl")
+    assert not any("restart" in c for c in env.called("systemctl"))
+    assert (env.state / "deploy.bad").read_text().split() == [x]
+    env.assert_data_intact()
+
+
+def test_bad_list_appends(env):  # AC-27
+    first = env.commit({"a.txt": "first"})
+    assert env.run(FAKE_PY_RC="1").returncode == 0
+    second = env.commit({"a.txt": "second"})
+    assert env.run(FAKE_PY_RC="1").returncode == 0
+    assert (env.state / "deploy.bad").read_text().split() == [first, second]
+
+
+def test_force_push_to_older_commit_deploys_it(env):  # AC-33
+    c1 = env.head()
+    c2 = env.commit({"a.txt": "2"})
+    c3 = env.commit({"a.txt": "3"})
+    assert env.run().returncode == 0
+    assert env.head() == c3
+    git(env.work, "push", "-q", "--force", "origin", f"{c2}:vn-market")
+    assert env.run().returncode == 0
+    assert env.head() == c2 != c1
+    env.assert_data_intact()
+
+
+def test_rollback_failure_exits_nonzero(env):  # AC-40
+    old = env.head()
+    new = env.commit()
+    cp = env.run(FAKE_PIP_RC="1")
+    assert cp.returncode != 0
+    assert (env.state / "deploy.bad").read_text().split() == [new]
+    assert len(env.called("curl")) == 2
+    assert all(new[:7] in c for c in env.called("curl"))
+    assert env.head() == old
     env.assert_data_intact()
