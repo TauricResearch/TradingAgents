@@ -28,6 +28,7 @@ import { TauricApplications } from "../data/tauric/applications.js";
 import { TauricClient } from "../data/tauric/client.js";
 import { tauricProvider } from "../data/tauric/provider.js";
 import { pageMax } from "../data/tauric/transport.js";
+import { type HiringSearch, tensorustProvider } from "../data/tensorust/provider.js";
 import { yahooProvider } from "../data/yahoo/provider.js";
 import { ChatGPTAuth } from "../models/chatgpt-auth.js";
 import { type ProviderDeps, providerOf } from "../models/providers.js";
@@ -44,6 +45,7 @@ type EngineSettings = {
   /** What a question and its agents may use; the defaults (step guards only) unless given. */
   limits?: Limits;
   tauricKey?: string;
+  hiring?: HiringSearch;
   version: string;
   /** The clock turns are dated by (tests fix it). */
   today?: Date;
@@ -178,7 +180,7 @@ export function createEngine(settings: EngineSettings): Engine {
       ...(keyFix ? { keyFix } : {}),
     },
   );
-  const offered = dataTools(data, clock);
+  const offered = dataTools(data, clock, served.has("hiring"));
   // Every tool is offered; one whose data no source here serves says so when called, and the
   // session shows the sign-up nudge then (once).
   const tools = offered.map(([, tool]) => tool);
@@ -260,7 +262,7 @@ export function createEngine(settings: EngineSettings): Engine {
 
 /** The providers a setup has: Tauric with a key; Yahoo and Polymarket need none. */
 export function dataProviders(
-  settings: Pick<EngineSettings, "tauricKey" | "fetch">,
+  settings: Pick<EngineSettings, "tauricKey" | "fetch" | "hiring">,
   clock: Clock = () => new Date(),
 ): Providers {
   return {
@@ -275,6 +277,7 @@ export function dataProviders(
         }
       : {}),
     yahoo: yahooProvider({ now: clock, ...(settings.fetch ? { fetch: settings.fetch } : {}) }),
+    ...(settings.hiring ? { tensorust: tensorustProvider(settings.hiring, settings.fetch) } : {}),
     polymarket: polymarketProvider(new PolymarketClient(settings.fetch ?? fetch)),
   };
 }

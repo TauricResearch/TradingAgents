@@ -840,6 +840,17 @@ export interface PredictionMarkets {
   search(topic: string, now: Date, call?: Call): Promise<Sourced<MarketSearch>>;
 }
 
+export type HiringSample = {
+  keywords: string;
+  location: string;
+  observed_at: string;
+  capped: boolean;
+  listings: { title: string; employer: string; location: string; published_at: string | null; url: string }[];
+};
+export interface Hiring {
+  snapshot(call?: Call): Promise<Sourced<HiringSample>>;
+}
+
 // The whole set --------------------------------------------------------------------------------
 
 export type Capabilities = {
@@ -858,6 +869,7 @@ export type Capabilities = {
   instruments: Instruments;
   markets: Markets;
   predictionMarkets: PredictionMarkets;
+  hiring: Hiring;
 };
 export type Capability = keyof Capabilities;
 
@@ -878,6 +890,7 @@ export const METHODS: { readonly [Name in Capability]: readonly (keyof Capabilit
   instruments: ["search"],
   markets: ["view"],
   predictionMarkets: ["search"],
+  hiring: ["snapshot"],
 };
 
 /** A capability as a provider implements it: the same methods, answering the data alone (the router adds the rest). */

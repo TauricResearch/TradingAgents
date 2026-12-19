@@ -53,6 +53,28 @@ Sources:
 
 `-p` prints the same list after the answer, and with `--json` the closing `turn.completed` event carries it as `sources`.
 
+### Check a public hiring sample
+
+To include a particular public LinkedIn search as evidence, set both variables for the session.
+For example, a scheduled script can ask one question with:
+
+```sh
+TENSORUST_JOB_KEYWORDS='data analyst' TENSORUST_JOB_LOCATION='Berlin' \
+  tradingagents -p 'Use job_listings. Group roles by the listed employer and cite each dated posting.'
+```
+
+The tool is absent unless both values are nonempty, single-line strings of at most 100 characters.
+Only a tool call fetches the sample. The model decides when to call it, as with the other data tools.
+The tool sends the configured keywords and location to the public Tensorust research feed with the
+client name `tradingagents`. It accepts no model arguments and sends no conversation, account keys or
+holdings. Use public search terms. The resulting text can appear in model context and synced sessions.
+
+Each sample contains up to ten public listings and its observation time. The feed normally caches a
+sample for 15 minutes and can serve an earlier one during an outage. Match the actual employer and
+use the listing URL to spot repeats. Missing results do not establish a hiring pause. A sample cannot
+show hiring trends or total openings. No Tensorust key or purchase is needed. Your configured model's
+usual charges apply.
+
 ## One question
 
 `tradingagents -p "question"` answers one question and prints the answer; warnings and the time and tokens it took go to standard error. With `--json`, every event is printed as a JSON line instead, for programs and other agents.
