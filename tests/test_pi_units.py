@@ -32,6 +32,12 @@ def test_every_service_uses_repo_paths():
         assert sec["EnvironmentFile"] == "%h/TradingAgents/.env"
 
 
+def test_long_running_services_installable_at_boot():
+    for name in ("telegram", "ui"):
+        cp = load(f"tradingagents-{name}.service")
+        assert cp["Install"]["WantedBy"] == "default.target"
+
+
 def test_deploy_unit_and_timer():
     sec = load("tradingagents-deploy.service")["Service"]
     assert sec["Type"] == "oneshot"
