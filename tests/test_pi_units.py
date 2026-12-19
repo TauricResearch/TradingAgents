@@ -23,6 +23,8 @@ def test_telegram_and_ui():
     u = load("tradingagents-ui.service")["Service"]
     assert u["ExecStart"] == f"{BIN} ui --port 8700"
     assert u["Restart"] == "always"
+    for name in ("tradingagents-telegram.service", "tradingagents-ui.service"):
+        assert load(name)["Install"]["WantedBy"] == "default.target"
 
 
 def test_every_service_uses_repo_paths():

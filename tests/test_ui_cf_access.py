@@ -133,6 +133,29 @@ def test_fetch_raises():
     assert AccessVerifier(TEAM, AUD, boom, Clock()).verify(token(KEY)) is False
 
 
+def test_default_fetch_reads_team_certs_url(monkeypatch):
+    import io
+    import urllib.request
+
+    seen = []
+
+    class Resp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def fake_urlopen(url, timeout=None):
+        seen.append(url)
+        return Resp(json.dumps(dict(keys=[jwk(KEY, "k1")], public_cert={})).encode())
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    v = AccessVerifier(TEAM, AUD, now=Clock())
+    assert v.verify(token(KEY)) is True
+    assert seen == [f"https://{TEAM}.cloudflareaccess.com/cdn-cgi/access/certs"]
+
+
 def test_config_env_mapping(monkeypatch):
     for k in ("UI_ALLOWED_HOSTS", "CF_ACCESS_TEAM", "CF_ACCESS_AUD"):
         monkeypatch.delenv(f"TRADINGAGENTS_{k}", raising=False)
