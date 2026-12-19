@@ -7,7 +7,7 @@ import base64
 import json
 import time
 import urllib.request
-from typing import Callable
+from collections.abc import Callable
 
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
