@@ -10,3 +10,6 @@ EnvironmentFile=%h/TradingAgents/.env
 ExecStart=%h/TradingAgents/.venv/bin/tradingagents telegram
 Restart=on-failure
 RestartSec=10
+
+[Install]
+WantedBy=default.target

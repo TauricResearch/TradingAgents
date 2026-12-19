@@ -10,3 +10,6 @@ EnvironmentFile=%h/TradingAgents/.env
 ExecStart=%h/TradingAgents/.venv/bin/tradingagents ui --port 8700
 Restart=always
 RestartSec=5
+
+[Install]
+WantedBy=default.target
