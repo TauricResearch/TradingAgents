@@ -143,16 +143,22 @@ def test_script_header_and_defaults():  # AC-23
         assert default in text
 
 
-def test_default_state_dir_and_ta_dir(env):  # AC-23
-    # TA_DIR / TA_STATE_DIR unset: state dir defaults under HOME
-    env.commit()
+def test_default_ta_dir_and_state_dir(env):  # AC-23
+    # TA_DIR and TA_STATE_DIR unset: TA_DIR is the repo two levels above the
+    # script, the state dir defaults under HOME.
+    new = env.commit()
+    script = env.ta / "deploy" / "pi" / "deploy.sh"
+    script.parent.mkdir(parents=True)
+    shutil.copy(SCRIPT, script)
     cp = subprocess.run(
-        ["bash", str(SCRIPT)], capture_output=True, text=True, cwd=env.tmp,
+        ["bash", str(script)], capture_output=True, text=True, cwd=env.tmp,
         env={"PATH": f"{env.fakebin}:{os.environ['PATH']}", "HOME": str(env.home),
-             "TA_SETTLE_SECONDS": "0", "TA_DIR": str(env.ta),
-             "GIT_CONFIG_GLOBAL": "/dev/null"},
+             "TA_SETTLE_SECONDS": "0", "GIT_CONFIG_GLOBAL": "/dev/null"},
     )
     assert cp.returncode == 0, cp.stderr
+    assert env.head() == new
+    pip = env.called("pip install -e .")
+    assert pip and pip[0].endswith(f"(cwd={env.ta.resolve()})")
     assert (env.state / "deploy.log").exists()
 
 
