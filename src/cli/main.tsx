@@ -1,10 +1,4 @@
 #!/usr/bin/env node
-// Copyright 2026 Tauric Research
-// SPDX-License-Identifier: Apache-2.0
-/**
- * The command line. Commands that need no model (help, version, key) run without settings;
- * a question needs a configured model. Only the interactive session mounts the terminal UI.
- */
 import {
   limitFlags,
   loadSettings,
@@ -22,6 +16,13 @@ import {
   type RouteName,
   VERSION,
 } from "../contracts/index.js";
+// Copyright 2026 Tauric Research
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * The command line. Commands that need no model (help, version, key) run without settings;
+ * a question needs a configured model. Only the interactive session mounts the terminal UI.
+ */
+import { hiringSearch } from "../data/tensorust/provider.js";
 import {
   agentLimitProblems,
   type Catalog,
@@ -106,11 +107,12 @@ async function main(argv: string[]): Promise<number> {
   // A limit given on the command line that cannot be used stops the run before it starts.
   const given = resolveLimits(flags.layer);
   // The user's agents and skills beside the built-in ones.
+  const hiring = hiringSearch(process.env);
   const catalog: Catalog | undefined = await (async () => {
     try {
       return await loadCatalog(
         { agents: paths.agents, skills: paths.skills, shared: paths.sharedSkills },
-        dataToolNames(),
+        dataToolNames(Boolean(hiring)),
       );
     } catch {
       return undefined;
@@ -256,6 +258,7 @@ async function main(argv: string[]): Promise<number> {
       createEngine({
         model,
         limits: chosen.limits,
+        ...(hiring ? { hiring } : {}),
         ...(chosen.tauricKey ? { tauricKey: chosen.tauricKey } : {}),
         version: VERSION,
         contextWindow: context.window,

@@ -13,6 +13,7 @@
 export const REQUEST_MS = {
   tauric: 30_000,
   polymarket: 10_000,
+  tensorust: 30_000,
   /** Yahoo, every request including its cookie set-up and the answer's body. */
   yahoo: 30_000,
   /** The model server's model list, asked once for the context window. */

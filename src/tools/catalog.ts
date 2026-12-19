@@ -8,6 +8,7 @@ import { estimatesTool, ownershipTool, profileTool } from "./company.js";
 import { corporateActionsTool } from "./corporate-actions.js";
 import { correlationTool } from "./correlation.js";
 import { filingSectionTool, filingsTool } from "./filings.js";
+import { hiringTool } from "./hiring.js";
 import { indicatorsTool } from "./indicators.js";
 import { findInstrumentTool } from "./instruments.js";
 import { macroSeriesTool } from "./macro.js";
@@ -77,13 +78,15 @@ export const DATA_TOOLS: readonly DataToolEntry[] = [
 ];
 
 /** The names of the data tools, which agents may name. */
-export function dataToolNames(): string[] {
-  return DATA_TOOLS.map((entry) => entry.name);
+export function dataToolNames(withHiring = false): string[] {
+  return [...DATA_TOOLS.map((entry) => entry.name), ...(withHiring ? ["job_listings"] : [])];
 }
 
 /** The data tools made from `data`, each with the capability it reads. */
-export function dataTools(data: Capabilities, clock: Clock): [Capability, Tool][] {
-  return DATA_TOOLS.map((entry) => [entry.capability, entry.make(data, clock)]);
+export function dataTools(data: Capabilities, clock: Clock, withHiring = false): [Capability, Tool][] {
+  const tools: [Capability, Tool][] = DATA_TOOLS.map((entry) => [entry.capability, entry.make(data, clock)]);
+  if (withHiring) tools.push(["hiring", hiringTool(data.hiring)]);
+  return tools;
 }
 
 /** The compute tools: arithmetic and statistics over values and recorded results, read from no source. */
