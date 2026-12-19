@@ -1,0 +1,10 @@
+[Unit]
+Description=TradingAgents pull-based deploy
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/TradingAgents
+EnvironmentFile=%h/TradingAgents/.env
+ExecStart=%h/TradingAgents/deploy/pi/deploy.sh

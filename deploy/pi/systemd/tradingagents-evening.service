@@ -1,0 +1,10 @@
+[Unit]
+Description=TradingAgents evening routine
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/TradingAgents
+EnvironmentFile=%h/TradingAgents/.env
+ExecStart=%h/TradingAgents/.venv/bin/tradingagents evening

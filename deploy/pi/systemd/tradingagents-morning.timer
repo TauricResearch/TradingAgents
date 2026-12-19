@@ -1,0 +1,9 @@
+[Unit]
+Description=TradingAgents morning schedule
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 08:15:00 Asia/Ho_Chi_Minh
+Persistent=false
+
+[Install]
+WantedBy=timers.target
