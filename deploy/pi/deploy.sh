@@ -78,6 +78,8 @@ if [ -f "$BAD" ] && grep -qxF "$TARGET" "$BAD"; then
   exit 0
 fi
 
+build_ui() { (cd ui && npm ci && npm run build); }
+
 STEP=""
 step() { STEP="$1"; log "Bước: $1"; }
 
@@ -88,6 +90,7 @@ rollback() {
   {
     git checkout --detach "$OLD" \
       && .venv/bin/pip install -e . \
+      && { [ -z "$(git diff --name-only "$TARGET" "$OLD" -- ui/)" ] || build_ui; } \
       && systemctl --user restart "${UNITS[@]}"
   } 2>&1 | logpipe || rc=1
   notify "⚠️ Deploy commit ${TARGET:0:7} thất bại ở bước: ${failed}. Đã quay về ${OLD:0:7}."
@@ -114,8 +117,6 @@ check_units() {
     [ "$(systemctl --user is-active "$u")" = "active" ] || { echo "$u không active"; return 1; }
   done
 }
-
-build_ui() { (cd ui && npm ci && npm run build); }
 
 log "Deploy ${OLD:0:7} -> ${TARGET:0:7}"
 run_step "git checkout" git checkout --detach "$TARGET"
