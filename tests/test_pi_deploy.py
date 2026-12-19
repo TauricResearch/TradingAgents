@@ -80,7 +80,7 @@ class Env:
             # FAKE_NPM_FAIL_ON=ci|run fails only the first call of that subcommand
             if [ "$1" = "${FAKE_NPM_FAIL_ON:-}" ] && [ "$(grep -c "^npm $1 " "%s")" = 1 ]; then exit 1; fi
             exit 0
-        """ % self.calls)
+        """ % self.calls)  # noqa: UP031 - the shell text is full of ${...}, so no str.format
         # *_RC fails every call; *_FAIL_FIRST fails only the first call
         for name, var in (("pip", "PIP"), ("python", "PY"), ("tradingagents", "TA")):
             _fake(self.ta / ".venv" / "bin" / name, log + f"""

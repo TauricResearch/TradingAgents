@@ -173,12 +173,12 @@ def _series(statement: pd.DataFrame, names: tuple[str, ...], ids: tuple[str, ...
         for row_id in ids:
             rows = statement[statement["id"] == row_id].dropna(subset=["value"])
             if not rows.empty:
-                series = {str(p): float(v) for p, v in zip(rows["period"], rows["value"])}
+                series = {str(p): float(v) for p, v in zip(rows["period"], rows["value"], strict=True)}
                 return dict(sorted(series.items(), reverse=True))
     for name in names:
         rows = statement[statement["name"] == name].dropna(subset=["value"])
         if not rows.empty:
-            series = {str(p): float(v) for p, v in zip(rows["period"], rows["value"])}
+            series = {str(p): float(v) for p, v in zip(rows["period"], rows["value"], strict=True)}
             return dict(sorted(series.items(), reverse=True))
     return {}
 

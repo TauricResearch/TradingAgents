@@ -216,7 +216,7 @@ def priced(monkeypatch):
 
 # Real row labels, as the valuation reads them; one frame serves as both statements here.
 STATEMENT = _long([(p, "Net Profit After Tax", v) for p, v in
-                   zip(["2026-Q3", "2026-Q2", "2026-Q1", "2025-Q4", "2025-Q3"], [12, 11, 10, 9, 8])]
+                   zip(["2026-Q3", "2026-Q2", "2026-Q1", "2025-Q4", "2025-Q3"], [12, 11, 10, 9, 8], strict=True)]
                   + [("2026-Q3", "Owners Equity", 200), ("2026-Q2", "Owners Equity", 190)])
 
 

@@ -1,6 +1,5 @@
 """Tests for directory-based report writing."""
 import re
-from pathlib import Path
 
 
 def test_write_parts_dir_creates_structure(tmp_path):

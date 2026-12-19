@@ -12,7 +12,7 @@ Requires:
     pip install lookout-sdk[langchain]
 """
 from lookout import configure, log, observe, shutdown
-from lookout.langchain import LookoutCallbackHandler
+from lookout.langchain import LookoutCallbackHandler  # noqa: F401 - re-exported for callers, see Usage
 
 
 def run_with_lookout(graph, ticker: str, trade_date: str, **kwargs):

@@ -326,9 +326,9 @@ def test_replay_without_engine(client):
 
 @pytest.fixture
 def run_client(tmp_path, monkeypatch):
-    from tradingagents.ui.runner import CommandRunner
-
     from types import SimpleNamespace
+
+    from tradingagents.ui.runner import CommandRunner
     monkeypatch.setattr("tradingagents.daily.morning", lambda config, basket, book=None, **kw: SimpleNamespace(basket=basket, day="2026-11-12"))
     monkeypatch.setattr("tradingagents.daily.evening", lambda config, basket, book=None, **kw: SimpleNamespace(basket=basket, day="2026-11-12"))
     monkeypatch.setattr("tradingagents.daily.morning_parts", lambda r: [])

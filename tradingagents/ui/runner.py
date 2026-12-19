@@ -54,10 +54,8 @@ class _DequeHandler(logging.Handler):
         self._buf = buf
 
     def emit(self, record: logging.LogRecord) -> None:
-        try:
+        with contextlib.suppress(Exception):
             self._buf.append(_ANSI_RE.sub("", self.format(record)))
-        except Exception:
-            pass
 
 
 class CommandRunner:
@@ -126,9 +124,9 @@ class CommandRunner:
         newest = None
         for f in p.iterdir():
             is_report = (f.is_file() and f.suffix == ".md") or (f.is_dir() and (f / "_index.md").exists())
-            if is_report and f.stat().st_mtime >= start_time:
-                if newest is None or f.stat().st_mtime > newest.stat().st_mtime:
-                    newest = f
+            if is_report and f.stat().st_mtime >= start_time and (
+                    newest is None or f.stat().st_mtime > newest.stat().st_mtime):
+                newest = f
         return newest.name if newest else None
 
     def _heartbeat(self, interval: int = 30) -> None:

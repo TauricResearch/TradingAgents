@@ -299,8 +299,8 @@ def create_app(config: dict, basket: str = "VN30", loop=None, now: Callable = ra
 
     @app.post("/api/login/tcbs")
     async def login_tcbs(request: Request):
-        from tradingagents.dataflows.vendors import tcbs
         from tradingagents.dataflows.errors import VendorNotConfiguredError, VendorUnavailableError
+        from tradingagents.dataflows.vendors import tcbs
         body = await request.json() if await request.body() else {}
         otp = (body.get("otp") or "").strip()
         if not otp:

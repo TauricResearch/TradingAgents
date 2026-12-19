@@ -202,7 +202,7 @@ def run(basket: str = "VN30", start: str = "2025-01-01", end: str | None = None,
         for horizon in HORIZONS:
             ranked = [r for r in rows if r.get(horizon) is not None]
             ranked.sort(key=lambda r: -r[horizon])
-            for group, chosen, target in (("top", ranked[:top], picks), ("bottom", ranked[-top:][::-1], bottoms)):
+            for _group, chosen, target in (("top", ranked[:top], picks), ("bottom", ranked[-top:][::-1], bottoms)):
                 for rank, row in enumerate(chosen, start=1):
                     pick = Pick(date=date, horizon=horizon, rank=rank, symbol=row["symbol"], score=row[horizon])
                     bars = data[row["symbol"]].get("bars")

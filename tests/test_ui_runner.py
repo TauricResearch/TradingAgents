@@ -143,7 +143,7 @@ def test_morning_captures_log(monkeypatch):
     _wait(r)
     log = r.log()
     assert log["total"] >= 2
-    assert any("loading world markets" in l for l in log["lines"])
+    assert any("loading world markets" in line for line in log["lines"])
 
 
 def test_log_when_idle():

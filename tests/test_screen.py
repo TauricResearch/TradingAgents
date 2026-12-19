@@ -27,10 +27,10 @@ def _statement(rows):
 
 INCOME = _statement([(f"20{y}-Q{q}", "Profit After Tax for Shareholders of Parent Company", v)
                      for (y, q), v in zip([(26, 2), (26, 1), (25, 4), (25, 3), (25, 2), (25, 1), (24, 4), (24, 3)],
-                                          [12, 11, 10, 9, 10, 8, 8, 7])]
+                                          [12, 11, 10, 9, 10, 8, 8, 7], strict=True)]
                     + [(f"20{y}-Q{q}", "Net Revenue", v)
                        for (y, q), v in zip([(26, 2), (26, 1), (25, 4), (25, 3), (25, 2), (25, 1), (24, 4), (24, 3)],
-                                            [100, 95, 90, 88, 80, 78, 75, 70])])
+                                            [100, 95, 90, 88, 80, 78, 75, 70], strict=True)])
 BALANCE = _statement([("2026-Q2", "Owners Equity", 200.0), ("2026-Q1", "Owners Equity", 190.0)])
 
 

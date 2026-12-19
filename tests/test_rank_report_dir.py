@@ -1,10 +1,9 @@
 """Tests for rank.write_report directory output and per-ticker card splits."""
-from pathlib import Path
 
 
 def test_report_parts_cards_per_ticker():
     """report_parts section III has per-ticker entries, not one 'All listings' block."""
-    from tradingagents.rank import report_parts, Ranking, Card
+    from tradingagents.rank import Card, Ranking, report_parts
 
     cards = {
         "TCB": Card(symbol="TCB", verdict="candidate", conviction=4, thesis="strong",
@@ -24,14 +23,14 @@ def test_report_parts_cards_per_ticker():
     assert len(entries) >= 2
     symbols = [agent for agent, _fn, _text in entries]
     assert "TCB" in symbols and "HDB" in symbols
-    for agent, fn, text in entries:
+    for agent, fn, _text in entries:
         if agent in ("TCB", "HDB"):
             assert fn == f"{agent}.md"
 
 
 def test_rank_write_report_creates_dir(tmp_path):
     """rank.write_report creates a directory, not a .md file."""
-    from tradingagents.rank import write_report, Ranking, Card
+    from tradingagents.rank import Card, Ranking, write_report
 
     cards = {"TCB": Card(symbol="TCB", verdict="candidate", conviction=4, thesis="t",
                           strengths=["s1"], risks=["r1"], catalysts=["c1"])}
