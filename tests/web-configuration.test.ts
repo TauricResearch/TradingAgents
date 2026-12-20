@@ -5,6 +5,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
+import { z } from "zod";
 import { resolvePaths } from "../src/config/paths.js";
 import type { ModelConnection } from "../src/contracts/settings.js";
 import { DashboardConfiguration } from "../src/web/configuration.js";
@@ -199,7 +200,9 @@ test("configuration HTTP validates writes and applies saved models to queued job
       headers: { "content-type": "application/json", ...headers },
       body: JSON.stringify(body),
     });
-  const initial = await (await fetch(`${dashboard.url}/api/config`)).json();
+  const initial = z
+    .object({ editor: z.object({ connection: z.looseObject({ model: z.string() }) }) })
+    .parse(await (await fetch(`${dashboard.url}/api/config`)).json());
   assert.equal(initial.editor.connection.model, "fixture-a");
   assert.equal((await put("/api/config", connection, { origin: "https://example.test" })).status, 403);
   assert.equal((await put("/api/config", connection, { "content-type": "text/plain" })).status, 415);

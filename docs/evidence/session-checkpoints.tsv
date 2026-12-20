@@ -1,0 +1,9 @@
+utc	event	model	effort	activity_summary
+2026-12-10T17:35:52.788Z	task_complete	gpt-6.1-sol	low	Recovered Indian-market migration handoff
+2026-12-10T18:05:34.902Z	task_complete	gpt-6.1-sol	medium	ETF, IPO disclosure and committee commits
+2026-12-12T10:08:06.623Z	task_complete	gpt-6.1-sol	medium	Dashboard implementation plan
+2026-12-12T16:15:12.118Z	task_complete	gpt-6.1-sol	medium	IPOWatch markup repair and 67 passing tests
+2026-12-13T06:32:09.080Z	task_complete	gpt-6.1-sol	medium	Published fork release
+2026-12-13T07:04:42.913Z	task_complete	gpt-6.1-sol	medium	Report exports, 80 passing tests and live-model limitations
+2026-12-13T08:22:42.175Z	task_complete	gpt-6.1-sol	medium	Provider editor, 84 passing tests and CI
+2026-12-20T17:44:53.182Z	turn_context	gpt-6.2-astra	high	Submission audit and test automation

@@ -1,6 +1,6 @@
 {
   "name": "tradingagents",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "private": true,
   "description": "TradingAgents: Towards Agentic Finance Research",
   "license": "Apache-2.0",
@@ -15,6 +15,7 @@
     "dist"
   ],
   "scripts": {
+    "test": "tsc -p tsconfig.test.json && node --test \".test-build/tests/*.test.js\"",
     "ci:install": "npm ci --ignore-scripts && node node_modules/bun/install.js",
     "build": "tsc -p tsconfig.build.json && node scripts/build-web.mjs",
     "web": "node dist/cli/main.js web",

@@ -3,6 +3,7 @@ import { promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { z } from "zod";
 import type { EventEnvelope } from "../src/contracts/index.js";
 import { DEFAULT_LIMITS } from "../src/contracts/limits.js";
 import { newSessionId } from "../src/engine/engine.js";
@@ -106,10 +107,14 @@ test("saved-session HTTP browsing paginates and validates reads without starting
     await dashboard.close();
     await fs.rm(home, { recursive: true, force: true });
   });
-  const first = await (await fetch(`${dashboard.url}/api/sessions?limit=1`)).json();
+  const page = z.object({
+    sessions: z.array(z.object({ id: z.string() })),
+    nextOffset: z.number().nullable(),
+  });
+  const first = page.parse(await (await fetch(`${dashboard.url}/api/sessions?limit=1`)).json());
   assert.equal(first.sessions.length, 1);
   assert.equal(first.nextOffset, 1);
-  const second = await (await fetch(`${dashboard.url}/api/sessions?offset=1&limit=2`)).json();
+  const second = page.parse(await (await fetch(`${dashboard.url}/api/sessions?offset=1&limit=2`)).json());
   assert.equal(second.sessions.length, 2);
   assert.equal(second.nextOffset, null);
   assert.equal(new Set([...first.sessions, ...second.sessions].map((row) => row.id)).size, 3);

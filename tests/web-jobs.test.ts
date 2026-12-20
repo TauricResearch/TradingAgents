@@ -4,6 +4,7 @@ import { promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { z } from "zod";
 import type { EventEnvelope } from "../src/contracts/index.js";
 import type { ResearchContext } from "../src/contracts/jobs.js";
 import { DEFAULT_LIMITS } from "../src/contracts/limits.js";
@@ -331,7 +332,8 @@ test("research HTTP streams reconnectable snapshots and survives tab disconnect"
   assert.equal((await post("{}", { origin: "https://example.test" })).status, 403);
   const response = await post(JSON.stringify({ question: "Research", idempotencyKey: "job" }));
   assert.equal(response.status, 202);
-  const job = await response.json();
+  const jobIdentity = z.object({ id: z.string().uuid() });
+  const job = jobIdentity.parse(await response.json());
   await until(() => fixture.finish.length === 1);
   assert.equal((await fetch(`${dashboard.url}/api/jobs/${job.id}/report`)).status, 409);
   const stream = await fetch(`${dashboard.url}/api/jobs/${job.id}/events`);
@@ -374,12 +376,16 @@ test("research HTTP streams reconnectable snapshots and survives tab disconnect"
     400,
   );
   assert.equal((await fetch(`${dashboard.url}/api/jobs/${randomUUID()}`)).status, 404);
-  const running = await (
-    await post(JSON.stringify({ question: "Shutdown running", idempotencyKey: "shutdown-running" }))
-  ).json();
-  const queued = await (
-    await post(JSON.stringify({ question: "Shutdown queued", idempotencyKey: "shutdown-queued" }))
-  ).json();
+  const running = jobIdentity.parse(
+    await (
+      await post(JSON.stringify({ question: "Shutdown running", idempotencyKey: "shutdown-running" }))
+    ).json(),
+  );
+  const queued = jobIdentity.parse(
+    await (
+      await post(JSON.stringify({ question: "Shutdown queued", idempotencyKey: "shutdown-queued" }))
+    ).json(),
+  );
   await until(() => fixture.finish.length === 2);
   const shutdownStream = await fetch(`${dashboard.url}/api/jobs/${running.id}/events`);
   const shutdownReader = shutdownStream.body?.getReader();

@@ -29,6 +29,7 @@ test("Indian profiles preserve consolidated values, units and standalone backfil
   });
   const { capabilities } = route({ screener });
   const tool = profileTool(capabilities.profiles);
+  assert.ok(tool.kind === "data");
   const result = await tool.run(tool.input.parse({ symbol: "M&M.NS" }), {
     signal: new AbortController().signal,
   });

@@ -1,6 +1,7 @@
 node_modules/
 dist/
 coverage/
+.test-build/
 *.log
 .env
 dist-bin/
