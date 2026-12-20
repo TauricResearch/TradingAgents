@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.3 (2026-12-21)
+
+- Preview a saved research job and download its report as HTML or Markdown, including sources and partial-run notices.
+- Configure the dashboard model, provider and credentials locally. Queued jobs use the settings in effect when they start.
+- Run the offline Node test suite with `npm test`. Branch builds now run the suite before packaging.
+- Update cross-spawn to 7.1.2 and include the fork's setup guide and Codex evidence.
+
 ## 1.0.2 (2026-12-04)
 
 ### Fixed

@@ -15,6 +15,7 @@ test("search encodes a literal scheme name and distinguishes no matches from ser
     }),
   });
   const tool = fundSearchTool(capabilities.mutualFunds);
+  assert.ok(tool.kind === "data");
   const input = tool.input.parse({ query: " A&B " });
   assert.deepEqual((await tool.run(input, { signal: new AbortController().signal })).payload.matches, []);
   status = 503;
@@ -39,6 +40,7 @@ test("historical fund details use only published NAV rows through the requested 
   });
   const { capabilities } = route({ mfapi: provider });
   const tool = fundDetailsTool(capabilities.mutualFunds);
+  assert.ok(tool.kind === "data");
   const { payload, provenance } = await tool.run(
     tool.input.parse({ scheme: "Fund Direct", as_of: "2026-01-22" }),
     { signal: new AbortController().signal },
@@ -49,6 +51,6 @@ test("historical fund details use only published NAV rows through the requested 
   assert.equal(payload.returns_cagr["1Y"], null);
   assert.equal(payload.nav_series.length, 22);
   assert.equal(payload.expense_ratio, null);
-  assert.equal(payload.provenance.latest_nav.status, "available");
-  assert.equal(payload.provenance.return_1Y.status, "missing");
+  assert.equal(payload.provenance.latest_nav?.status, "available");
+  assert.equal(payload.provenance.return_1Y?.status, "missing");
 });

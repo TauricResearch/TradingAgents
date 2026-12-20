@@ -1,64 +1,39 @@
-<p align="center">
-  <a href="https://tauric.ai/">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="assets/tauric-logo-dark.svg">
-      <img src="assets/tauric-logo.svg" alt="Tauric Research" width="60%">
-    </picture>
-  </a>
-</p>
+# Tradex Agent | Indian market research dashboard
 
-<p align="center">
-  <a href="https://arxiv.org/abs/2412.20138"><img alt="arXiv" src="https://img.shields.io/badge/arXiv-2412.20138-B31B1B?logo=arxiv"/></a>
-  <a href="https://x.com/TauricResearch"><img alt="X" src="https://img.shields.io/badge/X-TauricResearch-white?logo=x&amp;logoColor=white"/></a>
-  <a href="https://github.com/TauricResearch/"><img alt="GitHub" src="https://img.shields.io/badge/GitHub-TauricResearch-14C290?logo=github&amp;logoColor=white"/></a>
-  <a href="https://www.youtube.com/@TauricResearch"><img alt="YouTube" src="https://img.shields.io/badge/YouTube-TauricResearch-FF0000?logo=youtube&amp;logoColor=white"/></a>
-  <a href="https://tauric.ai/"><img alt="Website" src="https://img.shields.io/badge/Website-tauric.ai-14C290?logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjIiPjxjaXJjbGUgY3g9IjEyIiBjeT0iMTIiIHI9IjEwIi8+PHBhdGggZD0iTTIgMTJoMjBNMTIgMmExNSAxNSAwIDAgMSAwIDIwTTEyIDJhMTUgMTUgMCAwIDAgMCAyMCIvPjwvc3ZnPg=="/></a>
-</p>
+An Indian-market researcher often has to reconcile a company name, two exchange listings, a fund scheme code and an IPO disclosure across different sites. Tradex Agent brings those lookups into a local dashboard. Select a venue, inspect the dated evidence, then ask a configured model a follow-up question and export the result with its sources. A mismatched or stale quote cannot verify an IPO listing.
 
-<p align="center">
-  <a href="https://tauric.ai/"><img alt="TradingAgents #1 Repository of the Day" src="https://trendshift.io/api/badge/repositories/16192" width="250" height="55"/></a>
-</p>
+**For judges** | [Codex evidence pack](CODEX_EVIDENCE_PACK.md) | [Agent guide](AGENTS.md) | [Downloadable release](https://github.com/namanthapliyal/TradingAgents/releases/latest) | [Open local deployment after startup](http://127.0.0.1:8000)
 
-<p align="center">
-  <a href="https://tauricresearch.github.io/TradingAgents/">English</a> |
-  <a href="https://tauricresearch.github.io/TradingAgents/de/">Deutsch</a> |
-  <a href="https://tauricresearch.github.io/TradingAgents/es/">Español</a> |
-  <a href="https://tauricresearch.github.io/TradingAgents/fr/">français</a> |
-  <a href="https://tauricresearch.github.io/TradingAgents/ja/">日本語</a> |
-  <a href="https://tauricresearch.github.io/TradingAgents/ko/">한국어</a> |
-  <a href="https://tauricresearch.github.io/TradingAgents/pt/">Português</a> |
-  <a href="https://tauricresearch.github.io/TradingAgents/ru/">Русский</a> |
-  <a href="https://tauricresearch.github.io/TradingAgents/zh/">中文</a>
-</p>
+The dashboard runs on the evaluator's machine. Version 1.0.3 includes report downloads and the provider editor. This project extends [Tauric Research's TradingAgents](https://github.com/TauricResearch/TradingAgents).
 
-<h1 align="center">TradingAgents: Towards Agentic Finance Research</h1>
+## Run from a fresh clone
 
-<p align="center">
-  <img src="assets/demo.gif" alt="TradingAgents researching a question in the terminal" width="100%">
-</p>
+Use Git, a current Node 22 LTS patch or newer, and npm. Run these commands in one terminal.
 
-## Quick start
-
-**1. Get an API key**
-
-- Sign up at [Tauric Research](https://tauric.ai/signup).
-- Create your [Tauric API key](https://tauric.ai/settings/api-keys).
-
-**2. Install**
-
-```bash
-curl -fsSL https://tauric.ai/tradingagents/install.sh | sh
+```sh
+git clone https://github.com/namanthapliyal/TradingAgents.git
+cd TradingAgents
+npm run ci:install
+npm run build
+npm run web
 ```
 
-Or with npm: `npm i -g @tauric/tradingagents`
+Open [the dashboard](http://127.0.0.1:8000). For a quick walkthrough, open **Mutual funds**, search for a scheme, then inspect its NAV date and chart. This path needs internet access to the data provider. For an offline check, run `npm test` on the submission revision. For generated research, select a provider and model in **Configuration**, save the connection and supply the provider credential if required. The app can also use a running Ollama instance. See [configuration](docs/configuration.md) and the [optional environment template](.env.example).
 
-**3. Run**
-
-```bash
-tradingagents
+```mermaid
+flowchart LR
+    Browser[React dashboard] --> HTTP[Loopback HTTP API]
+    HTTP --> Data[Market data router]
+    HTTP --> Queue[Research job queue]
+    Queue --> Engine[Session and agent loop]
+    CLI[Terminal] --> Engine
+    Engine --> Models[Hosted models or Ollama]
+    Engine --> Tools[Research tools]
+    Tools --> Data
+    Data --> Sources[Exchange feeds, MFAPI, Yahoo and other sources]
+    Engine --> Store[Local sessions]
+    Queue --> Reports[Saved jobs and HTML or Markdown reports]
 ```
-
-Start your agentic finance research with Tauric!
 
 ## Models
 
@@ -74,8 +49,8 @@ With another provider, `/login` adds a Tauric API key for filings, statements an
 
 ## Usage
 
-Type a question and press Enter. Every figure in the answer is marked with its source, and a numbered list of
-sources follows.
+Type a question and press Enter. Follow the numbered sources to check the answer. Dashboard reports show a
+warning when a run records no citations and retain the status of partial runs.
 
 | Command   | Does                                                             |
 | --------- | ---------------------------------------------------------------- |

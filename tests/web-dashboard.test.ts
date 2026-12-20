@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { z } from "zod";
 import { misuseOf, parse } from "../src/cli/args.js";
 import type { Settings } from "../src/config/settings.js";
 import { DEFAULT_LIMITS } from "../src/contracts/limits.js";
@@ -146,7 +147,7 @@ test("ETF and IPO HTTP routes reject invalid queries and expose provider outages
   for (const path of ["/api/etfs", "/api/ipos", "/api/ipos/details?query=Example"]) {
     const response = await fetch(dashboard.url + path);
     assert.equal(response.status, 200);
-    assert.equal((await response.json()).status, "unavailable");
+    assert.equal(z.object({ status: z.string() }).parse(await response.json()).status, "unavailable");
   }
   for (const path of [
     "/api/etfs?extra=1",
@@ -365,10 +366,9 @@ test("dashboard startup reports a busy port and rejects remote binding or missin
   const service = createDashboardService(settings, { providers: {}, clock });
   const first = await startDashboard(service, { port: 0, assets });
   context.after(() => first.close());
-  await assert.rejects(
-    startDashboard(service, { port: Number(new URL(first.url).port), assets }),
-    /EADDRINUSE/,
-  );
+  await assert.rejects(startDashboard(service, { port: Number(new URL(first.url).port), assets }), {
+    code: "EADDRINUSE",
+  });
   await assert.rejects(startDashboard(service, { host: "0.0.0.0", assets }), /loopback/);
   await assert.rejects(startDashboard(service, { assets: {} }), /assets are missing/);
 });

@@ -5,6 +5,19 @@ import type { VersionNotes } from "./whats-new.js";
 
 export const CHANGELOG: readonly VersionNotes[] = [
   {
+    "version": "1.0.3",
+    "sections": [
+      {
+        "items": [
+          "Preview a saved research job and download its report as HTML or Markdown, including sources and partial-run notices.",
+          "Configure the dashboard model, provider and credentials locally. Queued jobs use the settings in effect when they start.",
+          "Run the offline Node test suite with `npm test`. Branch builds now run the suite before packaging.",
+          "Update cross-spawn to 7.1.2 and include the fork's setup guide and Codex evidence."
+        ]
+      }
+    ]
+  },
+  {
     "version": "1.0.2",
     "sections": [
       {

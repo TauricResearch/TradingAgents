@@ -45,6 +45,7 @@ test("send NSE and BSE quotes to Yahoo on the matching venue", async () => {
   });
   const { capabilities } = route({ yahoo });
   const tool = quoteTool(capabilities.quotes);
+  assert.ok(tool.kind === "data");
   const answer = await tool.run(tool.input.parse({ symbols: ["RELIANCE.NS", "500325.BO"] }), {
     signal: new AbortController().signal,
   });
