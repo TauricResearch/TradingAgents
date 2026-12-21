@@ -41,6 +41,10 @@ The row under the input shows the mode (auto in green, plan in amber), the model
 
 In auto mode, the default, the agent decides how deep to go and which of its agents to ask. In plan mode it first replies with a research plan: what it will look at, which agents and skills it will use, and what the answer will cover. When a plan is ready, it asks in place of the input whether to run it: Run it runs the plan as it stands and switches the session to auto mode, and a change typed on the last row is answered with a revised plan, offered the same way. Esc leaves it for the input. Shift+Tab switches the mode for the next question; a resumed session goes on in the mode its last question was asked in, with a plan that was ready still offered.
 
+### Human-in-the-loop
+
+With `TRADINGAGENTS_HITL=on` (or `"hitl": true` in `config.json`), each round of tool calls pauses before it runs and asks whether to run the calls. Reject turns every call of the round into a refusal the model reads, so the run goes on without them and the decision stays in the session. Off by default: without the setting, runs stay fully automatic. See [configuration](configuration.md).
+
 ## Sources
 
 An answer marks each figure with the result it comes from, numbered in the order they appear: `[1]`, `[2]`. A list of sources follows the answer, one line each: the tool, what it was asked, where the data came from and its date.

@@ -27,7 +27,8 @@ A complete `config.json`:
     }
   },
   "limits": { "question": { "time": "20m" } },
-  "sync": "on"
+  "sync": "on",
+  "hitl": false
 }
 ```
 
@@ -39,6 +40,7 @@ A complete `config.json`:
 | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `DEEPSEEK_API_KEY`, `OPENROUTER_API_KEY` | a provider's key (see [models](models.md))                                         |
 | `TAURIC_API_KEY`                                                                                  | the Tauric API key                                                                 |
 | `TRADINGAGENTS_SYNC`                                                                              | `on` or `off`, over the setting in `config.json`                                   |
+| `TRADINGAGENTS_HITL`                                                                              | `on` to pause before each tool round for human review (off by default)             |
 | `TRADINGAGENTS_HOME`                                                                              | one directory for configuration and data                                           |
 | `TRADINGAGENTS_NO_UPDATE_CHECK`                                                                   | any non-empty value turns off the check for a newer release                        |
 

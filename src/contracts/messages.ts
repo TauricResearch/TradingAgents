@@ -216,6 +216,10 @@ event odds from Polymarket; the rest is not available.
   "app.runPlan": () => "Carry out the plan.",
   "app.resumeHint": ({ app, id }: { app: string; id: string }) =>
     `Resume this session: ${app} --resume ${id}`,
+  "app.hitlAsk": ({ calls }: { calls: string }) => `Run these tool calls? ${calls}`,
+  "app.hitlRun": () => "Run them",
+  "app.hitlReject": () => "Reject",
+  "app.hitlRejectNote": () => "the model is told and continues without them",
   "app.unknownCommand": ({ name }: { name: string }) => `/${name} is not a command; /help lists them`,
   "app.afterThisAnswer": ({ name }: { name: string }) => `/${name} can run after this answer`,
   "app.noCommand": () => "no command matches",
@@ -455,6 +459,9 @@ event odds from Polymarket; the rest is not available.
   "run.answerCut": () => "The answer was cut at the model's output limit.",
   "run.retrying": ({ reason }: { reason: string }) => `The model did not answer (${reason}); trying again.`,
   "run.cancelled": () => "Cancelled.",
+  "run.hitlPending": () => "Waiting for reviewer approval before running the next tool calls.",
+  "run.hitlRejected": ({ count }: { count: number }) =>
+    count === 1 ? "Reviewer rejected 1 tool call." : `Reviewer rejected ${count} tool calls.`,
   "run.memoryHeld": ({ name }: { name: string }) => `${name} is held by another process`,
   "model.streamUnfinished": () => "the stream ended without a finish",
   "signin.yourAccount": () => "your ChatGPT account",

@@ -33,6 +33,7 @@ export const NOTICE = {
   answerEmpty: "answer_empty",
   capabilityUnavailable: "capability_unavailable",
   contextElided: "context_elided",
+  hitlPending: "hitl_pending",
   memoryFailed: "memory_failed",
   modelRetry: "model_retry",
 } as const;
@@ -194,6 +195,12 @@ const eventSchemas = [
     preview: previewSchema.optional(),
   }),
   z.object({ type: z.literal("tool.failed"), call: id, error: errorInfo }),
+  // human-in-the-loop: a review gate pauses the run before the calls it names are executed
+  z.object({
+    type: z.literal("hitl.review"),
+    step: z.number().int().nonnegative(),
+    calls: z.array(z.object({ name: z.string(), args: z.unknown() })),
+  }),
   // compaction: earlier turns summarized before the question, ended by exactly one of completed or failed
   // (a cancelled turn ends it with turn.cancelled)
   z.object({ type: z.literal("compaction.started"), turns: z.number().int().positive() }),

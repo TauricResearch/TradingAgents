@@ -10,7 +10,13 @@
 import { v7 } from "uuid";
 import type { AgentFile } from "../agents/agent-file.js";
 import { requestChars } from "../agents/budget.js";
-import { type AgentOutcome, type AgentSpec, cacheKeyOf, runAgent } from "../agents/index.js";
+import {
+  type AgentOutcome,
+  type AgentSpec,
+  cacheKeyOf,
+  type HITLDecision,
+  runAgent,
+} from "../agents/index.js";
 import { ASKING, modeGuidance, NO_ONE_TO_ASK } from "../agents/prompts.js";
 import {
   APP_NAME,
@@ -68,6 +74,11 @@ export type EngineOptions = {
   evidence?: EvidenceStore;
   /** Whether a person is there to answer the main agent's questions (the terminal UI); not unless set. */
   asks?: boolean;
+  /**
+   * Human-in-the-loop review: when set, each round of tool calls pauses and this decides whether to
+   * approve or reject it. Unset (the default), the run stays fully automatic.
+   */
+  hitl?: (calls: readonly { name: string; args: unknown }[]) => HITLDecision | Promise<HITLDecision>;
 };
 
 /** What a resumed session continues from: its conversation and its counters. */
@@ -385,6 +396,7 @@ export class Engine {
                 evidence: (step, signal) => this.evidence.scope(turn, run, step, signal),
                 clock: this.options.now ?? (() => new Date()),
                 cacheKey: cacheKeyOf(this.session),
+                ...(this.options.hitl ? { review: this.options.hitl } : {}),
               },
               this.history,
             );
