@@ -91,6 +91,8 @@ export type Settings = {
   sync: boolean;
   /** Whether sync was set at all (on or off); until it is, an interactive run asks. */
   syncAsked: boolean;
+  /** Human-in-the-loop review of tool calls: on when the environment or config.json asks for it. */
+  hitl: boolean;
   /** Every key found, whichever one is used: the credentials the app holds, scrubbed from model errors. */
   keys: string[];
   /** Where each key used was found: its environment variable, or "stored" (no values). */
@@ -267,6 +269,9 @@ export async function loadSettings(
   }
   const sync = syncSetting === "on";
   const syncAsked = syncFromEnv || file.sync === "on" || file.sync === "off";
+  // Human-in-the-loop review: the environment variable decides when set, else config.json.
+  const hitlValue = env[ENV.hitl] !== undefined ? env[ENV.hitl] : file.hitl;
+  const hitl = hitlValue === true || hitlValue === "on" || hitlValue === "1" || hitlValue === "true";
   // Every key found, also those another one shadows.
   const keys = [
     ...new Set(
@@ -303,6 +308,7 @@ export async function loadSettings(
     ...(tauricKey ? { tauricKey } : {}),
     sync,
     syncAsked,
+    hitl,
     keys,
     keyFrom,
     limits: resolved.limits,
@@ -353,6 +359,7 @@ async function readConfigFile(
   sync?: unknown;
   limits?: unknown;
   reasoning?: unknown;
+  hitl?: unknown;
   modelNamed?: boolean;
 }> {
   let text: string;
@@ -375,12 +382,14 @@ async function readConfigFile(
     sync?: unknown;
     limits?: unknown;
     reasoning?: unknown;
+    hitl?: unknown;
     modelNamed?: boolean;
   } = {
     ...(json.reasoning === undefined ? {} : { reasoning: json.reasoning }),
     ...(model === undefined ? {} : { modelNamed: true }),
     ...(json.sync === undefined ? {} : { sync: json.sync }),
     ...(json.limits === undefined ? {} : { limits: json.limits }),
+    ...(json.hitl === undefined ? {} : { hitl: json.hitl }),
   };
   if (typeof model === "string") {
     const choice = parseChoice(model, (problem) =>

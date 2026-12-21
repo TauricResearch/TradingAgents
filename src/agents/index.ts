@@ -5,5 +5,6 @@ export {
   type AgentSpec,
   type Caps,
   cacheKeyOf,
+  type HITLDecision,
   runAgent,
 } from "./loop.js";

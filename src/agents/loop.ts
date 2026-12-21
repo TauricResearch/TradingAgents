@@ -87,7 +87,15 @@ type AgentDeps = {
   clock?: Clock;
   /** Sent with each of the run's requests, so the provider can serve the repeated prefix from its cache. */
   cacheKey?: string;
+  /**
+   * Human-in-the-loop review: when set, a round that calls tools pauses before the calls run and waits
+   * for `review` to approve or reject them. Unset (the default), the run stays fully automatic.
+   */
+  review?: (calls: readonly { name: string; args: unknown }[]) => HITLDecision | Promise<HITLDecision>;
 };
+
+/** What a person decided when a human-in-the-loop review paused the run. */
+export type HITLDecision = { action: "approve" } | { action: "reject"; reason?: string };
 
 export type AgentOutcome = {
   status: "completed" | "capped" | "cancelled" | "failed";
@@ -342,6 +350,33 @@ export async function runAgent(
         role: "assistant",
         parts: result.parts,
       });
+      // Human-in-the-loop: before the calls run, the person reviews them; a rejection turns each call
+      // into a refusal the model reads, so the run continues with the person's decision on record.
+      let rejected: string | undefined;
+      if (deps.review) {
+        const calls = result.calls.map((call) => ({ name: call.name, args: call.args }));
+        deps.emit({ type: "hitl.review", step, calls });
+        deps.emit({
+          type: "notice",
+          level: "info",
+          code: NOTICE.hitlPending,
+          text: message("run.hitlPending"),
+        });
+        const decision = await deps.review(calls);
+        if (decision.action === "reject") {
+          rejected = decision.reason ?? "the reviewer rejected these calls";
+          deps.emit({
+            type: "notice",
+            level: "warn",
+            code: NOTICE.hitlPending,
+            text: message("run.hitlRejected", { count: calls.length }),
+          });
+        }
+      }
+      if (rejected !== undefined) {
+        messages.push({ role: "tool", results: refusalResults(result.calls, rejected) });
+        continue;
+      }
       const { results, ends } = await runCalls(result.calls, new Set(spec.tools), work, deps, step, final);
       messages.push({ role: "tool", results });
       if (deps.signal.aborted) return end("cancelled", "");
@@ -625,4 +660,14 @@ function mergeReplay(earlier: Replay | undefined, later: Replay): Replay {
   const merged: Replay = { ...earlier };
   for (const [provider, data] of Object.entries(later)) merged[provider] = { ...merged[provider], ...data };
   return merged;
+}
+
+/** The result of each call a person rejected: recorded as an error the model reads, nothing run. */
+function refusalResults(calls: readonly ToolCall[], reason: string): ToolOutcome[] {
+  return calls.map((call) => ({
+    callId: call.callId,
+    name: call.name,
+    output: `Not run: ${reason}. Do not retry this call; continue without it.`,
+    isError: true,
+  }));
 }

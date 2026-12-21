@@ -6,7 +6,7 @@
  */
 
 import { BUILT_IN, builtinCatalog, type Catalog, matchTools, withSkills } from "../agents/catalog.js";
-import type { AgentSpec } from "../agents/index.js";
+import type { AgentSpec, HITLDecision } from "../agents/index.js";
 import { mainPrompt } from "../agents/prompts.js";
 
 import {
@@ -69,6 +69,11 @@ type EngineSettings = {
   catalog?: Catalog;
   /** Whether a person is there to answer the main agent's questions (the terminal UI). */
   asks?: boolean;
+  /**
+   * Human-in-the-loop review: when set, each round of tool calls pauses and this decides whether to
+   * approve or reject it. Unset (the default), the run stays fully automatic.
+   */
+  hitl?: (calls: readonly { name: string; args: unknown }[]) => HITLDecision | Promise<HITLDecision>;
 };
 
 /**
@@ -242,6 +247,7 @@ export function createEngine(settings: EngineSettings): Engine {
     now: clock,
     summarySampling: { ...sampling.plain, thinking: false },
     ...(settings.asks ? { asks: true } : {}),
+    ...(settings.hitl ? { hitl: settings.hitl } : {}),
     ...(settings.dataDir
       ? {
           memory: new Memory(settings.dataDir, {

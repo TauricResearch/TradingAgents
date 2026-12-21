@@ -21,6 +21,8 @@ export const ENV = {
   sync: envName("SYNC"),
   /** Set to anything: no check for a newer release. */
   noUpdateCheck: envName("NO_UPDATE_CHECK"),
+  /** Set to anything: pause before each round of tool calls and ask a person to approve or reject them. */
+  hitl: envName("HITL"),
 } as const;
 
 /** Where each hosted provider's key is looked for in the environment, in order: the first set is used. */
