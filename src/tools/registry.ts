@@ -6,7 +6,7 @@
  */
 
 import { z } from "zod";
-import type { JsonValue, Preview, ToolCall, ToolSpec } from "../contracts/index.js";
+import type { ArticleSource, JsonValue, Preview, ToolCall, ToolSpec } from "../contracts/index.js";
 import { errorText, message, printable } from "../contracts/index.js";
 import { CALLS, EVIDENCE } from "../contracts/limits.js";
 import { DataError } from "../data/errors.js";
@@ -46,6 +46,7 @@ export type CallOutcome = {
   asOf?: string;
   /** A few rows of what came back, for people (preview.ts). */
   preview?: Preview;
+  articleSources?: ArticleSource[];
 };
 
 export class ToolRegistry {
@@ -275,10 +276,16 @@ export class ToolRegistry {
       summary,
       year: (context.clock?.() ?? new Date()).getUTCFullYear(),
     });
+    // Events sync as single lines. Leave local-only and oversized results at their usual preview.
+    const articleSources =
+      record && !record.local_only && record.bytes <= EVIDENCE.lineBytes
+        ? tool.articleSources?.(payload)
+        : undefined;
     return {
       ...(writer.whole ? { output: text, chars: text.length, truncated: false } : bounded(text, budget)),
       summary,
       ...(preview ? { preview } : {}),
+      ...(articleSources ? { articleSources } : {}),
       source: sourceOf({ source, after }),
       ...(evidence ? { evidence } : {}),
       ...(answer.provenance.as_of ? { asOf: answer.provenance.as_of } : {}),

@@ -52,6 +52,19 @@ const previewSchema = z.object({
 });
 export type Preview = z.infer<typeof previewSchema>;
 
+/** One article on a news page. Its path is relative to the call's evidence id. */
+const articleSourceSchema = z.object({
+  path: z.string().regex(/^articles\[\d+\]$/),
+  articleId: z.string(),
+  url: z.string().nullable(),
+  publishedAt: z.string().nullable(),
+  /** Whether the source dated the article by publication, listing or retrieval. */
+  timeKind: z.string().nullable(),
+  publisher: z.string().nullable(),
+  title: z.string().nullable(),
+});
+export type ArticleSource = z.infer<typeof articleSourceSchema>;
+
 /**
  * How the user wants a question worked: `auto`, the main agent decides how deep to go and whom to ask;
  * `plan`, it proposes a research plan first and carries it out once the user approves or edits it.
@@ -192,6 +205,8 @@ const eventSchemas = [
     asOf: z.string().optional(),
     /** What the result holds, a few rows of it for people, when it has any. */
     preview: previewSchema.optional(),
+    /** The sources on a recorded news page, including articles beyond the preview. */
+    articleSources: z.array(articleSourceSchema).optional(),
   }),
   z.object({ type: z.literal("tool.failed"), call: id, error: errorInfo }),
   // compaction: earlier turns summarized before the question, ended by exactly one of completed or failed
