@@ -81,6 +81,8 @@ const openAICompatible: ProviderDefinition<Extract<ModelRoute, { provider: "open
       baseURL: route.baseURL,
       model: route.model,
       thinkingSwitch: route.thinking,
+      api: route.api ?? "chat-completions",
+      ...(route.reasoning ? { reasoning: route.reasoning } : {}),
       ...(deps.stallMs !== undefined ? { stallMs: deps.stallMs } : {}),
       ...(route.apiKey ? { apiKey: route.apiKey } : {}),
       ...(deps.fetch ? { fetch: deps.fetch } : {}),

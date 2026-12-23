@@ -152,6 +152,10 @@ export type ModelRoute =
       thinking: "chat-template" | "none";
       /** Model-card sampling for each mode. */
       sampling: { thinking: SamplingSettings; plain: SamplingSettings };
+      /** Which OpenAI-style generation API the server implements. */
+      api?: "chat-completions" | "responses";
+      /** How much a Responses API model reasons; the provider's default when unset. */
+      reasoning?: ReasoningLevel;
       contextWindow?: number;
     };
 

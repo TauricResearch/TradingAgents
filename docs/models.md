@@ -50,6 +50,26 @@ or with `TRADINGAGENTS_BASE_URL` and `TRADINGAGENTS_MODEL` (the model as the ser
 
 The context window is read from the server when it reports one; to set it, add `"contextWindow": 131072` to the provider's block.
 
+### Responses API servers
+
+Chat Completions is the default. For a server that implements OpenAI's Responses API, set `api` to `responses`:
+
+```json
+{
+  "model": "openai-compatible/global.openai.gpt-6.2-astra",
+  "reasoning": "high",
+  "providers": {
+    "openai-compatible": {
+      "baseURL": "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
+      "api": "responses",
+      "contextWindow": 400000
+    }
+  }
+}
+```
+
+This is required for reasoning models on Amazon Bedrock that reject Chat Completions `max_tokens`, or that support function tools with reasoning only through the Responses API. The server key is configured in the same way as for any other OpenAI-compatible endpoint.
+
 ### Thinking models on a server
 
 `thinking` says how the server switches the model's thinking on and off. The default, `"none"`, sends no switch. For a model whose chat template takes `enable_thinking` (Qwen and similar models served by vLLM), set `"chat-template"`: TradingAgents then thinks while researching, and answers without thinking when a time limit leaves little time to write. `sampling` holds the model card's sampling for each mode:
