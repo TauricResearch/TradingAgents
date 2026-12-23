@@ -63,6 +63,7 @@ export async function runHeadless(
   let unwritten: string | undefined;
   // The results the answer cites, numbered: the answer is written with their numbers and listed after it.
   let sources: Source[] = [];
+  let missingCitations: string[] = [];
   out.on?.("error", fail);
   err.on?.("error", ignore);
   try {
@@ -70,7 +71,10 @@ export async function runHeadless(
       const { event } = envelope;
       if (event.type === "notice" && event.code === NOTICE.answerEmpty && !envelope.parent)
         unwritten = event.text;
-      if (event.type === "turn.completed") sources = event.sources ?? [];
+      if (event.type === "turn.completed") {
+        sources = event.sources ?? [];
+        missingCitations = event.missingCitations ?? [];
+      }
       if (format === "jsonl") write(out, `${JSON.stringify(envelope)}\n`);
       // A person reading only the answer is told the main agent's warnings and the sign-up nudge (whoever
       // met it); a cap is said once at the end, as is an answer the time left unwritten.
@@ -94,6 +98,8 @@ export async function runHeadless(
           : "";
         write(out, `${answer}${listed}\n`);
       }
+      if (missingCitations.length)
+        write(err, `${message("answer.missingCitations", { ids: missingCitations })}\n`);
       if (outcome.status === "failed") write(err, `${outcome.error?.message ?? message("run.failed")}\n`);
       if (outcome.status === "capped") {
         const said = unwritten ?? message("run.cap", { cap: outcome.cap ?? "steps" });

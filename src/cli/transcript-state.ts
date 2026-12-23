@@ -1072,9 +1072,17 @@ export function reduceTranscript(
           ? { id: `${id}:answer`, kind: "message", text: numberCitations(event.answer, sources) }
           : undefined,
       );
-      const ended = sources.length
+      const withSources = sources.length
         ? push(answered, { id: `${id}:sources`, kind: "sources", sources })
         : answered;
+      const ended = event.missingCitations?.length
+        ? push(withSources, {
+            id: `${id}:missing-citations`,
+            kind: "notice",
+            level: "warn",
+            text: message("answer.missingCitations", { ids: event.missingCitations }),
+          })
+        : withSources;
       // The plan as it stood at the end: the steps done of all. An answer written finishes the step under
       // way (the answer is written after the plan's last update). Skipped steps were decided against: they
       // count neither way.
