@@ -67,6 +67,7 @@ import {
 import { themeFrom } from "./theme.js";
 import { offerUpdate, runOnTerminal } from "./update-prompt.js";
 import { checkForUpdate, releaseLookup, skipVersion, updateSource } from "./updates.js";
+import { runWeb } from "../web/command.js";
 
 /** Set when the app left a turn that would not stop: its timers and requests must not keep the process. */
 let endNow = false;
@@ -101,6 +102,7 @@ async function main(argv: string[]): Promise<number> {
   if (command === "update") return update();
   if (command === "login") return loginChatGPT(rest[1], paths);
   if (command === "logout") return logoutChatGPT(paths);
+  if (command === "web") return runWeb(paths);
 
   // Limits given on the command line come over config.json's, field by field.
   const flags = limitFlags(values.limit ?? []);
