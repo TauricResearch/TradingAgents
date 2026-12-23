@@ -324,13 +324,13 @@ export function tauricSessions(apiKey: string, fetchImpl?: typeof globalThis.fet
     },
     async list(limit, call) {
       const found: RemoteSummary[] = [];
-      let after: string | null = null;
+      let cursor: string | null = null;
       // Pages until the end or SYNC.listedPages of them; the newest of those are kept.
       for (let page = 0; page < SYNC.listedPages; page++) {
         let listed: Awaited<ReturnType<typeof client.listSessions>>;
         try {
           listed = await client.listSessions(
-            { limit: pageMax("list_application_sessions"), ...(after ? { after } : {}) },
+            { limit: pageMax("list_application_sessions"), ...(cursor ? { cursor } : {}) },
             call,
           );
         } catch (error) {
@@ -353,8 +353,8 @@ export function tauricSessions(apiKey: string, fetchImpl?: typeof globalThis.fet
             title: printable(one.metadata.title ?? ""),
           });
         }
-        after = listed.next_cursor;
-        if (!after) break;
+        cursor = listed.next_cursor;
+        if (!cursor) break;
       }
       return found.sort((a, b) => b.updated.getTime() - a.updated.getTime()).slice(0, limit);
     },

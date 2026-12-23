@@ -14,14 +14,12 @@ import type {
   DailyBar,
   DailyBars,
   DataProvider,
-  FieldStates,
   InstrumentMatch,
   Quote,
   ReferenceRates,
   Registrant,
   SeriesObservations,
   Statement,
-  Succession,
   TechnicalsAnswer,
 } from "../capabilities.js";
 import { DataError } from "../errors.js";
@@ -43,8 +41,8 @@ export function tauricProvider(client: TauricClient) {
     const { kind, id } = parseInstrument(key);
     const call = signal ? { signal } : {};
     const query = { interval: "1d" as const, start: window.from, end: window.to };
-    const page = (after: string | undefined): Promise<Bars> => {
-      const at = after ? { after } : {};
+    const page = (cursor: string | undefined): Promise<Bars> => {
+      const at = cursor ? { cursor } : {};
       if (kind === "security")
         return client.history(id, { ...query, ...at, limit: pageMax("list_security_history") }, call);
       if (kind === "future")
@@ -101,8 +99,8 @@ export function tauricProvider(client: TauricClient) {
           if (kind !== "fx") refuse(`${key} is not a currency pair; reference rates are for currency pairs`);
           const query = { start: window.from, end: window.to, limit: pageMax("list_fx_reference_rates") };
           return referenceRates(
-            await allPages((after) =>
-              client.fxReferenceRates(id, { ...query, ...(after ? { after } : {}) }, call),
+            await allPages((cursor) =>
+              client.fxReferenceRates(id, { ...query, ...(cursor ? { cursor } : {}) }, call),
             ),
             window,
           );
@@ -149,7 +147,7 @@ export function tauricProvider(client: TauricClient) {
         ],
       },
       statements: {
-        statement: async (symbol, { statement, periodType, limit, after }, call) =>
+        statement: async (symbol, { statement, periodType, limit, cursor }, call) =>
           statementOf(
             await client.statement(
               symbol,
@@ -157,33 +155,32 @@ export function tauricProvider(client: TauricClient) {
                 statement,
                 period_type: periodType,
                 limit,
-                ...(after ? { after } : {}),
+                ...(cursor ? { cursor } : {}),
               },
               call,
             ),
           ),
       },
       filings: {
-        list: async (symbol, { limit, forms, after }, call) => {
+        list: async (symbol, { limit, forms, cursor }, call) => {
           const answer = await client.filings(
             symbol,
             {
               limit,
               ...(forms?.length ? { form: forms.join(",") } : {}),
-              ...(after ? { after } : {}),
+              ...(cursor ? { cursor } : {}),
             },
             call,
           );
-          const succession = successionOf(answer);
           return {
             instrument: answer.instrument,
-            succession,
-            data: answer.data.map((row) => ({ ...row, predecessor: isPredecessor(succession, row.cik) })),
+            registrants: answer.registrants.map(filer),
+            data: answer.data.map((row) => ({ ...row, predecessor: row.via !== null })),
             next_cursor: answer.next_cursor,
           };
         },
-        section: async (target, { after }, call) => {
-          const answer = await client.filingSection(target, after ? { after } : {}, call);
+        section: async (target, { cursor }, call) => {
+          const answer = await client.filingSection(target, cursor ? { cursor } : {}, call);
           return {
             ...answer,
             field_states: answer.field_states ?? null,
@@ -198,7 +195,7 @@ export function tauricProvider(client: TauricClient) {
             ...(symbol ? { instrument: `security:${symbol}` } : {}),
             ...(filters.since ? { start: filters.since } : {}),
             ...(filters.until ? { end: filters.until } : {}),
-            ...(filters.after ? { after: filters.after } : {}),
+            ...(filters.cursor ? { cursor: filters.cursor } : {}),
             ...(filters.topic ? { topic: filters.topic } : {}),
             ...(filters.eventType ? { event_type: filters.eventType } : {}),
             ...(filters.sentiment ? { sentiment: filters.sentiment } : {}),
@@ -215,8 +212,8 @@ export function tauricProvider(client: TauricClient) {
               title: article.title,
               publisher: article.publisher,
               url: article.url,
-              published_at: article.article_time,
-              time_kind: article.article_time_kind ?? null,
+              published_at: timeOf(article)?.at ?? null,
+              time_kind: timeOf(article)?.kind ?? null,
               annotations: {
                 summary: article.annotations?.summary?.join(" ") ?? null,
                 sentiment: article.annotations?.sentiment ?? null,
@@ -234,9 +231,9 @@ export function tauricProvider(client: TauricClient) {
             title: article.title,
             publisher: article.publisher,
             url: article.url,
-            published_at: article.article_time,
+            published_at: timeOf(article)?.at ?? null,
             available_at: article.available_at ?? null,
-            time_kind: article.article_time_kind ?? null,
+            time_kind: timeOf(article)?.kind ?? null,
             word_count: article.word_count ?? null,
             annotations: {
               summary: notes?.summary?.join(" ") ?? null,
@@ -270,7 +267,7 @@ export function tauricProvider(client: TauricClient) {
         calendar: async (symbol, call) => shown(calendar(await client.securityCalendar(symbol, call))),
       },
       ownership: {
-        transactions: async (symbol, { limit, start, end, codes, after }, call) => {
+        transactions: async (symbol, { limit, start, end, codes, cursor }, call) => {
           return await client.insider(
             symbol,
             {
@@ -278,28 +275,23 @@ export function tauricProvider(client: TauricClient) {
               ...(start ? { start } : {}),
               ...(end ? { end } : {}),
               ...(codes?.length ? { code: codes.join(",") } : {}),
-              ...(after ? { after } : {}),
+              ...(cursor ? { cursor } : {}),
             },
             call,
           );
         },
-        holders: async (symbol, { limit, quarter, after }, call) => {
+        holders: async (symbol, { limit, quarter, cursor }, call) => {
           const answer = await client.institutionalHolders(
             symbol,
-            { limit, ...(quarter ? { quarter } : {}), ...(after ? { after } : {}) },
+            { limit, ...(quarter ? { quarter } : {}), ...(cursor ? { cursor } : {}) },
             call,
           );
           const coverage = answer.coverage;
           const filings = new Map(answer.filings.map((filing) => [filing.accession, filing]));
           const caveats = [
-            ...(coverage.cusip_state && coverage.cusip_state !== "matched"
-              ? [
-                  `the security's CUSIP is ${coverage.cusip_state.replaceAll("_", " ")}: holdings filed under it may be missing`,
-                ]
-              : []),
-            ...(coverage.ambiguous_cusips?.length
-              ? ["holdings under CUSIPs shared with other share classes are left out"]
-              : []),
+            ...(coverage.complete
+              ? []
+              : [`the list may be missing holdings (${coverage.complete_reason?.replaceAll("_", " ")})`]),
             ...(coverage.historical_cusips?.complete === false
               ? ["holdings filed under the security's earlier CUSIPs are left out"]
               : []),
@@ -382,7 +374,7 @@ export function tauricProvider(client: TauricClient) {
       crossSections: {
         financials: async ({ sector, line, fiscalYear, knownAt, maxPages }, call) => {
           const rows: CrossSectionRow[] = [];
-          let after: string | undefined;
+          let cursor: string | undefined;
           let pages = 0;
           let instant = knownAt ?? null;
           let because: string | null = null;
@@ -399,7 +391,7 @@ export function tauricProvider(client: TauricClient) {
                   limit: pageMax("list_equity_financials"),
                   // The cursor holds the first page's instant: an instant is sent only when one was asked for.
                   ...(knownAt ? { known_at: knownAt } : {}),
-                  ...(after ? { after } : {}),
+                  ...(cursor ? { cursor } : {}),
                 },
                 call,
               );
@@ -432,9 +424,9 @@ export function tauricProvider(client: TauricClient) {
                 accession: row.sources?.[0]?.accession ?? null,
               });
             }
-            after = page.next_cursor ?? undefined;
-          } while (after && pages < maxPages);
-          if (!because && after) because = `the sector is longer than ${maxPages} pages`;
+            cursor = page.next_cursor ?? undefined;
+          } while (cursor && pages < maxPages);
+          if (!because && cursor) because = `the sector is longer than ${maxPages} pages`;
           return { rows, pages, complete: because === null, incomplete_because: because, known_at: instant };
         },
       },
@@ -491,7 +483,7 @@ export function tauricProvider(client: TauricClient) {
             next && pages.reduce((count, page) => count + page.data.length, 0) < limit;
             next = pages.at(-1)?.next_cursor
           ) {
-            pages.push(await client.observations(key, { ...query, after: next }, call));
+            pages.push(await client.observations(key, { ...query, cursor: next }, call));
           }
           return observations(pages as [Answer<"observations">, ...Answer<"observations">[]], limit);
         },
@@ -592,59 +584,28 @@ function quote(answer: Answer<"quote">): Quote {
     previous_close: answer.previous_close ?? null,
     change: answer.change?.absolute ?? null,
     change_percent: answer.change?.percent ?? null,
-    change_basis: answer.change?.basis ?? null,
+    change_from: answer.change?.from_period?.label ?? null,
     day: answer.day ?? null,
     range_52w: answer.range_52w ?? null,
     market_cap: answer.market_cap ?? null,
-    // The change's own states, under the names its values have here.
-    field_states: {
-      ...answer.field_states,
-      ...renamed(answer.change?.field_states, { absolute: "change", percent: "change_percent" }),
-    },
+    field_states: answer.field_states,
   };
 }
 
-/**
- * The company's filers across successions: its current registrants, then each link of the chain's
- * predecessors, which a successor took over from on the link's `effective_date`.
- */
-function successionOf({
-  registrants,
-  continuity_coverage: { chain, stop },
-}: Pick<Answer<"filings">, "registrants" | "continuity_coverage">): Succession {
-  const filer = ({
-    cik,
-    complete,
-    complete_reason,
-  }: Answer<"filings">["registrants"][number]): Registrant => ({
-    cik,
-    complete,
-    complete_reason,
-  });
-  return {
-    registrants: [
-      ...registrants.map(filer),
-      ...chain.flatMap((link) =>
-        link.registrants.map((predecessor) => ({ ...filer(predecessor), succeeded_on: link.effective_date })),
-      ),
-    ],
-    stop: stop && !NOTHING_EARLIER.has(stop.reason) ? { ciks: stop.ciks, reason: stop.reason } : null,
-  };
-}
+/** A filer's coverage, without what else its answer says of it. */
+const filer = ({ cik, complete, complete_reason }: Answer<"filings">["registrants"][number]): Registrant => ({
+  cik,
+  complete,
+  complete_reason,
+});
 
-/** Stops that leave nothing earlier out: no predecessor is evidenced, or succession does not apply. */
-const NOTHING_EARLIER = new Set(["no_succession_evidence", "not_applicable"]);
+type ArticleTimes = Pick<Answer<"newsArticle">, "published_at" | "listed_at" | "available_at">;
 
-/** Whether a filing's filer is one of the company's predecessors rather than its current registrant. */
-function isPredecessor(succession: Succession, cik: string): boolean {
-  return succession.registrants.some((filer) => filer.cik === cik && filer.succeeded_on !== undefined);
-}
-
-/** Field states with some fields renamed. */
-function renamed(states: FieldStates, names: Record<string, string>): FieldStates {
-  return Object.fromEntries(
-    Object.entries(states ?? {}).map(([field, state]) => [names[field] ?? field, state]),
-  );
+/** What dates an article: when it was published, or else listed, or else obtained. */
+function timeOf({ published_at, listed_at, available_at }: ArticleTimes) {
+  if (published_at) return { at: published_at, kind: "published" };
+  if (listed_at) return { at: listed_at, kind: "listed" };
+  return available_at ? { at: available_at, kind: "available" } : undefined;
 }
 
 type Unit = {
@@ -666,10 +627,9 @@ export function unitOf(asFiled: string | null, unit: Unit | null): string | null
 }
 
 function statementOf(answer: Answer<"statement">): Statement {
-  const succession = successionOf(answer);
   return {
     instrument: answer.instrument,
-    succession,
+    registrants: answer.registrants.map(filer),
     periods: answer.data.map((period) => ({
       period_end: period.period_end,
       lines: period.lines.map((line) => ({
@@ -678,12 +638,12 @@ function statementOf(answer: Answer<"statement">): Statement {
         unit: unitOf(line.unit_as_filed, line.unit),
         period_start: line.period?.start ?? null,
         field_states: line.field_states ?? null,
-        sources: line.sources.map(({ accession, form, accepted_at, cik }) => ({
+        sources: line.sources.map(({ accession, form, accepted_at, cik, via }) => ({
           accession,
           form,
           accepted_at,
           cik,
-          predecessor: isPredecessor(succession, cik),
+          predecessor: via !== null,
         })),
       })),
     })),
@@ -698,7 +658,7 @@ function revisionOf(status: Bars["data"][number]["status"]): DailyBar["revision"
 
 /** Every page of a paged read, first to last: each page asked with the cursor the one before it gave. */
 async function allPages<Page extends { next_cursor: string | null }>(
-  page: (after: string | undefined) => Promise<Page>,
+  page: (cursor: string | undefined) => Promise<Page>,
 ): Promise<[Page, ...Page[]]> {
   const pages: [Page, ...Page[]] = [await page(undefined)];
   for (let next = pages[0].next_cursor; next; next = (pages.at(-1) as Page).next_cursor) {

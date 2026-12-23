@@ -731,6 +731,8 @@ event odds from Polymarket; the rest is not available.
     source: string;
     failed: string;
   }) => `${instruments} from ${source}: ${failed} could not answer for them.`,
+  "data.newerForm": ({ what, at, app }: { what: string; at: string; app: string }) =>
+    `Tauric answered ${what} in a form this version does not read (${at}). A newer release may: ${app} update`,
   // The source that answered first: a group's header names it (transcript-state groupSources).
   "data.sourceAfter": ({ source, failed }: { source: string; failed: string }) =>
     `${source}, after ${failed} failed`,

@@ -7,7 +7,7 @@
 
 import { z } from "zod";
 import { isCalendarDate, message } from "../contracts/index.js";
-import type { FieldStates, Instrument, Succession } from "../data/capabilities.js";
+import type { FieldStates, Instrument, Registrant } from "../data/capabilities.js";
 import { instrumentKey, isInstrumentKey, parseInstrument } from "../data/instrument-key.js";
 import type { Provenance } from "./tool.js";
 
@@ -107,25 +107,11 @@ export function fieldNotes(states: FieldStates): string {
     .join("; ");
 }
 
-/**
- * What a company's filings span across successions: its filers when it has predecessors (the current
- * one first), any filer not known to be fully covered, and where the source stops linking further back.
- */
-export function successionNotes(succession: Succession): string[] {
-  const { registrants, stop } = succession;
+/** The company's filers when there are several, and any filer not known to be fully covered. */
+export function filerNotes(registrants: Registrant[]): string[] {
   const filers =
     registrants.length > 1
-      ? [
-          oneLine(
-            `filers: ${registrants
-              .map((filer) =>
-                filer.succeeded_on === undefined
-                  ? `CIK ${filer.cik} (current)`
-                  : `CIK ${filer.cik} (predecessor${filer.succeeded_on ? `, until ${filer.succeeded_on}` : ""})`,
-              )
-              .join("; ")}`,
-          ),
-        ]
+      ? [oneLine(`filers: ${registrants.map((filer) => `CIK ${filer.cik}`).join("; ")}`)]
       : [];
   const coverage = registrants
     .filter((filer) => filer.complete !== true)
@@ -134,14 +120,7 @@ export function successionNotes(succession: Succession): string[] {
         `filer ${filer.cik}: ${filer.complete === false ? "coverage incomplete" : "coverage not known"}${filer.complete_reason ? ` (${filer.complete_reason})` : ""}`,
       ),
     );
-  const stops = stop
-    ? [
-        oneLine(
-          `history before CIK ${stop.ciks.join(", ")} is not linked by the source (${stop.reason.replaceAll("_", " ")}), so any earlier predecessor's filings are not included`,
-        ),
-      ]
-    : [];
-  return [...filers, ...coverage, ...stops];
+  return [...filers, ...coverage];
 }
 
 /** What the source's retry advice means for whoever reads the note. */
