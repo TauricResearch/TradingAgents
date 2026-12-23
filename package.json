@@ -49,6 +49,7 @@
     "react": "19.3.1",
     "semver": "7.8.6",
     "string-width": "9.0.0",
+    "ta-lib": "0.8.4",
     "uuid": "14.0.3",
     "wrap-ansi": "10.0.2",
     "yahoo-finance2": "4.0.6",

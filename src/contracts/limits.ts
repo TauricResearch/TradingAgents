@@ -299,3 +299,6 @@ export const OPTIMIZER = {
  * crossings of each kind and the last values its result lists (the rest is in its data).
  */
 export const INDICATORS = { perCall: 6, maxPeriod: 250, events: 10, tail: 10 } as const;
+
+/** The candlesticks tool: the sessions listed per pattern, newest first (the rest is in its data). */
+export const CANDLESTICKS = { dates: 5 } as const;
