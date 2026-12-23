@@ -230,18 +230,20 @@ export function relativeOf(
   }
   const ma = mean(ra);
   const mb = mean(rb);
+  const assetDeviations = centeredReturns(ra, ma);
+  const benchmarkDeviations = centeredReturns(rb, mb);
   let cov = 0;
   let vb = 0;
   let va = 0;
-  ra.forEach((x, i) => {
-    const y = rb[i] as number;
-    cov += (x - ma) * (y - mb);
-    vb += (y - mb) ** 2;
-    va += (x - ma) ** 2;
+  assetDeviations.forEach((x, i) => {
+    const y = benchmarkDeviations[i] as number;
+    cov += x * y;
+    vb += y ** 2;
+    va += x ** 2;
   });
-  if (vb === 0) return { error: `${benchmark.label} does not move over these dates` };
+  if (vb === 0) return { error: `${benchmark.label} returns do not vary over these dates` };
   const beta = cov / vb;
-  const residuals = ra.map((x, i) => x - ma - beta * ((rb[i] as number) - mb));
+  const residuals = assetDeviations.map((x, i) => x - beta * (benchmarkDeviations[i] as number));
   const se = Math.sqrt(residuals.reduce((sum, e) => sum + e * e, 0) / (n - 2) / vb);
   const correlation = va === 0 ? 0 : cov / Math.sqrt(va * vb);
   const rf = riskFreePct / 100 / perYear;
@@ -329,9 +331,23 @@ function mean(values: readonly number[]): number {
   return values.reduce((a, b) => a + b, 0) / values.length;
 }
 
+function centeredReturns(values: readonly number[], average: number): number[] {
+  // Dividing rounded closes can move a constant gross return by a few units of
+  // machine precision around 1. Check the range before subtracting a rounded mean.
+  let low = Infinity;
+  let high = -Infinity;
+  for (const value of values) {
+    low = Math.min(low, value);
+    high = Math.max(high, value);
+  }
+  const tolerance = 4 * Number.EPSILON * Math.max(1, Math.abs(low), Math.abs(high));
+  if (high - low <= tolerance) return Array<number>(values.length).fill(0);
+  return values.map((value) => value - average);
+}
+
 function deviation(values: readonly number[]): number {
-  const m = mean(values);
-  return Math.sqrt(values.reduce((a, b) => a + (b - m) ** 2, 0) / (values.length - 1));
+  const centered = centeredReturns(values, mean(values));
+  return Math.sqrt(centered.reduce((sum, x) => sum + x ** 2, 0) / (values.length - 1));
 }
 
 function days(from: string, to: string): number {
