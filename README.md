@@ -39,12 +39,12 @@
 
 ## Quick start
 
-**1. Get an API key**
+### 1. Get an API key
 
 - Sign up at [Tauric Research](https://tauric.ai/signup).
 - Create your [Tauric API key](https://tauric.ai/settings/api-keys).
 
-**2. Install**
+### 2. Install
 
 ```bash
 curl -fsSL https://tauric.ai/tradingagents/install.sh | sh
@@ -52,7 +52,7 @@ curl -fsSL https://tauric.ai/tradingagents/install.sh | sh
 
 Or with npm: `npm i -g @tauric/tradingagents`
 
-**3. Run**
+### 3. Run
 
 ```bash
 tradingagents
