@@ -255,6 +255,22 @@
       "high"
     ]
   },
+  "openrouter/minimax/minimax-m4": {
+    "name": "MiniMax-M4",
+    "context": 1000000,
+    "output": 524288,
+    "cost": {
+      "input": 0.8,
+      "output": 3.1
+    },
+    "reasoning": [
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max"
+    ]
+  },
   "openrouter/openai/gpt-6.2-sol": {
     "name": "GPT-6.2 Sol",
     "context": 1050000,

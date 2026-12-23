@@ -59,6 +59,7 @@ export const CATALOG: { readonly [P in CatalogProvider]: readonly { id: string; 
     { id: "anthropic/claude-sonnet-5.5", role: "default" },
     { id: "openai/gpt-6.2-sol", role: "alt" },
     { id: "google/gemini-4-carbon", role: "alt" },
+    { id: "minimax/minimax-m4", role: "alt" },
     { id: "anthropic/claude-haiku-5.5", role: "fast" },
   ],
 };
