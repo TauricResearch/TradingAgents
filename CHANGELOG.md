@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.0.4 (2026-12-23)
+
+### New
+
+- Updates: **Update automatically**, in the update prompt, installs new releases in the background.
+
+### Fixed
+
+- Updates: Ctrl+C stops an update that is downloading.
+- Ratings: every instrument rated in one question is saved, not only the last.
+- Plan mode: the step list also works when no agents are available, as without a Tauric key.
+- Citations: one that matches no result shows as [?] instead of disappearing.
+- Correlation: a series that does not change has no correlation, instead of -1 or +1.
+- Comps: a peer listed twice counts once.
+- Portfolio optimizer: weights always add up to 100% and stay within the cap, also for near-identical holdings.
+
+### Updated
+
+- Tauric API: supports the upcoming 3.0.0.
+- Tauric API: an answer this version cannot read says how to update.
+- Dependencies: minor updates.
+
 ## 1.0.3 (2026-12-13)
 
 ### Updated
