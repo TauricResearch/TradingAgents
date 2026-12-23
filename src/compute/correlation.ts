@@ -54,7 +54,11 @@ export function correlate(
   };
 }
 
+/** Whether every value is the same one: told from the values, as their mean can round away from them. */
+const flat = (values: number[]) => values.every((value) => value === values[0]);
+
 function pearson(xs: number[], ys: number[]): number | null {
+  if (flat(xs) || flat(ys)) return null;
   const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
   const mx = mean(xs);
   const my = mean(ys);
@@ -68,7 +72,6 @@ function pearson(xs: number[], ys: number[]): number | null {
     vx += dx * dx;
     vy += dy * dy;
   });
-  if (vx === 0 || vy === 0) return null;
   // Rounding can put a series' correlation with itself a hair past 1.
   return Math.max(-1, Math.min(1, cov / Math.sqrt(vx * vy)));
 }
