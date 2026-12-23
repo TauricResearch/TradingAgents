@@ -147,7 +147,7 @@ export class TauricClient {
 
   institutionalHolders(
     symbol: string,
-    query: { limit: number; quarter?: string; after?: string },
+    query: { limit: number; quarter?: string; cursor?: string },
     call: Call = {},
   ): Promise<Schemas["InstitutionalHoldersResponse"]> {
     return this.get("/v1/securities/{symbol}/institutional-holders", { path: { symbol }, query }, call);

@@ -83,7 +83,7 @@ export interface paths {
         };
         /**
          * List continuous futures history
-         * @description Returns daily, weekly, or monthly bars for the continuous series, or with `interval` `15m` or `1h` intraday bars over a recent window (`coverage.history_from`). Rolls are not marked, so a change across a roll compares different contracts. The first page holds the newest `limit` bars; `next_cursor` gives the ones before them.
+         * @description Returns daily, weekly, or monthly bars for the continuous series, or with `interval` `15m` or `1h` intraday bars over a recent window (`coverage.history_from`). `contract` names the contract each bar is from. The first page holds the newest `limit` bars; `next_cursor` gives the ones before them.
          */
         get: operations["list_futures_history"];
         put?: never;
@@ -105,8 +105,7 @@ export interface paths {
          * Get a continuous futures quote
          * @description Returns the continuous series' latest snapshot or latest completed session's close
          *     (`quote_kind: last_close`). A quote that cannot be served has its values null, with the reason in
-         *     `field_states`. The series follows the front-month contract; roll dates are not published
-         *     (`instrument.continuous`).
+         *     `field_states`. The series follows the family's most actively traded contract, which `contract` names.
          */
         get: operations["get_futures_quote"];
         put?: never;
@@ -126,8 +125,8 @@ export interface paths {
         };
         /**
          * Get futures technical indicators
-         * @description Returns technical indicators from two years of completed, non-null continuous-series bars. The in-progress bar
-         *     is excluded; completed bars with `status: unsettled` are included, after `window.settled_through`.
+         * @description Returns technical indicators from two years of the continuous series' completed daily bars. Bars after
+         *     `window.settled_through` can still change.
          */
         get: operations["get_futures_technicals"];
         put?: never;
@@ -169,9 +168,9 @@ export interface paths {
         };
         /**
          * List FX reference rates
-         * @description Returns daily ECB reference rates in quote-currency units per base-currency unit on TARGET working days. Rates
-         *     are normally set around 14:10 and published around 16:00 Central European time (CET, or CEST in summer); they are
-         *     reference values unsuitable as transaction rates, market closes, or OHLC bars. Euro-base pairs use ECB values
+         * @description Returns daily ECB reference rates in quote-currency units per base-currency unit on TARGET working days.
+         *     Rates are published around 16:00 Central European time; they are reference values, not transaction rates or
+         *     market closes. Euro-base pairs use ECB values
          *     (`derivation: observed`); other pairs use same-day euro rates and the stated `formula`. TARGET closing days appear in `coverage.missing`. The first page holds the newest `limit` publication days; `next_cursor` gives the ones before them.
          */
         get: operations["list_fx_reference_rates"];
@@ -191,7 +190,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List instruments
+         * Find or list instruments
          * @description Returns registered instruments, filtered by classification facets. By default the list holds the served
          *     securities and crypto pairs; `coverage=all` adds delisted and unserved listings. `kinds` states, for each kind,
          *     what the list includes and what is served.
@@ -214,7 +213,7 @@ export interface paths {
         };
         /**
          * Get agriculture futures
-         * @description Returns quotes for the subclass's served continuous front-month futures, with `population` and `freshness`. Unavailable members appear in `population.missing` with a reason.
+         * @description Returns quotes for the subclass's served continuous futures, with `population` and `freshness`. Unavailable members appear in `population.missing` with a reason.
          */
         get: operations["get_commodity_agriculture"];
         put?: never;
@@ -233,7 +232,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get commodity benchmarks
+         * Get commodity indices, funds, and volatility
          * @description Returns quotes for OVX, GVZ, the S&P GSCI, and the DBC/DBA funds, with `population` and `freshness`. Unavailable
          *     members appear in `population.missing` with a reason.
          */
@@ -255,7 +254,7 @@ export interface paths {
         };
         /**
          * Get energy futures
-         * @description Returns quotes for the subclass's served continuous front-month futures, with `population` and `freshness`. Unavailable members appear in `population.missing` with a reason.
+         * @description Returns quotes for the subclass's served continuous futures, with `population` and `freshness`. Unavailable members appear in `population.missing` with a reason.
          */
         get: operations["get_commodity_energy"];
         put?: never;
@@ -275,7 +274,7 @@ export interface paths {
         };
         /**
          * Get livestock futures
-         * @description Returns quotes for the subclass's served continuous front-month futures, with `population` and `freshness`. Unavailable members appear in `population.missing` with a reason.
+         * @description Returns quotes for the subclass's served continuous futures, with `population` and `freshness`. Unavailable members appear in `population.missing` with a reason.
          */
         get: operations["get_commodity_livestock"];
         put?: never;
@@ -295,7 +294,7 @@ export interface paths {
         };
         /**
          * Get metals futures
-         * @description Returns quotes for the subclass's served continuous front-month futures, with `population` and `freshness`. Unavailable members appear in `population.missing` with a reason.
+         * @description Returns quotes for the subclass's served continuous futures, with `population` and `freshness`. Unavailable members appear in `population.missing` with a reason.
          */
         get: operations["get_commodity_metals"];
         put?: never;
@@ -511,9 +510,9 @@ export interface paths {
         /**
          * Get the VIX term structure
          * @description Returns quotes for VIX spot and the 9-day, 3-month, 6-month, and 1-year indices, with `change` against the previous
-         *     close and `change_5d` against the close 5 settled bars earlier. `structure` and `slope` compare spot with the 3-month point from the same session: current prices
-         *     when their sessions match, otherwise both settled closes from the older session; `session_date` identifies the
-         *     session compared.
+         *     close and `change_5d` against the close 5 settled bars earlier. `structure` and `slope` compare spot with the
+         *     3-month point in one session, `session_date`; when the two quotes are from different sessions, they use that
+         *     session's closes, not the prices shown.
          *     Unavailable members appear in `population.missing` with a reason.
          */
         get: operations["get_volatility_term_structure"];
@@ -599,7 +598,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get rate market indicators
+         * Get the MOVE index, fed funds rate, and SOFR
          * @description Returns the MOVE Treasury Volatility quote and the latest daily effective federal funds and SOFR
          *     observations. Unavailable members appear in `population.missing` with a reason.
          */
@@ -644,9 +643,9 @@ export interface paths {
         /**
          * Get the Treasury yield curve
          * @description Returns the Treasury yield curve (1M-30Y) for `curve_date`, the latest available day on or before `date`, or
-         *     the latest available day when `date` is omitted. All points use that day's observations. Missing maturities appear
-         *     in `population.missing` with `not_available_yet` when that day's value is not available yet, or with a null
-         *     `reason` when the publisher states no value for that day or had not begun publishing it.
+         *     the latest available day when `date` is omitted. All points use that day's observations. Missing maturities
+         *     appear in `population.missing`, with `not_available_yet` when the value may still come and a null `reason` when
+         *     there is none for that day.
          */
         get: operations["get_yield_curve"];
         put?: never;
@@ -666,9 +665,9 @@ export interface paths {
         };
         /**
          * List news articles
-         * @description Returns articles matching the requested subjects, newest first by `article_time` (`published_at`, else `listed_at`, else `available_at`, as `article_time_kind` identifies). Tag filters combine with AND and match only articles that carry the tags. Invalid or unknown filter values return `422 invalid_request` naming the value.
+         * @description Returns articles matching the requested subjects, newest first by `published_at`, else `listed_at`, else `available_at`. Tag filters combine with AND and match only articles that carry the tags. Invalid or unknown filter values return `422 invalid_request` naming the value.
          *
-         *     Authored by Tauric AI.
+         *     Summaries and analysis by Tauric AI.
          */
         get: operations["list_news"];
         put?: never;
@@ -688,9 +687,9 @@ export interface paths {
         };
         /**
          * Search news articles
-         * @description Returns articles ranked by semantic relevance to `q`, highest `score` first; `q` alone searches all available articles, and each result's `id` can be read with `GET /v1/news/{id}`. Filters apply before ranking and before results are grouped by `story_id`; `limit` counts stories, and rewritten or republished versions may appear separately. Results can include older articles; use `GET /v1/news` with `instrument` and `start` for newest-first results, or set `start` on this search. Tag filters combine with AND and match only articles that carry the tags. Invalid or unknown filter values return `422 invalid_request` naming the value.
+         * @description Returns articles ranked by semantic relevance to `q`, highest `score` first; `q` alone searches all available articles, and each result's `id` can be read with `GET /v1/news/{id}`. `limit` counts stories (`story_id`); a rewritten or republished version can appear separately. Results can include older articles; use `GET /v1/news` with `instrument` and `start` for newest-first results, or set `start` on this search. Tag filters combine with AND and match only articles that carry the tags. Invalid or unknown filter values return `422 invalid_request` naming the value.
          *
-         *     Authored by Tauric AI.
+         *     Summaries and analysis by Tauric AI.
          */
         get: operations["search_news"];
         put?: never;
@@ -713,7 +712,7 @@ export interface paths {
          * @description Returns an article's citation, summary, extracted events, entities, figures, and quotations.
          *     A withdrawn article returns `410 gone`.
          *
-         *     Authored by Tauric AI.
+         *     Summaries and analysis by Tauric AI.
          */
         get: operations["get_news_article"];
         put?: never;
@@ -734,9 +733,9 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Get instrument quotes
-         * @description Returns quotes for the instrument keys asked, each with its `quote_kind` and freshness. A key its quote route
-         *     refuses appears under `errors` with that route's error; both follow the order sent.
+         * Get quotes
+         * @description Returns quotes for the instrument keys asked, each with its `quote_kind` and freshness. A key that cannot be
+         *     quoted appears under `errors`, with the error a quote of that key alone returns; both follow the order sent.
          */
         post: operations["get_quotes"];
         delete?: never;
@@ -774,7 +773,7 @@ export interface paths {
         };
         /**
          * Get a security calendar
-         * @description Returns the next earnings date and estimates, using `earnings.currency` where established, and the latest
+         * @description Returns the next earnings date and estimates, in `earnings.currency`, and the latest
          *     stated dividend ex-date, past or upcoming, with `earnings_status` and `dividends_status`. Dividend `amount` matches the same
          *     ex-date in `/corporate-actions` and is null until available. An ETF's `earnings` is null.
          */
@@ -844,8 +843,7 @@ export interface paths {
         /**
          * List security filings
          * @description Returns the SEC filings of the current and confirmed predecessor registrants, newest acceptance first;
-         *     `view=strict` returns only the current registrant's. The `accepted_at <= known_at` filter applies before the
-         *     limit.
+         *     `view=strict` returns only the current registrant's.
          */
         get: operations["list_security_filings"];
         put?: never;
@@ -885,12 +883,12 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List security financials
+         * List security financials from SEC filings
          * @description Returns SEC financial concepts as filed, each as a separate series with point-in-time support. By default,
          *     includes data from confirmed predecessor registrants, not acquired companies; `view=strict` returns only the current
          *     registrant's. Values include
-         *     accession, form, filer CIK, and `accepted_at`; facts with unknown acceptance times appear under `values_not_served`, each
-         *     with its filing and period. With `statement`, returns that statement's lines per period instead.
+         *     accession, form, filer CIK, and `accepted_at`. With `statement`, returns that statement's lines per period
+         *     instead.
          */
         get: operations["list_security_financials"];
         put?: never;
@@ -911,8 +909,9 @@ export interface paths {
         /**
          * List security price history
          * @description Returns OHLCV bars adjusted for splits and cash dividends (`price_basis: split_dividend_adjusted`) through the
-         *     latest available corporate action listed by `/corporate-actions`. Bars run from `start` to `end`. The first page
-         *     holds the newest `limit` bars; `next_cursor` gives the ones before them, down to `coverage.history_from`.
+         *     latest available corporate action listed by `/corporate-actions`. Bars run from `start` to `end`. Once a session
+         *     has ended, its last intraday bar has the daily bar's `close`. The first page holds the newest `limit` bars;
+         *     `next_cursor` gives the ones before them, down to `coverage.history_from`.
          *     `coverage` describes the whole window on every page, except `missing`, which lists this page's gaps:
          *     `complete: true` with a `next_cursor` means more bars follow. Each bar's `field_states` names any value
          *     with a limit a client can act on, with its `reason` and `retry`.
@@ -937,9 +936,9 @@ export interface paths {
         };
         /**
          * List security insider transactions
-         * @description Returns the issuer's Form 4 transactions and amendments as filed; `coverage.complete_after_at` identifies the
-         *     completeness boundary. Transactions
-         *     retain SEC codes and meanings without netting, buy/sell classification, or merging across amendments.
+         * @description Returns the issuer's Form 4 transactions and amendments as filed; every filing accepted after
+         *     `coverage.complete_after_at` is included. Rows keep their SEC codes and are not labeled as buying or selling;
+         *     an amendment's rows are listed beside the original's, so adding both can count a line twice.
          */
         get: operations["list_security_insider_transactions"];
         put?: never;
@@ -1027,8 +1026,7 @@ export interface paths {
          *     Retrieval counts as a data request; use `POST /v1/research/runs` to request a new analysis.
          *
          *     `data_session` identifies the evidence's closing session, `prepared_for` the intended trading session, and
-         *     `known_at` the evidence cutoff; `stance` can differ between two reports on the same evidence. The report and
-         *     stance are served as written.
+         *     `known_at` the evidence cutoff.
          *
          *     Securities outside research coverage return `404 not_supported`; covered securities awaiting their first report
          *     return `404 not_available_yet`.
@@ -1162,8 +1160,7 @@ export interface paths {
          * List series observations
          * @description Returns the ended periods of a value series, as of today or the date of `known_at`, with each period's identity
          *     and coverage gaps. The first page holds the newest `limit` periods; `next_cursor` gives the ones before them.
-         *     `known_at` selects values and periods available at that instant; an instant before point-in-time coverage returns
-         *     an empty result explained by `point_in_time`. Future-period projections are excluded; windows without periods
+         *     Future-period projections are excluded; windows without periods
          *     return an empty result.
          */
         get: operations["list_series_observations"];
@@ -1184,8 +1181,8 @@ export interface paths {
         };
         /**
          * Get series technical indicators
-         * @description Returns technical indicators from two years of a bar series' completed, non-null daily bars, using the same
-         *     bars as `/history`; completed bars with `status: unsettled` are included, after `window.settled_through`. A value
+         * @description Returns technical indicators from two years of a bar series' completed daily bars. Bars after
+         *     `window.settled_through` can still change. A value
          *     series returns `404 not_supported`; use `/observations`.
          */
         get: operations["get_series_technicals"];
@@ -1206,7 +1203,7 @@ export interface paths {
         };
         /**
          * List themes
-         * @description Returns the latest weekly entity themes, or the snapshot computed latest at or before `known_at`, largest first. Members are ordered by descending `mentions`; `members` lists up to 50 of them; `size` counts every member.
+         * @description Returns the latest weekly entity themes, or the newest snapshot at or before `known_at`, largest first. Members are ordered by descending `mentions`; `members` lists up to 50 of them; `size` counts every member.
          *
          *     Authored by Tauric AI.
          */
@@ -1224,23 +1221,35 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         AccountInactiveError: {
-            /** @description the key's account is deactivated */
-            code: string;
+            /**
+             * @description the key's account is deactivated
+             * @constant
+             */
+            code: "account_inactive";
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         /**
          * @description `A` (acquired) or `D` (disposed), as filed.
          * @enum {string}
          */
         AcquiredDisposed: "A" | "D";
+        AdxPeriods: {
+            /** @description the directional indicators' period, in sessions */
+            period: number;
+            /** @description the ADX line's smoothing, in sessions */
+            smoothing: number;
+        };
         AmbiguousInstrumentError: {
             /** @description an ambiguous crypto asset's candidates, each with its `id`, `symbol`, and `name`; send one's `id` */
             candidates: {
                 id: string | null;
-                symbol: string;
                 name: string;
+                symbol: string;
             }[] | null;
-            /** @description a spelling names more than one instrument; the message names them, and for a crypto asset `candidates` lists each one's `id`, `symbol`, and `name` */
-            code: string;
+            /**
+             * @description a spelling names more than one instrument; the message names them, and for a crypto asset `candidates` lists each one's `id`, `symbol`, and `name`
+             * @constant
+             */
+            code: "ambiguous_instrument";
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         /**
          * @description `RESTATEMENT` (replaces the report) or `NEW HOLDINGS` (adds lines), as filed.
@@ -1252,76 +1261,78 @@ export interface components {
          *     basis of `/history`.
          */
         AnalystConsensus: {
+            /** @description the number of analysts rating the security buy */
+            buy: number | null;
+            dataset_status: components["schemas"]["DatasetStatus"];
             /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
             field_states: {
                 [key: string]: components["schemas"]["FieldStateModel"];
             };
+            /** @description the consensus forward earnings per share, in `instrument.currency` */
+            forward_eps: number | null;
+            /** @description the number of analysts rating the security hold */
+            hold: number | null;
             instrument: components["schemas"]["Instrument"];
-            dataset_status: components["schemas"]["DatasetStatus"];
-            /** @description the consensus on a five-point scale */
-            recommendation: components["schemas"]["Recommendation"] | null;
-            /** @description the mean analyst price target, in `instrument.currency` */
-            target_mean_price: number | null;
-            /** @description the highest analyst price target, in `instrument.currency` */
-            target_high_price: number | null;
-            /** @description the lowest analyst price target, in `instrument.currency` */
-            target_low_price: number | null;
-            /** @description the median analyst price target, in `instrument.currency` */
-            target_median_price: number | null;
             /** @description the analysts behind the price targets */
             number_of_analysts: number | null;
             /** @description the analysts behind the rating: the sum of the five rating counts; null, with the five counts, when no distribution is stated (`field_states.ratings_total` says why) */
             ratings_total: number | null;
-            /** @description the number of analysts rating the security strong buy */
-            strong_buy: number | null;
-            /** @description the number of analysts rating the security buy */
-            buy: number | null;
-            /** @description the number of analysts rating the security hold */
-            hold: number | null;
+            /** @description the consensus on a five-point scale */
+            recommendation: components["schemas"]["Recommendation"] | null;
             /** @description the number of analysts rating the security sell */
             sell: number | null;
+            /** @description the number of analysts rating the security strong buy */
+            strong_buy: number | null;
             /** @description the number of analysts rating the security strong sell */
             strong_sell: number | null;
+            /** @description the highest analyst price target, in `instrument.currency` */
+            target_high_price: number | null;
+            /** @description the lowest analyst price target, in `instrument.currency` */
+            target_low_price: number | null;
+            /** @description the mean analyst price target, in `instrument.currency` */
+            target_mean_price: number | null;
+            /** @description the median analyst price target, in `instrument.currency` */
+            target_median_price: number | null;
             /** @description earnings per share over the trailing twelve months, in `instrument.currency` */
             trailing_eps: number | null;
-            /** @description the consensus forward earnings per share, in `instrument.currency` */
-            forward_eps: number | null;
         };
         ApiKeyExpiredError: {
-            /** @description the key has expired */
-            code: string;
+            /**
+             * @description the key has expired
+             * @constant
+             */
+            code: "api_key_expired";
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         ApiKeyInactiveError: {
-            /** @description the key is deactivated */
-            code: string;
+            /**
+             * @description the key is deactivated
+             * @constant
+             */
+            code: "api_key_inactive";
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
-        /** @description An article's citation, content metadata, and annotations. `article_time` orders the list and is what `start` and `end` filter; event dates are separate. */
+        /** @description An article's citation, content metadata, and annotations. */
         Article: {
-            /** @description the article ID used by `GET /v1/news/{id}` */
-            id: string;
-            /** @description the headline */
-            title: string | null;
-            /** @description the publisher's original name or web domain, without normalization */
-            publisher: string | null;
-            /** @description the original article URL */
-            url: string | null;
-            /** @description the stated publication time (ISO 8601, UTC); a time on a whole minute may be stated to the minute only */
-            published_at: string | null;
-            /** @description a time by which the article was public, to the nearest 15 minutes (ISO 8601, UTC) */
-            listed_at: string | null;
+            annotations: components["schemas"]["ArticleAnnotations"] | null;
             /** @description when the article became available through the API (ISO 8601, UTC) */
             available_at: string | null;
-            /** @description the time used for ordering and time filters (ISO 8601, UTC): `published_at`, else `listed_at`, else `available_at`; identified by `article_time_kind` */
-            article_time: string | null;
-            /** @description what `article_time` is: `published` is the publication time; `listed` and `available` are later times, used when the publication time is unknown */
-            article_time_kind: components["schemas"]["ArticleTimeKind"] | null;
-            /** @description words in the original article */
-            word_count: number;
-            annotations: components["schemas"]["ArticleAnnotations"] | null;
             /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
             field_states: {
                 [key: string]: components["schemas"]["FieldStateModel"];
             };
+            /** @description the article ID used by `GET /v1/news/{id}` */
+            id: string;
+            /** @description a time by which the article was public, to the nearest 15 minutes (ISO 8601, UTC) */
+            listed_at: string | null;
+            /** @description the stated publication time (ISO 8601, UTC); a time on a whole minute may be stated to the minute only */
+            published_at: string | null;
+            /** @description the publisher's original name or web domain, without normalization */
+            publisher: string | null;
+            /** @description the headline */
+            title: string | null;
+            /** @description the original article URL */
+            url: string | null;
+            /** @description words in the original article */
+            word_count: number;
         };
         /**
          * @description Tauric AI article annotations. A tag with no annotation is null, and the article's `field_states`
@@ -1333,80 +1344,76 @@ export interface components {
              * @constant
              */
             authorship: "tauric_ai";
-            /** @description the article's main points, one per item */
-            summary: string[] | null;
-            /** @description the article's overall tone */
-            sentiment: components["schemas"]["NewsSentiment"] | null;
-            /** @description the expected market impact */
-            impact: components["schemas"]["NewsImpact"] | null;
-            /** @description the article's topics (the `topic` filter's vocabulary) */
-            topics: components["schemas"]["NewsTopic"][] | null;
-            /** @description Financial exposure tags used by the `exposure` filter (`GET /v1/taxonomy`, `asset_classes`). An empty list: none recorded */
-            exposures: components["schemas"]["NewsExposure"][] | null;
             /** @description Subject domains used by the `domain` filter (`GET /v1/taxonomy`, `content_domain`); `macro` means the economy as a whole. Domains describe subject matter separately from exposures and topics. An empty list: none recorded */
             domains: components["schemas"]["NewsDomain"][] | null;
-            /** @description Sorted, distinct keys of instruments the article is about: `security:{SYMBOL}`, `future:{MIC}:{ROOT}`, `fx:{PAIR}`, `series:{key}`. Includes only symbols identifying one served instrument and excludes incidental mentions. The `instrument` filter accepts only `security:` keys */
-            instruments: string[] | null;
             /** @description the distinct types of the events the article reports (the `event_type` filter) */
             event_types: components["schemas"]["NewsEventType"][] | null;
+            /** @description Financial exposure tags used by the `exposure` filter (`GET /v1/taxonomy`, `asset_classes`). An empty list: none recorded */
+            exposures: components["schemas"]["NewsExposure"][] | null;
+            /** @description the expected market impact */
+            impact: components["schemas"]["NewsImpact"] | null;
+            /** @description Sorted, distinct keys of instruments the article is about: `security:{SYMBOL}`, `future:{MIC}:{ROOT}`, `fx:{PAIR}`, `series:{key}`. Includes only symbols identifying one served instrument and excludes incidental mentions. The `instrument` filter accepts only `security:` keys */
+            instruments: string[] | null;
+            /** @description the article's overall tone */
+            sentiment: components["schemas"]["NewsSentiment"] | null;
+            /** @description the article's main points, one per item */
+            summary: string[] | null;
+            /** @description the article's topics (the `topic` filter's vocabulary) */
+            topics: components["schemas"]["NewsTopic"][] | null;
         };
         /** @description An article with its extracted events, entities, figures, and quotations. */
         ArticleDetail: {
-            /** @description the article ID used by `GET /v1/news/{id}` */
-            id: string;
-            /** @description the headline */
-            title: string | null;
-            /** @description the publisher's original name or web domain, without normalization */
-            publisher: string | null;
-            /** @description the original article URL */
-            url: string | null;
-            /** @description the stated publication time (ISO 8601, UTC); a time on a whole minute may be stated to the minute only */
-            published_at: string | null;
-            /** @description a time by which the article was public, to the nearest 15 minutes (ISO 8601, UTC) */
-            listed_at: string | null;
+            annotations: components["schemas"]["DetailAnnotations"] | null;
             /** @description when the article became available through the API (ISO 8601, UTC) */
             available_at: string | null;
-            /** @description the time used for ordering and time filters (ISO 8601, UTC): `published_at`, else `listed_at`, else `available_at`; identified by `article_time_kind` */
-            article_time: string | null;
-            /** @description what `article_time` is: `published` is the publication time; `listed` and `available` are later times, used when the publication time is unknown */
-            article_time_kind: components["schemas"]["ArticleTimeKind"] | null;
-            /** @description words in the original article */
-            word_count: number;
-            annotations: components["schemas"]["DetailAnnotations"] | null;
             /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
             field_states: {
                 [key: string]: components["schemas"]["FieldStateModel"];
             };
+            /** @description the article ID used by `GET /v1/news/{id}` */
+            id: string;
+            /** @description a time by which the article was public, to the nearest 15 minutes (ISO 8601, UTC) */
+            listed_at: string | null;
+            /** @description the stated publication time (ISO 8601, UTC); a time on a whole minute may be stated to the minute only */
+            published_at: string | null;
+            /** @description the publisher's original name or web domain, without normalization */
+            publisher: string | null;
+            /** @description the headline */
+            title: string | null;
+            /** @description the original article URL */
+            url: string | null;
+            /** @description words in the original article */
+            word_count: number;
         };
         ArticleEntity: {
             /** @description entity key in `{type}:{normalized name}` form; accepted by the `entity` filter */
             key: string;
-            /** @description what kind of thing it is */
-            type: components["schemas"]["NewsEntityType"];
             /** @description the name as the article writes it */
             name: string;
+            /** @description what kind of thing it is */
+            type: components["schemas"]["NewsEntityType"];
         };
         /** @description An event the article reports, as the article states it. */
         ArticleEvent: {
+            /** @description the event's date in the article's own wording, unparsed */
+            date_stated: string | null;
             /** @description the event's type */
             event_type: components["schemas"]["NewsEventType"];
             /** @description the event in one line, as extracted */
             headline: string | null;
-            /** @description the event's date in the article's own wording, unparsed */
-            date_stated: string | null;
             /** @description the instruments the event names, as instrument keys (see the article's `annotations.instruments`) */
             instruments: string[];
         };
         /** @description A number the article reports, as the article writes it. */
         ArticleFigure: {
-            /** @description what the number measures */
-            metric: string;
-            /** @description the number in the article's own wording, unparsed */
-            value_stated: string;
-            /** @description the period the number is for, in the article's own wording, unparsed; null when it gives none */
-            period_stated: string | null;
             /** @description the instruments the number is about, as instrument keys (see the article's `annotations.instruments`) */
             instruments: string[];
+            /** @description what the number measures */
+            metric: string;
+            /** @description the period the number is for, in the article's own wording, unparsed; null when it gives none */
+            period_stated: string | null;
+            /** @description the number in the article's own wording, unparsed */
+            value_stated: string;
         };
         /** @description A quotation from the article, with its speaker. */
         ArticleQuotation: {
@@ -1415,85 +1422,130 @@ export interface components {
             /** @description the quoted words */
             text: string;
         };
-        /** @description Which time `article_time` is. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
-        ArticleTimeKind: string;
         /**
          * @description Verbatim unit, seasonal-adjustment, and frequency wording. Machine-readable equivalents appear in
          *     `seasonal_adjustment` and `frequency`
          */
         AsPublished: {
-            /** @description the unit as published, e.g. `Index 1982-1984=100`, `Thousands of Persons`, `Chained 2017 Dollars` */
-            unit: string;
-            /** @description the publication's seasonal-adjustment words, e.g. `Seasonally Adjusted Annual Rate` */
-            seasonal_adjustment: string | null;
             /** @description the publication's frequency words, e.g. `Monthly`, `Weekly, Ending Saturday` */
             frequency: string;
+            /** @description the publication's seasonal-adjustment words, e.g. `Seasonally Adjusted Annual Rate` */
+            seasonal_adjustment: string | null;
+            /** @description the unit as published, e.g. `Index 1982-1984=100`, `Thousands of Persons`, `Chained 2017 Dollars` */
+            unit: string;
         };
-        /** @description How a filed value relates to the period's earlier ones. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        /**
+         * @description How a filed value relates to the period's earlier ones. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example first
+         * @example repeated
+         * @example revision
+         * @example restatement
+         * @example conflicting
+         */
         AssertionRelation: string;
-        /** @description Which filed values are returned. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        /**
+         * @description Which filed values are returned. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example latest
+         * @example as_first_reported
+         * @example all
+         */
         AssertionsSelection: string;
-        /** @description The economic exposure an instrument carries. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        /**
+         * @description Which filed values are returned.
+         * @enum {string}
+         */
+        AssertionsSelectionInput: "latest" | "as_first_reported" | "all";
+        /**
+         * @description The economic exposure an instrument carries. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example equity
+         * @example fixed_income
+         * @example fx
+         * @example commodity
+         * @example crypto
+         * @example multi_asset
+         * @example unknown
+         * @example not_applicable
+         */
         AssetClass: string;
-        /** @description A finer exposure within an asset class. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        /**
+         * @description The economic exposure an instrument carries.
+         * @enum {string}
+         */
+        AssetClassInput: "equity" | "fixed_income" | "fx" | "commodity" | "crypto" | "multi_asset" | "unknown" | "not_applicable";
+        /**
+         * @description A finer exposure within an asset class. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example government
+         * @example corporate
+         * @example municipal
+         * @example securitized
+         * @example energy
+         * @example metals
+         * @example agriculture
+         * @example livestock
+         */
         AssetSubclass: string;
+        /**
+         * @description A finer exposure within an asset class.
+         * @enum {string}
+         */
+        AssetSubclassInput: "government" | "corporate" | "municipal" | "securitized" | "energy" | "metals" | "agriculture" | "livestock";
         /**
          * @description Where one moving average lies relative to another.
          * @enum {string}
          */
         AveragePosition: "above" | "below" | "equal";
         Bar: {
+            /** @description the bar's closing price */
+            close: number | null;
             /**
              * Format: date
              * @description the bar's session (YYYY-MM-DD); for a `1w` or `1mo` bar, its period's first session
              */
             date: string;
-            /** @description an intraday bar only: its opening instant (UTC); null on a `1d`, `1w`, or `1mo` bar */
-            started_at: string | null;
-            /** @description the bar's opening price */
-            open: number | null;
-            /** @description the bar's highest price */
-            high: number | null;
-            /** @description the bar's lowest price */
-            low: number | null;
-            /** @description the bar's closing price */
-            close: number | null;
-            /** @description Reported volume. Null for FX pairs, which have no traded volume. */
-            volume: number | null;
-            /** @description Revision status, separate from an exchange settlement price. `settled` means the bar is no longer expected to change: a security session confirmed final, a crypto UTC day whose bar is final and will not change, an FX, futures, or index daily bar older than the recent bars that can still change, or such an intraday bar once its session's bars are final. `unsettled` means revisions remain possible or the close is missing. A `1w` or `1mo` bar is `settled` only when every session in it is */
-            status: components["schemas"]["SettlementStatus"];
-            /** @description true once the session has closed; false while it is trading. A `1w` or `1mo` bar is complete once its period has ended and its last session has closed. Sessions close under `freshness.session_calendar`: futures use their CME product schedule (16:00 Chicago, grains 13:20, livestock 13:05), indices and yields use 16:15 New York, and FX uses 23:59 London; a crypto pair's session is the UTC day */
-            session_complete: boolean | null;
             /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
             field_states: {
                 [key: string]: components["schemas"]["FieldStateModel"];
             };
+            /** @description the bar's highest price */
+            high: number | null;
+            /** @description the bar's lowest price */
+            low: number | null;
+            /** @description the bar's opening price */
+            open: number | null;
+            /** @description true once the session has closed; false while it is trading. A `1w` or `1mo` bar is complete once its period has ended and its last session has closed. Sessions close under `freshness.session_calendar`: futures use their CME product schedule (16:00 Chicago, grains 13:20, livestock 13:05), indices and yields use 16:15 New York, and FX uses 23:59 London; a crypto pair's session is the UTC day */
+            session_complete: boolean | null;
+            /** @description an intraday bar only: its opening instant (UTC); null on a `1d`, `1w`, or `1mo` bar */
+            started_at: string | null;
+            /** @description `settled`: the bar is no longer expected to change, apart from a security's later split and dividend adjustments; `unsettled`: it can still change, or its close is missing. A `1w` or `1mo` bar is `settled` only when every session in it is. Not an exchange settlement price */
+            status: components["schemas"]["SettlementStatus"];
+            /** @description Reported volume. Null when none is available, and always for FX pairs, which have no traded volume. */
+            volume: number | null;
         };
         BarsCoverage: {
-            /** @description the window's first session served */
-            from: string | null;
-            /** @description the window's newest session served */
-            through: string | null;
             /** @description Whether every requested session is accounted for across the pages: served as a bar (a bar with no values included) or named in `missing`. False with `complete_reason`; null when the expected sessions are not known. Each bar's own `field_states` say which values carry a limit */
             complete: boolean | null;
             /** @description `insufficient_history`: `start` reaches before the history held (`history_from`). `not_available_yet`: a session in the window has no bar yet. `possibly_incomplete`: crypto bars: a day or period inside the window is not served; never read it as a day or period without trades. `temporarily_unavailable`: a session inside the history held could not be read; it is named in `missing` on its page. Null when `complete` is true or null */
             complete_reason: components["schemas"]["CoverageReason"] | null;
-            /** @description Sessions within this page not served whole, each a `calendar_day` and on exactly one page: FX, futures, and index sessions with no available bar, or only a provisional bar (`provisional`); intraday sessions holding fewer bars than their trading hours imply (with `bars` and `bars_expected`); intraday sessions that cannot be put on the served adjustment basis */
-            missing: components["schemas"]["MissingPeriod"][];
+            /** @description the window's first session served */
+            from: string | null;
             /** @description Earliest available session for the instrument and, for intraday bars, interval; for crypto, the first covered UTC day. Requests extending earlier stop here, identified by `complete_reason`; the pages end at this boundary */
             history_from: string | null;
+            /** @description Sessions within this page not served whole, each a `calendar_day` and on exactly one page: FX, futures, and index sessions with no available bar, or only a provisional bar (`provisional`); intraday sessions holding fewer bars than their trading hours imply (with `bars` and `bars_expected`); intraday sessions that cannot be put on the served adjustment basis */
+            missing: components["schemas"]["MissingPeriod"][];
+            /** @description the window's newest session served */
+            through: string | null;
         };
         BarsFreshness: {
-            /** @description the newest session held for the instrument */
-            through: string | null;
             /** @description why a member of this block is null */
             field_states: {
                 [key: string]: components["schemas"]["FieldStateModel"];
             };
-            /** @description true when an update is overdue, false when it is current; null when it is not judged */
-            stale: boolean | null;
             /** @description an FX, futures, or index bar window: the calendar that defines its sessions; null for every other family */
             session_calendar: components["schemas"]["SessionCalendar"] | null;
+            /** @description true when an update is overdue, false when it is current; null when it is not judged */
+            stale: boolean | null;
+            /** @description the newest session held for the instrument */
+            through: string | null;
         };
         /**
          * @description Daily and intraday price bars, a page at a time: the first page holds the newest `limit` bars, and `next_cursor`
@@ -1501,105 +1553,129 @@ export interface components {
          *     which lists this page's gaps.
          */
         BarsResponse: {
+            coverage: components["schemas"]["BarsCoverage"];
+            /** @description this page's bars, oldest first */
+            data: components["schemas"]["Bar"][];
+            freshness: components["schemas"]["BarsFreshness"];
+            /** @description whether the instrument reports a volume: false for an FX pair, a yield and most indices, where every bar's `volume` is null */
+            has_volume: boolean;
+            instrument: components["schemas"]["Instrument"];
+            /** @description the bar interval: `1d`, `15m`, or `1h` */
+            interval: components["schemas"]["Interval"];
+            /** @description the cursor for the next page; null at the end of the list */
+            next_cursor: string | null;
             /**
              * @description the object's type, constant for a schema (`list` for a page)
              * @default list
              * @constant
              */
             object: "list";
-            /** @description the cursor for the next page; null at the end of the list */
-            next_cursor: string | null;
-            instrument: components["schemas"]["Instrument"];
-            /** @description the bar interval: `1d`, `15m`, or `1h` */
-            interval: components["schemas"]["Interval"];
             /** @description `split_dividend_adjusted` means security prices reflect splits and cash dividends through the newest available corporate action, with split-adjusted volume. `unadjusted` means values are returned as reported */
             price_basis: components["schemas"]["PriceBasis"];
-            coverage: components["schemas"]["BarsCoverage"];
-            freshness: components["schemas"]["BarsFreshness"];
-            /** @description this page's bars, oldest first */
-            data: components["schemas"]["Bar"][];
+            /** @description the IANA time zone of the instrument's sessions: its exchange's, such as `America/New_York` for a US listing or `America/Chicago` for a CME or CBOT future; `Europe/London` for an FX pair and `UTC` for a crypto pair. `started_at` stays in UTC */
+            timezone: string;
         };
         BatchError: {
+            /** @description the error a quote of this key alone returns */
+            error: components["schemas"]["Error"];
             /** @description the instrument key as sent */
             key: string;
-            /** @description the error object the key's own quote route answers */
-            error: components["schemas"]["Error"];
         };
-        /** @description A benchmark member's group. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        /**
+         * @description A benchmark member's group. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example volatility_index
+         * @example benchmark
+         */
         BenchmarkGroup: string;
         BenchmarkMember: {
+            /** @description average daily volume over the last three months. Null for FX and crypto pairs. */
+            avg_volume: number | null;
+            /** @description the price's change from its reference; null when no reference is held. The reference is the previous close, with its session in `from_period`, or one as published, with `from_period` null; a crypto pair's is the price 24 hours earlier. On an ex-dividend date, `from_value` can be below `previous_close` */
+            change: components["schemas"]["Change"] | null;
+            /** @description a futures quote only: the contract it is from, such as `HEG27`; `change` compares the contract with its own previous close */
+            contract: string | null;
+            day: components["schemas"]["QuoteDay"] | null;
+            /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
+            field_states: {
+                [key: string]: components["schemas"]["FieldStateModel"];
+            };
+            /** @description the basket's group */
+            group: components["schemas"]["BenchmarkGroup"];
             instrument: components["schemas"]["Instrument"];
-            /** @description `snapshot`: the latest quote observation; `last_close`: the newest completed session's close when no current quote observation is available (`field_states.snapshot` gives the reason); `exchange_quote`: a crypto pair's quote on its exchange */
-            quote_kind: components["schemas"]["QuoteKind"];
+            /** @description the instrument key (on a batch, as sent) */
+            key: string;
+            /** @description the view's own name for the member, e.g. `us_10y_yield`; null when the view names members by key */
+            label: string | null;
+            /** @description a security's market capitalization in whole units of its currency; `market_cap_basis` identifies price × `shares_outstanding` or a stated figure. Depositary receipts use receipt-equivalent shares; a stated figure may include all share classes without allocation. Stocks only. */
+            market_cap: number | null;
+            /** @description `price_x_shares_outstanding`: `price × shares_outstanding`, dated by `price_time`; `stated`: an independently stated figure that may include all share classes. The share count's as-of date is unknown. Stocks only. */
+            market_cap_basis: components["schemas"]["MarketCapBasis"] | null;
+            /** @description the price's session state: `regular`, `pre_market`, or `post_market` for its own session; `closed` for a previous session's price. Null for FX and crypto pairs, which trade around the clock without sessions. */
+            market_state: components["schemas"]["MarketState"] | null;
+            /** @description the change of the session `previous_close` is from, measured from the close of the session before it, lowered by the dividend on an ex-dividend date. Null when it cannot be computed, and for FX and crypto pairs */
+            previous_change: components["schemas"]["Change"] | null;
+            /** @description The previous session's close and its date, adjusted for splits only; `field_states.previous_close` is `split_adjusted` when a split's ex-date requires post-split terms. `/history` also adjusts for dividends, so align adjustment bases before comparing. For series and futures it is the last completed session's daily close, not an exchange settlement price; its bar in `/history` is `unsettled` until it is final. Null for FX and crypto pairs, which trade around the clock without sessions. */
+            previous_close: components["schemas"]["DatedValue"] | null;
             /** @description the last price, in the instrument's currency and price scale */
             price: number | null;
             /** @description `unadjusted`: as traded; `split_dividend_adjusted`: a security's close adjusted for splits and dividends, on the same basis as `/history` */
             price_basis: components["schemas"]["PriceBasis"] | null;
             /** @description the price's timestamp (UTC). Null for a last close, which has a session date, not a time. */
             price_time: string | null;
-            /** @description true when an update is overdue, false when it is current; null when it is not judged */
-            stale: boolean | null;
+            /** @description `snapshot`: the latest quote observation; `last_close`: the newest completed session's close when no current quote observation is available (`field_states.snapshot` gives the reason); `exchange_quote`: a crypto pair's quote on its exchange */
+            quote_kind: components["schemas"]["QuoteKind"];
+            range_52w: components["schemas"]["Range52w"] | null;
             /** @description the price's trading session: the close's session for `last_close`, or `day.date` for `snapshot`. Null for FX and crypto pairs, which trade around the clock without sessions. */
             session_date: string | null;
-            day: components["schemas"]["QuoteDay"] | null;
-            /** @description The previous session's close and its date, adjusted for splits only; `field_states.previous_close` is `split_adjusted` when a split's ex-date requires post-split terms. `/history` also adjusts for dividends, so align adjustment bases before comparing. For series and futures it is the last completed session's daily close, not an exchange settlement price; its bar in `/history` is `unsettled` until it is final. Null for FX and crypto pairs, which trade around the clock without sessions. */
-            previous_close: components["schemas"]["DatedValue"] | null;
-            /** @description the price's change from its reference (`basis`): `to_value` is `price`, and `absolute` the exact difference of the two served numbers; null when no reference is held */
-            change: components["schemas"]["Change"] | null;
-            range_52w: components["schemas"]["Range52w"] | null;
-            /** @description the price's session state: `regular`, `pre_market`, or `post_market` for its own session; `closed` for a previous session's price. Null for FX and crypto pairs, which trade around the clock without sessions. */
-            market_state: components["schemas"]["MarketState"] | null;
-            /** @description a security's market capitalization in whole units of its currency; `market_cap_basis` identifies price × `shares_outstanding` or a stated figure. Depositary receipts use receipt-equivalent shares; a stated figure may include all share classes without allocation. Stocks only. */
-            market_cap: number | null;
-            /** @description `price_x_shares_outstanding`: `price × shares_outstanding`, dated by `price_time`; `stated`: an independently stated figure that may include all share classes. The share count's as-of date is unknown. Stocks only. */
-            market_cap_basis: components["schemas"]["MarketCapBasis"] | null;
             /** @description the share count in units of the quoted security (receipt-equivalent shares for depositary receipts); its as-of date is unknown. Securities only. */
             shares_outstanding: number | null;
-            /** @description average daily volume over the last three months. Null for FX and crypto pairs. */
-            avg_volume: number | null;
-            /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
-            field_states: {
-                [key: string]: components["schemas"]["FieldStateModel"];
-            };
-            /** @description the instrument key (on a batch, as sent) */
-            key: string;
-            /** @description the view's own name for the member, e.g. `us_10y_yield`; null when the view names members by key */
-            label: string | null;
-            /** @description the basket's group */
-            group: components["schemas"]["BenchmarkGroup"];
+            /** @description true when an update is overdue, false when it is current; null when it is not judged */
+            stale: boolean | null;
+            /** @description the IANA time zone of the instrument's sessions: its exchange's, such as `America/New_York` for a US listing or `America/Chicago` for a CME or CBOT future; `Europe/London` for an FX pair and `UTC` for a crypto pair. `price_time` stays in UTC */
+            timezone: string;
         };
         /**
          * @description Commodity volatility indices and benchmarks. Unavailable members appear in `population.missing`; a member
          *     outside quote coverage has a null `reason`.
          */
         BenchmarksResponse: {
+            /** @description the volatility indices (`group: volatility_index`), then the benchmarks (`group: benchmark`) */
+            data: components["schemas"]["BenchmarkMember"][];
+            /** @description `through`: the oldest trading session among the members' quotes; `stale` when any member's quote is */
+            freshness: components["schemas"]["Freshness"];
+            /** @description the cursor for the next page; null at the end of the list */
+            next_cursor: string | null;
             /**
              * @description the object's type, constant for a schema (`list` for a page)
              * @default list
              * @constant
              */
             object: "list";
-            /** @description the cursor for the next page; null at the end of the list */
-            next_cursor: string | null;
-            /** @description the volatility indices (`group: volatility_index`), then the benchmarks (`group: benchmark`) */
-            data: components["schemas"]["BenchmarkMember"][];
             population: components["schemas"]["Population"];
-            /** @description `through`: the oldest trading session among the members' quotes; `stale` when any member's quote is */
-            freshness: components["schemas"]["Freshness"];
+        };
+        BollingerPeriods: {
+            /** @description the middle band's period, in sessions */
+            period: number;
+            /** @description the bands' width from the middle, in standard deviations */
+            standard_deviations: number;
         };
         Breakeven: {
-            /** @description 5Y or 10Y */
-            maturity: components["schemas"]["BreakevenMaturity"];
             breakeven: components["schemas"]["SeriesPoint"];
-            nominal: components["schemas"]["SeriesPoint"] | null;
-            /** @description Nominal yield minus breakeven, in percent; available only when both values have the same date */
-            real_yield: number | null;
             /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
             field_states: {
                 [key: string]: components["schemas"]["FieldStateModel"];
             };
+            /** @description 5Y or 10Y */
+            maturity: components["schemas"]["BreakevenMaturity"];
+            nominal: components["schemas"]["SeriesPoint"] | null;
+            /** @description Nominal yield minus breakeven, in percent; available only when both values have the same date */
+            real_yield: number | null;
         };
-        /** @description A TIPS breakeven's maturity. For a value not listed: show the value as it is, and do not combine, compare or convert the item as if it were on a period or basis you know. */
+        /**
+         * @description A TIPS breakeven's maturity. For a value not listed: show the value as it is, and do not combine, compare or convert the item as if it were on a period or basis you know.
+         * @example 5Y
+         * @example 10Y
+         */
         BreakevenMaturity: string;
         /**
          * @description Which instruments a list includes.
@@ -1607,134 +1683,129 @@ export interface components {
          */
         CatalogCoverage: "current" | "all";
         CentralBankRate: {
-            /** @description the member's series */
-            series: components["schemas"]["SeriesRef"];
-            /** @description the rate's name */
-            name: string;
-            /** @description the member's kind and scale (`percent` for a rate or yield, `percentage_points` for a spread) */
-            unit: components["schemas"]["SeriesUnit"];
-            latest: components["schemas"]["Observation"];
-            /** @description the currency (ISO 4217) */
-            currency: string;
             /** @description the central bank */
             bank: string;
+            /** @description the currency (ISO 4217) */
+            currency: string;
+            latest: components["schemas"]["Observation"];
+            /** @description the rate's name */
+            name: string;
             /** @description `policy_rate`: a rate the central bank sets (the ECB's deposit facility rate); `effective_policy_rate`: the market overnight rate its policy target steers (the effective federal funds rate) */
             rate_kind: components["schemas"]["PolicyRateKind"];
+            /** @description the member's series */
+            series: components["schemas"]["SeriesRef"];
+            /** @description the member's kind and scale (`percent` for a rate or yield, `percentage_points` for a spread) */
+            unit: components["schemas"]["SeriesUnit"];
         };
         /** @description Central-bank policy rates and effective policy rates, from the Federal Reserve and the European Central Bank. */
         CentralBankRatesResponse: {
+            /** @description the page's rows, in the list's order */
+            data: components["schemas"]["CentralBankRate"][];
+            /** @description `through`: the oldest member's newest period end */
+            freshness: components["schemas"]["FreshnessBase"];
+            /** @description the cursor for the next page; null at the end of the list */
+            next_cursor: string | null;
             /**
              * @description the object's type, constant for a schema (`list` for a page)
              * @default list
              * @constant
              */
             object: "list";
-            /** @description the cursor for the next page; null at the end of the list */
-            next_cursor: string | null;
-            /** @description the page's rows, in the list's order */
-            data: components["schemas"]["CentralBankRate"][];
             /** @description USD and EUR: one without a rate served is listed in `missing` */
             population: components["schemas"]["Population"];
-            /** @description `through`: the oldest member's newest period end */
-            freshness: components["schemas"]["FreshnessBase"];
-        };
-        ChainLink: {
-            /**
-             * Format: date
-             * @description the date the succession took effect (YYYY-MM-DD)
-             */
-            effective_date: string;
-            /** @description the predecessor registrant(s) whose data this succession adds, each with its coverage */
-            registrants: components["schemas"]["RegistrantCoverage"][];
         };
         /**
-         * @description A change from one value to another: `absolute` is `to_value − from_value`, and `percent` is the same change as
-         *     a percent of `from_value`.
+         * @description A change from an earlier value: `absolute` is the move from `from_value` to the value, and `percent` is the same
+         *     change as a percent of `from_value`.
          */
         Change: {
-            /** @description `to_value − from_value`, in `absolute_unit` */
+            /** @description the move from `from_value` to the value, in `absolute_unit` */
             absolute: number | null;
-            /** @description the unit of `absolute`: `percentage_points` for a percent value, `index_points` for an index level, else the value's own unit. Null for a price's change, whose unit is the instrument's `currency` and `price_scale`. */
+            /** @description the unit of `absolute`: `percentage_points` for a percent value, `index_points` for an index level. Null when it is the value's own unit; a price's is the instrument's `currency` and `price_scale`. */
             absolute_unit: components["schemas"]["SeriesUnit"] | null;
+            /** @description Null for crypto pairs, whose day is a rolling 24 hours. */
+            from_period: components["schemas"]["Period"] | null;
+            /** @description the value the change is measured from. Null when no base value is available, such as for a period that was not published; `absolute` and `percent` are then null too. */
+            from_value: number | null;
             /**
              * @description `100 × absolute / from_value`, in percent rounded to 4 decimal places; -0.589 is a -0.589 % move (not -58.9 %). Null for a series that changes in percentage points or points, and when the base is at or below zero.
              * @example -0.589
              */
             percent: number | null;
-            /** @description the value the change is measured from. Null when no base value is available, such as for a period that was not published; `absolute` and `percent` are then null too. */
-            from_value: number | null;
-            /** @description Null for crypto pairs, whose day is a rolling 24 hours. */
-            from_period: components["schemas"]["Period"] | null;
-            /** @description the value the change reaches */
-            to_value: number | null;
-            /** @description the period the change runs to. Null for crypto pairs, whose day is a rolling 24 hours. */
-            to_period: components["schemas"]["Period"] | null;
-            /** @description What `from_value` is. `previous_period`: the adjacent period; `previous_observation`: the previous available observation, allowing gaps; `year_ago`: the exact year-earlier period; `year_ago_nearest`: the observation nearest a year earlier; `observation_5_back`: 5 available observations earlier; `previous_close`: `previous_close.value`; `dividend_adjusted`: the previous close lowered on a confirmed ex-dividend date in the price's session, by `adjustment`; `stated`: the reference as published, which can differ from `previous_close`; `rolling_24h`: the price 24 hours earlier */
-            basis: components["schemas"]["ChangeBasis"];
-            /** @description `previous_close.value − from_value`, such as 0.23 for a dividend; not a dividend amount. Null except under the `dividend_adjusted` and `stated` bases */
-            adjustment: number | null;
+        };
+        /** @description An article a document cites, with `field_states` naming every null. */
+        CitedArticle: {
+            /** @description when the article became available through the API (ISO 8601, UTC) */
+            available_at: string | null;
             /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
             field_states: {
                 [key: string]: components["schemas"]["FieldStateModel"];
             };
+            /** @description the article ID used by `GET /v1/news/{id}` */
+            id: string;
+            /** @description a time by which the article was public, to the nearest 15 minutes (ISO 8601, UTC) */
+            listed_at: string | null;
+            /** @description the stated publication time (ISO 8601, UTC); a time on a whole minute may be stated to the minute only */
+            published_at: string | null;
+            /** @description the publisher's original name or web domain, without normalization */
+            publisher: string | null;
+            /** @description the headline */
+            title: string | null;
+            /** @description the original article URL */
+            url: string | null;
         };
-        /** @description What a change is measured against. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
-        ChangeBasis: string;
-        /** @description A commodity basket. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        /**
+         * @description A commodity basket. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example energy
+         * @example metals
+         * @example agriculture
+         * @example livestock
+         */
         CommodityBasket: string;
         /**
          * @description Quotes for a commodity subclass's served continuous futures series; unavailable members appear in
          *     `population.missing`.
          */
         CommodityBasketResponse: {
+            /** @description the group the member belongs to in this view */
+            category: components["schemas"]["CommodityBasket"];
+            /** @description the page's rows, in the list's order */
+            data: components["schemas"]["Quote"][];
+            /** @description `through`: the oldest trading session among the members' quotes; `stale` when any member's quote is */
+            freshness: components["schemas"]["Freshness"];
+            /** @description the cursor for the next page; null at the end of the list */
+            next_cursor: string | null;
             /**
              * @description the object's type, constant for a schema (`list` for a page)
              * @default list
              * @constant
              */
             object: "list";
-            /** @description the cursor for the next page; null at the end of the list */
-            next_cursor: string | null;
-            /** @description the group the member belongs to in this view */
-            category: components["schemas"]["CommodityBasket"];
-            /** @description the page's rows, in the list's order */
-            data: components["schemas"]["Quote"][];
             population: components["schemas"]["Population"];
-            /** @description `through`: the oldest trading session among the members' quotes; `stale` when any member's quote is */
-            freshness: components["schemas"]["Freshness"];
-        };
-        /**
-         * @description Requested concepts unavailable for this registrant with `missing: not_available_yet`; `published_at`
-         *     dates the returned data.
-         */
-        ConceptsPending: {
-            /** @description XBRL concepts, `taxonomy:Name` */
-            concepts: string[];
         };
         ConcurrencyLimitReachedError: {
-            /** @description how many runs and requests the account may have in progress at once */
-            limit: number;
+            /**
+             * @description the account already has its limit of work in progress at once, such as research runs, copilot runs, and model-inference requests (`limit` and `in_flight` are given); retry after `Retry-After` seconds, when one finishes
+             * @constant
+             */
+            code: "concurrency_limit_reached";
             /** @description the runs and requests the account has in progress now */
             in_flight: number;
-            /** @description the account already has its limit of research runs, copilot runs, and model-inference requests in progress at once (`limit` and `in_flight` are given); retry after `Retry-After` seconds, when one finishes */
-            code: string;
+            /** @description how many runs and requests the account may have in progress at once */
+            limit: number;
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         ConflictError: {
-            /** @description the request conflicts with the current state of the resource */
-            code: string;
+            /**
+             * @description the request conflicts with the current state of the resource
+             * @constant
+             */
+            code: "conflict";
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         /**
-         * @description Continuity coverage, which can have period gaps and predecessor links not yet found, whatever the registrant's
-         *     status.
-         */
-        ContinuityCoverage: {
-            /** @description the successions crossed, newest first */
-            chain: components["schemas"]["ChainLink"][];
-            stop: components["schemas"]["HistoryStop"] | null;
-        };
-        /**
-         * @description The contract family of a continuous futures series. Roll dates are not published: changes between
-         *     bars, changes from the previous close, and indicator windows that span a roll combine contracts.
+         * @description The contract family of a continuous futures series. The series follows the family's most actively traded contract,
+         *     and moves only to a later one, between sessions. Prices are as traded, not adjusted across contracts. Where `contract`
+         *     differs between two bars, the difference in price between them is not a return, and an indicator window that spans both
+         *     mixes two contracts.
          */
         ContinuousMethod: {
             /** @description the contract family's key, `future:{MIC}:{ROOT}` */
@@ -1742,130 +1813,153 @@ export interface components {
         };
         /** @description A corporate action as reported, with its original classification and value. */
         CorporateAction: {
+            /** @description the reported action type: `split`, `dividend`, or `capital_gain` (a fund's capital-gain distribution); a special dividend reads as `dividend`; spin-offs are not served */
+            action_type: components["schemas"]["CorporateActionType"];
             /**
              * Format: date
              * @description the ex-date (the first session the action is effective in)
              */
             ex_date: string;
-            /** @description the reported action type: `split`, `dividend`, or `capital_gain` (a fund's capital-gain distribution); a special dividend reads as `dividend`; spin-offs are not served */
-            action_type: components["schemas"]["CorporateActionType"];
-            /** @description a `split`: shares after ÷ shares before (4:1 is 4, a 1-for-10 reverse split 0.1); a cash action: the amount per post-split share, reflecting every later split, the basis `/history` uses (NVDA's $0.04 of 2024-03-05 is 0.004 after its 10:1 split) */
-            value: number;
-            /** @description a `split`: a `ratio`; a cash action: the listing's trading currency per `share`; null when the currency is not recorded */
-            unit: components["schemas"]["SeriesUnit"] | null;
-            /** @description true when an earlier report of this action has a different value */
-            revised: boolean;
             /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
             field_states: {
                 [key: string]: components["schemas"]["FieldStateModel"];
             };
+            /** @description true when an earlier report of this action has a different value */
+            revised: boolean;
+            /** @description a `split`: a `ratio`; a cash action: the listing's trading currency per `share`; null when the currency is not recorded */
+            unit: components["schemas"]["SeriesUnit"] | null;
+            /** @description a `split`: shares after ÷ shares before (4:1 is 4, a 1-for-10 reverse split 0.1); a cash action: the amount per share, reflecting later splits and spin-offs, the basis `/history` uses (NVDA's $0.04 of 2024-03-05 is 0.004 after its 10:1 split) */
+            value: number;
         };
-        /** @description The kind of corporate action. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        /**
+         * @description The kind of corporate action. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example split
+         * @example dividend
+         * @example capital_gain
+         */
         CorporateActionType: string;
         /**
-         * @description Corporate actions by ex-date, oldest first. An empty list does not mean no action occurred. `/history` adjusts by these actions; a changed action can reach `/history` later than it appears here. Conflicting values for an ex-date and type are both
+         * @description Corporate actions by ex-date, oldest first. An empty list does not mean no action occurred. `/history`
+         *     adjusts by these actions; a change can appear here first. Conflicting values for an ex-date and type are both
          *     returned.
          */
         CorporateActions: {
+            /** @description the page's rows, in the list's order */
+            data: components["schemas"]["CorporateAction"][];
+            /** @description `through`: the newest session the listing's daily bars hold; `stale`: true when an update is overdue, false when it is current; null when it is not judged */
+            freshness: components["schemas"]["Freshness"];
+            instrument: components["schemas"]["Instrument"];
+            /** @description the cursor for the next page; null at the end of the list */
+            next_cursor: string | null;
             /**
              * @description the object's type, constant for a schema (`list` for a page)
              * @default list
              * @constant
              */
             object: "list";
-            /** @description the cursor for the next page; null at the end of the list */
-            next_cursor: string | null;
-            instrument: components["schemas"]["Instrument"];
-            /** @description `through`: the newest session the listing's daily bars hold; `stale`: true when an update is overdue, false when it is current; null when it is not judged */
-            freshness: components["schemas"]["Freshness"];
-            /** @description the page's rows, in the list's order */
-            data: components["schemas"]["CorporateAction"][];
         };
-        /** @description How the served universe relates to the list. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        /**
+         * @description How the served universe relates to the list. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example enumerated
+         * @example curated
+         * @example open
+         */
         CoverageMode: string;
-        /** @description For a value not listed: keep the item and show the value as it is. */
+        /**
+         * @description For a value not listed: keep the item and show the value as it is.
+         * @example insufficient_history
+         * @example not_available_yet
+         * @example temporarily_unavailable
+         * @example possibly_incomplete
+         * @example not_known_at
+         * @example not_offered
+         * @example newest_report_pending
+         * @example not_matched
+         * @example not_assessed
+         * @example earlier_registrant_unconfirmed
+         */
         CoverageReason: string;
         /** @description US corporate bond spreads by rating. */
         CreditSpreadsResponse: {
+            /** @description one per rating (`label`): the option-adjusted spread over Treasuries, in percentage points */
+            data: components["schemas"]["SeriesPoint"][];
+            /** @description `through`: the oldest member's newest period end */
+            freshness: components["schemas"]["FreshnessBase"];
+            /** @description the cursor for the next page; null at the end of the list */
+            next_cursor: string | null;
             /**
              * @description the object's type, constant for a schema (`list` for a page)
              * @default list
              * @constant
              */
             object: "list";
-            /** @description the cursor for the next page; null at the end of the list */
-            next_cursor: string | null;
-            /** @description one per rating (`label`): the option-adjusted spread over Treasuries, in percentage points */
-            data: components["schemas"]["SeriesPoint"][];
             population: components["schemas"]["Population"];
-            /** @description `through`: the oldest member's newest period end */
-            freshness: components["schemas"]["FreshnessBase"];
         };
         /** @description The six cross-asset gauges, each the member's quote under the view's own label. */
         CrossAssetResponse: {
-            /**
-             * @description the object's type, constant for a schema (`list` for a page)
-             * @default list
-             * @constant
-             */
-            object: "list";
-            /** @description the cursor for the next page; null at the end of the list */
-            next_cursor: string | null;
             /** @description the page's rows, in the list's order */
             data: components["schemas"]["QuoteRow"][];
-            population: components["schemas"]["Population"];
             /** @description `through`: the oldest trading session among the members' quotes; `stale` when any member's quote is */
             freshness: components["schemas"]["Freshness"];
-        };
-        CrossSectionFinancialsResponse: {
+            /** @description the cursor for the next page; null at the end of the list */
+            next_cursor: string | null;
             /**
              * @description the object's type, constant for a schema (`list` for a page)
              * @default list
              * @constant
              */
             object: "list";
-            /** @description the cursor for the next page; null at the end of the list */
-            next_cursor: string | null;
-            /** @description the instant every page of this list reads as of, and how */
-            point_in_time: components["schemas"]["PointInTime"];
-            /** @description the statement line asked, or null when a concept was asked */
-            line: string | null;
+            population: components["schemas"]["Population"];
+        };
+        CrossSectionFinancialsResponse: {
             /** @description the concept asked, or null when a line was asked */
             concept: string | null;
-            /** @description `annual` or `quarterly` */
-            period_type: components["schemas"]["ReportingPeriodType"];
-            /** @description the calendar year in which each company's fiscal year ends */
-            fiscal_year: number;
-            /** @description `FY` for the fiscal year, `Q1` to `Q4` for a quarter */
-            fiscal_period: components["schemas"]["FiscalPeriod"];
             /** @description the page's rows, in the list's order */
             data: components["schemas"]["CrossSectionFinancialsRow"][];
+            /** @description `FY` for the fiscal year, `Q1` to `Q4` for a quarter */
+            fiscal_period: components["schemas"]["FiscalPeriod"];
+            /** @description the calendar year in which each company's fiscal year ends */
+            fiscal_year: number;
+            /** @description the statement line asked, or null when a concept was asked */
+            line: string | null;
+            /** @description the cursor for the next page; null at the end of the list */
+            next_cursor: string | null;
+            /**
+             * @description the object's type, constant for a schema (`list` for a page)
+             * @default list
+             * @constant
+             */
+            object: "list";
+            /** @description `annual` or `quarterly` */
+            period_type: components["schemas"]["ReportingPeriodType"];
+            /** @description the instant every page of this list reads as of, and how */
+            point_in_time: components["schemas"]["PointInTime"];
         };
         CrossSectionFinancialsRow: {
-            /** @description null when no value is returned for the period; `field_states.value` gives the reason */
-            value: number | null;
-            /** @description the value's unit: the filer's reporting currency for an amount, the same per `share`, or a `count` of shares; values are as filed, never converted; null with no value */
-            unit: components["schemas"]["SeriesUnit"] | null;
-            /** @description the unit as filed, e.g. `USD`, `EUR/shares`, `shares` */
-            unit_as_filed: string | null;
+            /** @description the company's SEC registrants */
+            ciks: string[];
             /** @description the `taxonomy:Name` concepts the value comes from; `derivation` says how */
             concepts: string[];
-            /** @description the period the value is for; `start` is null for a balance-sheet date; null when no period is held */
-            period: components["schemas"]["DateRange"] | null;
             /** @description `filed`: one filed value; `sum`: its sources' `part` values, less any `deducted`, for the same period; `computed_quarter`: that one quarter alone, the `total` source (a cumulative figure through the quarter's end) less the `deducted` source (the same fiscal year's figure through the quarter before); null with no value */
             derivation: components["schemas"]["LineDerivation"] | null;
             /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
             field_states: {
                 [key: string]: components["schemas"]["FieldStateModel"];
             };
-            /** @description the company's SEC registrants */
-            ciks: string[];
             /** @description the display name */
             name: string;
-            /** @description the company's listed symbols */
-            symbols: string[];
+            /** @description the period the value is for; `start` is null for a balance-sheet date; null when no period is held */
+            period: components["schemas"]["DateRange"] | null;
             /** @description the filed values the value comes from */
             sources: components["schemas"]["SecLineSource"][];
+            /** @description the company's listed symbols */
+            symbols: string[];
+            /** @description the value's unit: the filer's reporting currency for an amount, the same per `share`, or a `count` of shares; values are as filed, never converted; null with no value */
+            unit: components["schemas"]["SeriesUnit"] | null;
+            /** @description the unit as filed, e.g. `USD`, `EUR/shares`, `shares` */
+            unit_as_filed: string | null;
+            /** @description null when no value is returned for the period; `field_states.value` gives the reason */
+            value: number | null;
         };
         /**
          * @description A crypto pair's daily or intraday bars. A daily bar is the UTC day [00:00Z, 24:00Z), independent of session
@@ -1873,58 +1967,72 @@ export interface components {
          *     are distinct), and volume is in the base asset.
          */
         CryptoBarsResponse: {
+            coverage: components["schemas"]["BarsCoverage"];
+            /** @description this page's bars, oldest first */
+            data: components["schemas"]["Bar"][];
+            freshness: components["schemas"]["BarsFreshness"];
+            /** @description whether the instrument reports a volume: false for an FX pair, a yield and most indices, where every bar's `volume` is null */
+            has_volume: boolean;
+            instrument: components["schemas"]["Instrument"];
+            /** @description the bar interval: `1d`, `15m`, or `1h` */
+            interval: components["schemas"]["Interval"];
+            /** @description the cursor for the next page; null at the end of the list */
+            next_cursor: string | null;
             /**
              * @description the object's type, constant for a schema (`list` for a page)
              * @default list
              * @constant
              */
             object: "list";
-            /** @description the cursor for the next page; null at the end of the list */
-            next_cursor: string | null;
-            instrument: components["schemas"]["Instrument"];
-            /** @description the bar interval: `1d`, `15m`, or `1h` */
-            interval: components["schemas"]["Interval"];
             /** @description `split_dividend_adjusted` means security prices reflect splits and cash dividends through the newest available corporate action, with split-adjusted volume. `unadjusted` means values are returned as reported */
             price_basis: components["schemas"]["PriceBasis"];
-            coverage: components["schemas"]["BarsCoverage"];
-            freshness: components["schemas"]["BarsFreshness"];
-            /** @description this page's bars, oldest first */
-            data: components["schemas"]["Bar"][];
+            /** @description the IANA time zone of the instrument's sessions: its exchange's, such as `America/New_York` for a US listing or `America/Chicago` for a CME or CBOT future; `Europe/London` for an FX pair and `UTC` for a crypto pair. `started_at` stays in UTC */
+            timezone: string;
         };
         /**
          * @description The top 100 crypto assets by market capitalization, market cap descending, a page of complete rows at a
          *     time.
          */
         CryptoCurrenciesResponse: {
+            /** @description the page's rows, in the list's order */
+            data: components["schemas"]["CryptoData"][];
+            /** @description `through`: the newest market observation the data covers (UTC) */
+            freshness: components["schemas"]["InstantFreshness"];
+            /** @description the cursor for the next page; null at the end of the list */
+            next_cursor: string | null;
             /**
              * @description the object's type, constant for a schema (`list` for a page)
              * @default list
              * @constant
              */
             object: "list";
-            /** @description the cursor for the next page; null at the end of the list */
-            next_cursor: string | null;
-            /** @description `through`: the newest market observation the data covers (UTC) */
-            freshness: components["schemas"]["InstantFreshness"];
-            /** @description the page's rows, in the list's order */
-            data: components["schemas"]["CryptoData"][];
             /** @description the listed assets' total market capitalization, in USD */
             total_market_cap: number | null;
         };
         /** @description One asset's row of the top 100 crypto assets by market capitalization. */
         CryptoData: {
+            /** @description the all-time high price, in USD */
+            all_time_high: number | null;
+            /** @description the date of the all-time high */
+            all_time_high_date: string | null;
+            /** @description the all-time low price, in USD */
+            all_time_low: number | null;
+            /** @description the date of the all-time low */
+            all_time_low_date: string | null;
+            /** @description the price change over the rolling 24 hours, in USD; `from_value` is the price 24 hours earlier */
+            change: components["schemas"]["Change"] | null;
+            /** @description the asset's circulating supply, in units of the asset */
+            circulating_supply: number | null;
+            /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
+            field_states: {
+                [key: string]: components["schemas"]["FieldStateModel"];
+            };
+            /** @description the highest price over the last 24 hours */
+            high_24h: number | null;
             /** @description Stable asset identifier: `crypto_asset:` followed by an opaque token, independent of symbol, name, or rank; null when the asset has no id yet */
             id: string | null;
-            /** @description Asset symbol, which may be shared by multiple assets; use `id` for identity */
-            symbol: string;
-            /** @description the display name */
-            name: string;
-            /** @description the last price, in USD */
-            price: number | null;
-            /** @description the price change over the rolling 24 hours (`basis: rolling_24h`), in USD */
-            change: components["schemas"]["Change"] | null;
-            /** @description the traded value over the last 24 hours, in USD */
-            volume_24h: number | null;
+            /** @description the lowest price over the last 24 hours */
+            low_24h: number | null;
             /** @description market capitalization in USD */
             market_cap: number | null;
             /** @description the asset's rank by market capitalization, 1 for the largest */
@@ -1934,53 +2042,41 @@ export interface components {
              * @example 59.56
              */
             market_cap_share_percent: number | null;
-            /** @description the highest price over the last 24 hours */
-            high_24h: number | null;
-            /** @description the lowest price over the last 24 hours */
-            low_24h: number | null;
-            /** @description the asset's circulating supply, in units of the asset */
-            circulating_supply: number | null;
-            /** @description the asset's total supply, in units of the asset */
-            total_supply: number | null;
             /** @description the asset's maximum supply, in units of the asset; null when there is no cap */
             max_supply: number | null;
-            /** @description the all-time high price, in USD */
-            all_time_high: number | null;
-            /** @description the date of the all-time high */
-            all_time_high_date: string | null;
-            /** @description the all-time low price, in USD */
-            all_time_low: number | null;
-            /** @description the date of the all-time low */
-            all_time_low_date: string | null;
-            /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
-            field_states: {
-                [key: string]: components["schemas"]["FieldStateModel"];
-            };
+            /** @description the display name */
+            name: string;
+            /** @description the last price, in USD */
+            price: number | null;
+            /** @description Asset symbol, which may be shared by multiple assets; use `id` for identity */
+            symbol: string;
+            /** @description the asset's total supply, in units of the asset */
+            total_supply: number | null;
+            /** @description the traded value over the last 24 hours, in USD */
+            volume_24h: number | null;
         };
         CurvePoint: {
+            latest: components["schemas"]["Observation"];
             /** @description 1M … 30Y */
             maturity: components["schemas"]["TreasuryMaturity"];
             /** @description the maturity's series */
             series: components["schemas"]["SeriesRef"];
             /** @description the member's kind and scale (a Treasury yield: `percent`) */
             unit: components["schemas"]["SeriesUnit"];
-            latest: components["schemas"]["Observation"];
         };
         /**
          * @description The shape of the VIX term structure.
          * @enum {string}
          */
         CurveStructure: "contango" | "backwardation";
-        /** @description The state of a CUSIP match in 13F holdings. For a value not listed: show the value as it is and treat it as not final: an unrecognized settlement state is not settled. A resource with such a status has not ended unless it says so (a `completed_at`, or a final stream event): keep reading it as for any unfinished one. */
-        CusipMatchState: string;
-        /** @description Availability of one listing's reference dataset: the result the served data rests on. */
+        /** @description Availability of one listing's reference dataset. */
         DatasetStatus: {
-            /** @description the reference dataset this status is for */
-            dataset: components["schemas"]["ReferenceDataset"];
             /** @description true when the served data is complete; false when only some of it is published; null when nothing is held (`complete_reason` says why) or nothing is published. For `dividends`, true covers the ex-date, not the amount */
             complete: boolean | null;
             /** @description `not_available_yet`: nothing is held yet; `temporarily_unavailable`: nothing is held and it cannot be read right now. Null otherwise */
             complete_reason: components["schemas"]["CoverageReason"] | null;
+            /** @description the reference dataset this status is for */
+            dataset: components["schemas"]["ReferenceDataset"];
             /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
             field_states: {
                 [key: string]: components["schemas"]["FieldStateModel"];
@@ -1988,28 +2084,39 @@ export interface components {
         };
         /** @description A span of days, both ends included. */
         DateRange: {
-            /** @description the first day. Null for an instant, such as a balance-sheet date. */
-            start: string | null;
             /**
              * Format: date
              * @description the last day
              */
             end: string;
+            /** @description the first day. Null for an instant, such as a balance-sheet date. */
+            start: string | null;
         };
         /** @description A value and the session or day it is of. */
         DatedValue: {
-            /** @description the value, in the unit its series or field states */
-            value: number | null;
             /** @description the value's session or day (YYYY-MM-DD) */
             date: string | null;
+            /** @description the value, in the unit its series or field states */
+            value: number | null;
         };
         DelistedError: {
-            /** @description a current read (quote, batch quote, technicals, analyst consensus, earnings calendar, research) of a delisted listing; the message names the last day listed and where its history is. Also returned for a symbol another listing holds */
-            code: string;
+            /**
+             * @description a current read (quote, batch quote, technicals, analyst consensus, earnings calendar, research) of a delisted listing; the message names the last day listed and where its history is
+             * @constant
+             */
+            code: "delisted";
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
-        /** @description Why a listing left its exchange. For a value not listed: keep the item and show the value as it is. */
+        /**
+         * @description Why a listing left its exchange. For a value not listed: keep the item and show the value as it is.
+         * @example acquired
+         * @example exchange_delisting
+         */
         DelistingReason: string;
-        /** @description Whether a value is published as observed or derived from other published values. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        /**
+         * @description Whether a value is published as observed or derived from other published values. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example observed
+         * @example derived
+         */
         Derivation: string;
         DetailAnnotations: {
             /**
@@ -2017,64 +2124,92 @@ export interface components {
              * @constant
              */
             authorship: "tauric_ai";
-            /** @description the article's main points, one per item */
-            summary: string[] | null;
-            /** @description the article's overall tone */
-            sentiment: components["schemas"]["NewsSentiment"] | null;
-            /** @description the expected market impact */
-            impact: components["schemas"]["NewsImpact"] | null;
-            /** @description the article's topics (the `topic` filter's vocabulary) */
-            topics: components["schemas"]["NewsTopic"][] | null;
-            /** @description Financial exposure tags used by the `exposure` filter (`GET /v1/taxonomy`, `asset_classes`). An empty list: none recorded */
-            exposures: components["schemas"]["NewsExposure"][] | null;
             /** @description Subject domains used by the `domain` filter (`GET /v1/taxonomy`, `content_domain`); `macro` means the economy as a whole. Domains describe subject matter separately from exposures and topics. An empty list: none recorded */
             domains: components["schemas"]["NewsDomain"][] | null;
-            /** @description Sorted, distinct keys of instruments the article is about: `security:{SYMBOL}`, `future:{MIC}:{ROOT}`, `fx:{PAIR}`, `series:{key}`. Includes only symbols identifying one served instrument and excludes incidental mentions. The `instrument` filter accepts only `security:` keys */
-            instruments: string[] | null;
+            /** @description Entities mentioned in the article; the article may not be about them */
+            entities: components["schemas"]["ArticleEntity"][] | null;
             /** @description the distinct types of the events the article reports (the `event_type` filter) */
             event_types: components["schemas"]["NewsEventType"][] | null;
             /** @description the events extracted from the article */
             events: components["schemas"]["ArticleEvent"][] | null;
-            /** @description Entities mentioned in the article; issuer identity and subject relevance remain unresolved */
-            entities: components["schemas"]["ArticleEntity"][] | null;
+            /** @description Financial exposure tags used by the `exposure` filter (`GET /v1/taxonomy`, `asset_classes`). An empty list: none recorded */
+            exposures: components["schemas"]["NewsExposure"][] | null;
             /** @description the numbers the article reports, as written */
             figures: components["schemas"]["ArticleFigure"][] | null;
+            /** @description the expected market impact */
+            impact: components["schemas"]["NewsImpact"] | null;
+            /** @description Sorted, distinct keys of instruments the article is about: `security:{SYMBOL}`, `future:{MIC}:{ROOT}`, `fx:{PAIR}`, `series:{key}`. Includes only symbols identifying one served instrument and excludes incidental mentions. The `instrument` filter accepts only `security:` keys */
+            instruments: string[] | null;
             /** @description what people are quoted as saying in the article */
             quotations: components["schemas"]["ArticleQuotation"][] | null;
+            /** @description the article's overall tone */
+            sentiment: components["schemas"]["NewsSentiment"] | null;
+            /** @description the article's main points, one per item */
+            summary: string[] | null;
+            /** @description the article's topics (the `topic` filter's vocabulary) */
+            topics: components["schemas"]["NewsTopic"][] | null;
         };
         /** @description A claim of a digest. */
         DigestClaim: {
-            /** @description the claim */
-            text: string;
             /** @description the articles it cites (`GET /v1/news/{id}`) */
             article_ids: string[];
-            /** @description the instruments it involves, by key */
-            instruments: string[];
             /** @description the claim's event type, the closest of these */
             event_type: components["schemas"]["DigestEventType"];
+            /** @description the instruments it involves, by key */
+            instruments: string[];
             /** @description the claim's tone for its subject */
             polarity: components["schemas"]["DigestPolarity"];
+            /** @description the claim */
+            text: string;
         };
-        /** @description `earnings`, `guidance`, `analyst_rating`, `m_and_a` (a merger or acquisition), `partnership`, `product`, `legal_regulatory`, `macro` (an economic or policy event), `insider_activity`, `capital_return`, `price_move`, `other` (an event of a type not listed), or `none` (the claim reports no event). For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        /**
+         * @description `earnings`, `guidance`, `analyst_rating`, `m_and_a` (a merger or acquisition), `partnership`, `product`, `legal_regulatory`, `macro` (an economic or policy event), `insider_activity`, `capital_return`, `price_move`, `other` (an event of a type not listed), or `none` (the claim reports no event). For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example earnings
+         * @example guidance
+         * @example analyst_rating
+         * @example m_and_a
+         * @example partnership
+         * @example product
+         * @example legal_regulatory
+         * @example macro
+         * @example insider_activity
+         * @example capital_return
+         * @example price_move
+         * @example other
+         * @example none
+         */
         DigestEventType: string;
+        /** @description A digest item a thesis cites. */
+        DigestItem: {
+            /** @description the digest's reference: `GET /v1/digests/{digest_id}` opens it */
+            digest: string;
+            /**
+             * Format: date
+             * @description the NYSE trading session the digest prepares for
+             */
+            digest_date: string;
+            /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
+            field_states: {
+                [key: string]: components["schemas"]["FieldStateModel"];
+            };
+            /** @description the security; null for the market digest */
+            instrument: components["schemas"]["InstrumentRef"] | null;
+            /** @description the item's 0-based index in the digest's `content.bullets` */
+            item: number;
+            /** @description `market`: the market-wide digest; `security`: one security's digest */
+            scope_type: components["schemas"]["DigestScope"];
+            /** @description the item's claim; null when the digest was withdrawn (`field_states.text`) */
+            text: string | null;
+        };
         /**
          * @description `positive`, `negative`, `neutral`, or `mixed` (both positive and negative for its subject).
          * @enum {string}
          */
         DigestPolarity: "positive" | "negative" | "neutral" | "mixed";
-        /** @description Tauric AI news digest for the market or one security, served as written. */
+        /** @description Tauric AI news digest for the market or one security. */
         DigestResponse: {
-            /** @description the digest's id: theses cite it, and `GET /v1/digests/{digest_id}` opens exactly this digest */
-            id: string;
-            /**
-             * Format: date
-             * @description the NYSE trading session the digest prepares for, as a research report's `prepared_for`: written before that session's open, with the stories since the previous digest
-             */
-            digest_date: string;
-            /** @description `market`: the market-wide digest; `security`: one security's digest */
-            scope_type: components["schemas"]["DigestScope"];
-            /** @description the security; null for the market digest */
-            instrument: components["schemas"]["Instrument"] | null;
+            /** @description each article the content cites, once, in the order of first citation; the content's `article_ids` are their `id`s. An article withdrawn since keeps its `id`, with its other fields null (`field_states`). Null when `content` is null */
+            articles: components["schemas"]["CitedArticle"][] | null;
             /**
              * @description Authored by Tauric AI.
              * @constant
@@ -2082,41 +2217,62 @@ export interface components {
             authorship: "tauric_ai";
             /** @description the digest; null when withdrawn (`field_states.content`) */
             content: components["schemas"]["SecurityDigestContent"] | components["schemas"]["MarketDigestContent"] | null;
-            /** @description true when a later digest of the same session exists; `?date=` and the latest read serve the newest */
-            superseded: boolean;
+            /**
+             * Format: date
+             * @description the NYSE trading session the digest prepares for, as a research report's `prepared_for`: written before that session's open, with the stories since the previous digest
+             */
+            digest_date: string;
+            /** @description `content`, when null, with why */
+            field_states: {
+                [key: string]: components["schemas"]["FieldStateModel"];
+            };
             /**
              * Format: date-time
              * @description when the digest was written
              */
             generated_at: string;
+            /** @description the digest's id: theses cite it, and `GET /v1/digests/{digest_id}` opens exactly this digest */
+            id: string;
+            /** @description the security; null for the market digest */
+            instrument: components["schemas"]["Instrument"] | null;
+            /** @description `market`: the market-wide digest; `security`: one security's digest */
+            scope_type: components["schemas"]["DigestScope"];
+            /** @description true when a later digest of the same session exists; `?date=` and the latest read serve the newest */
+            superseded: boolean;
             /** @description the `id` of the earlier digest of the same session that this one supersedes; null for the session's first */
             supersedes: string | null;
-            /** @description `content`, when null, with why */
-            field_states: {
-                [key: string]: components["schemas"]["FieldStateModel"];
-            };
         };
-        /** @description What a digest covers. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        /**
+         * @description What a digest covers. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example market
+         * @example security
+         */
         DigestScope: string;
         /** @description A theme of the market digest. */
         DigestTheme: {
+            /** @description the articles it cites (`GET /v1/news/{id}`) */
+            article_ids: string[];
             /** @description the theme's name */
             name: string;
             /** @description the theme, summarized from the articles it cites */
             summary: string;
-            /** @description the articles it cites (`GET /v1/news/{id}`) */
-            article_ids: string[];
         };
         /** @description Dividend ex-date and available cash amount. The amount matches the same ex-date's `/corporate-actions` record. */
         DividendData: {
+            /** @description cash per share for the same ex-date's distribution in `GET /v1/securities/{symbol}/corporate-actions`, reflecting later splits and spin-offs. Null until the amount is available, and when reports disagree; each appears in `/corporate-actions` */
+            amount: number | null;
+            /** @description the latest stated ex-date, which may be past or upcoming; compare with today before treating it as upcoming */
+            ex_date: string | null;
             /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
             field_states: {
                 [key: string]: components["schemas"]["FieldStateModel"];
             };
-            /** @description the latest stated ex-date, which may be past or upcoming; compare with today before treating it as upcoming */
-            ex_date: string | null;
-            /** @description cash per share for the same ex-date's distribution in `GET /v1/securities/{symbol}/corporate-actions`, per post-split share: it reflects every later split, and equals the cash paid per share unless a split followed the ex-date. Null until the amount is available, including upcoming dates with calendar information only, and when reports disagree; each conflicting record appears in `/corporate-actions` */
-            amount: number | null;
+        };
+        EarlierRegistrant: {
+            /** @description the registrant's SEC Central Index Key, ten digits with leading zeros */
+            cik: string;
+            /** @description the registrant's name; null when it is not known */
+            name: string | null;
         };
         /**
          * @description The next earnings event with consensus estimates; reported actuals and surprises are unavailable.
@@ -2124,32 +2280,72 @@ export interface components {
          *     unspecified.
          */
         EarningsData: {
+            /** @description the currency of the EPS and revenue figures */
+            currency: string | null;
+            /** @description the date of the next earnings release (YYYY-MM-DD) */
+            earnings_date: string | null;
+            /** @description the consensus earnings-per-share estimate for the period, in `currency` */
+            eps_estimate: number | null;
             /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
             field_states: {
                 [key: string]: components["schemas"]["FieldStateModel"];
             };
-            /** @description the date of the next earnings release (YYYY-MM-DD) */
-            earnings_date: string | null;
-            /** @description the currency of the EPS and revenue figures */
-            currency: string | null;
-            /** @description the consensus earnings-per-share estimate for the period, in `currency` */
-            eps_estimate: number | null;
             /** @description the consensus revenue estimate for the period, in whole units of `currency` */
             revenue_estimate: number | null;
         };
-        /** @description Something an account's tier permits. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        /**
+         * @description Something an account's tier permits. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example data
+         * @example ai
+         * @example mcp
+         * @example sessions
+         */
         Entitlement: string;
         EntitlementRequiredError: {
+            /**
+             * @description your tier, or this kind of credential, does not include what this operation needs; the error's `entitlement` names it: `data`, `ai`, `mcp`, or `sessions`. For an invitation code, `param` is `code`: the code is not offered to your tier
+             * @constant
+             */
+            code: "entitlement_required";
             /** @description the entitlement the request needs */
             entitlement: components["schemas"]["Entitlement"] | null;
-            /** @description your tier, or this kind of credential, does not include what this operation needs; the error's `entitlement` names it: `data`, `ai`, `mcp`, or `sessions`. For an invitation code, `param` is `code`: the code is not offered to your tier */
-            code: string;
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
-        Error: components["schemas"]["NotRegisteredError"] | components["schemas"]["DelistedError"] | components["schemas"]["NotSupportedError"] | components["schemas"]["NotPublishedError"] | components["schemas"]["NotAvailableYetError"] | components["schemas"]["TemporarilyUnavailableError"] | components["schemas"]["InsufficientHistoryError"] | components["schemas"]["AmbiguousInstrumentError"] | components["schemas"]["InvalidRequestError"] | components["schemas"]["NotFoundError"] | components["schemas"]["MethodNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["ConflictError"] | components["schemas"]["GoneError"] | components["schemas"]["UnsupportedMediaTypeError"] | components["schemas"]["RangeNotSatisfiableError"] | components["schemas"]["SessionDeletedError"] | components["schemas"]["ModelNotFoundError"] | components["schemas"]["MissingApiKeyError"] | components["schemas"]["InvalidApiKeyError"] | components["schemas"]["ApiKeyInactiveError"] | components["schemas"]["ApiKeyExpiredError"] | components["schemas"]["AccountInactiveError"] | components["schemas"]["EntitlementRequiredError"] | components["schemas"]["PrincipalNotPermittedError"] | components["schemas"]["ConcurrencyLimitReachedError"] | components["schemas"]["RateLimitExceededError"] | components["schemas"]["QuotaExhaustedError"] | components["schemas"]["ServerError"];
+        Error: components["schemas"]["NotRegisteredError"] | components["schemas"]["DelistedError"] | components["schemas"]["NotSupportedError"] | components["schemas"]["NotPublishedError"] | components["schemas"]["NotAvailableYetError"] | components["schemas"]["TemporarilyUnavailableError"] | components["schemas"]["InsufficientHistoryError"] | components["schemas"]["AmbiguousInstrumentError"] | components["schemas"]["InvalidRequestError"] | components["schemas"]["NotFoundError"] | components["schemas"]["MethodNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["ConflictError"] | components["schemas"]["GoneError"] | components["schemas"]["UnsupportedMediaTypeError"] | components["schemas"]["RangeNotSatisfiableError"] | components["schemas"]["SessionDeletedError"] | components["schemas"]["RevisionMismatchError"] | components["schemas"]["ModelNotFoundError"] | components["schemas"]["MissingApiKeyError"] | components["schemas"]["InvalidApiKeyError"] | components["schemas"]["ApiKeyInactiveError"] | components["schemas"]["ApiKeyExpiredError"] | components["schemas"]["AccountInactiveError"] | components["schemas"]["EntitlementRequiredError"] | components["schemas"]["PrincipalNotPermittedError"] | components["schemas"]["WatchlistLimitReachedError"] | components["schemas"]["ConcurrencyLimitReachedError"] | components["schemas"]["RateLimitExceededError"] | components["schemas"]["QuotaExhaustedError"] | components["schemas"]["ServerError"] | components["schemas"]["UnlistedError"];
         ErrorBase: {
-            /** @description For a value not listed: act on the HTTP status and the error's `retry`. */
-            type: string;
-            /** @description For a value not listed: act on the HTTP status and the error's `retry`. */
+            /**
+             * @description For a value not listed: act on the HTTP status and the error's `retry`.
+             * @example not_registered
+             * @example delisted
+             * @example not_supported
+             * @example not_published
+             * @example not_available_yet
+             * @example temporarily_unavailable
+             * @example insufficient_history
+             * @example ambiguous_instrument
+             * @example invalid_request
+             * @example not_found
+             * @example method_not_allowed
+             * @example request_too_large
+             * @example conflict
+             * @example gone
+             * @example unsupported_media_type
+             * @example range_not_satisfiable
+             * @example session_deleted
+             * @example revision_mismatch
+             * @example model_not_found
+             * @example missing_api_key
+             * @example invalid_api_key
+             * @example api_key_inactive
+             * @example api_key_expired
+             * @example account_inactive
+             * @example entitlement_required
+             * @example principal_not_permitted
+             * @example watchlist_limit_reached
+             * @example concurrency_limit_reached
+             * @example rate_limit_exceeded
+             * @example quota_exhausted
+             * @example server_error
+             */
             code: string;
             /** @description a human-readable explanation; do not parse it */
             message: string;
@@ -2157,92 +2353,92 @@ export interface components {
             param: string | null;
             /** @description `later`: the same request can succeed later; `never`: asking again does not change the answer; `change_request`: a different request can succeed, and the message or the reason's action names it */
             retry: components["schemas"]["Retry"];
+            /**
+             * @description For a value not listed: act on the HTTP status and the error's `retry`.
+             * @example invalid_request_error
+             * @example server_error
+             */
+            type: string;
         };
         ErrorEnvelope: {
             error: components["schemas"]["Error"];
         };
-        /**
-         * @description The latest periodic XBRL filing accepted by `known_at` whose facts are not available yet in SEC's XBRL
-         *     publication (`published_at`). Covers original 10-K, 10-Q, 10-KT, and 10-QT filings and us-gaap and dei facts
-         *     only.
-         */
-        FactsPending: {
-            /** @description the filing's SEC accession number (`0000320193-26-000006`) */
-            accession: string;
-            /** @description the SEC form type as filed (`10-K`, `10-Q`, `10-KT`, `10-QT`) */
-            form: string;
-            /** @description when the SEC accepted the filing (UTC) */
-            accepted_at: string | null;
-            /** @description when SEC published the XBRL financial data the answer rests on */
-            published_at: string | null;
-            /** @description `field_states.accepted_at` is `acceptance_time_uncertain` when the time can differ from the actual acceptance by up to a few hours; `known_at` uses the returned time (empty when there is none) */
-            field_states: {
-                [key: string]: components["schemas"]["FieldStateModel"];
-            };
+        FastSlow: {
+            /** @description the fast average's period, in sessions */
+            fast: number;
+            /** @description the slow average's period, in sessions */
+            slow: number;
         };
         FieldStateModel: {
             /** @description the reason code (Values and data quality lists each) */
             reason: components["schemas"]["Reason"];
             retry: components["schemas"]["Retry"];
         };
-        /** @description A filing section. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        /**
+         * @description A filing section. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example business
+         * @example risk_factors
+         * @example mdna
+         * @example market_risk
+         * @example financial_statements
+         */
         FilingSectionName: string;
         /** @description One page of a filing section's text. */
         FilingSectionResponse: {
+            /** @description when the SEC accepted the filing (UTC) */
+            accepted_at: string | null;
+            /** @description the filing's SEC accession number (`0000320193-26-000006`) */
+            accession: string;
+            /** @description the length of the whole section's text, in characters */
+            chars: number;
+            /** @description the registrant's SEC Central Index Key, ten digits with leading zeros */
+            cik: string;
+            /** @description this page of the section's text as filed: the text when `available`, the filing's pointer statement when `by_reference`, null with `state`. The pages of one section, read through `next_cursor`, join into its text exactly */
+            content: string | null;
+            /** @description `field_states.accepted_at` is `acceptance_time_uncertain` when the time can differ from the actual acceptance by up to a few hours; `known_at` uses the returned time; `content`, when null, with why */
+            field_states: {
+                [key: string]: components["schemas"]["FieldStateModel"];
+            };
+            /** @description the filing date the SEC records (YYYY-MM-DD) */
+            filed: string | null;
+            /** @description the filing's SEC form exactly (`10-K/A` is its own filing) */
+            form: string;
+            /** @description the requested instrument */
+            instrument: components["schemas"]["Instrument"];
+            /** @description pass as `cursor` to read the section's next page; null on its last page */
+            next_cursor: string | null;
             /**
              * @description the object's type, constant for a schema (`list` for a page)
              * @default filing_section
              * @constant
              */
             object: "filing_section";
-            /** @description the requested instrument */
-            instrument: components["schemas"]["Instrument"];
             point_in_time: components["schemas"]["PointInTime"];
-            /** @description the filing's SEC accession number (`0000320193-26-000006`) */
-            accession: string;
-            /** @description the filing's SEC form exactly (`10-K/A` is its own filing) */
-            form: string;
-            /** @description the filing date the SEC records (YYYY-MM-DD) */
-            filed: string | null;
-            /** @description when the SEC accepted the filing (UTC) */
-            accepted_at: string | null;
             /** @description the period-end date the filing reports on (YYYY-MM-DD) */
             report_date: string | null;
-            /** @description the registrant's SEC Central Index Key, ten digits with leading zeros */
-            cik: string;
+            /** @description the filing section (`business`, `risk_factors`, `mdna`, …) */
+            section: components["schemas"]["FilingSectionName"];
+            /** @description `available`: the section's text is served; `by_reference`: the filing's own statement that the content is in another document or section, served as `content`; null when the section's text is not available for the filing, or not yet recorded by `known_at`; `field_states` gives the reason */
+            state: components["schemas"]["SectionAvailability"] | null;
             /** @description the filing's document on sec.gov */
             url: string;
-            /** @description the filing section (`business`, `risk_factors`, `mdna`, …) */
-            section: components["schemas"]["FilingSectionName"];
-            /** @description `available`: the section's text is served; `by_reference`: the filing's own statement that the content is in another document or section, served as `content`; null when the section's text is not available for the filing, or not yet recorded by `known_at`; `field_states` gives the reason */
-            state: components["schemas"]["SectionAvailability"] | null;
-            /** @description this page of the section's text as filed: the text when `available`, the filing's pointer statement when `by_reference`, null with `state`. The pages of one section, read through `next_cursor`, join into its text exactly */
-            content: string | null;
-            /** @description the length of the whole section's text, in characters */
-            chars: number;
-            /** @description `field_states.accepted_at` is `acceptance_time_uncertain` when the time can differ from the actual acceptance by up to a few hours; `known_at` uses the returned time; `content`, when null, with why */
-            field_states: {
-                [key: string]: components["schemas"]["FieldStateModel"];
-            };
-            /** @description pass as `after` to read the section's next page; null on its last page */
-            next_cursor: string | null;
         };
         FilingSectionState: {
-            /** @description the filing section (`business`, `risk_factors`, `mdna`, …) */
-            section: components["schemas"]["FilingSectionName"];
-            /** @description `available`: the section's text is served; `by_reference`: the filing's own statement that the content is in another document or section, served as `content`; null when the section's text is not available for the filing, or not yet recorded by `known_at`; `field_states` gives the reason */
-            state: components["schemas"]["SectionAvailability"] | null;
             /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
             field_states: {
                 [key: string]: components["schemas"]["FieldStateModel"];
             };
+            /** @description the filing section (`business`, `risk_factors`, `mdna`, …) */
+            section: components["schemas"]["FilingSectionName"];
+            /** @description `available`: the section's text is served; `by_reference`: the filing's own statement that the content is in another document or section, served as `content`; null when the section's text is not available for the filing, or not yet recorded by `known_at`; `field_states` gives the reason */
+            state: components["schemas"]["SectionAvailability"] | null;
         };
         FinancialsRegistrantCoverage: {
             /** @description the registrant's SEC Central Index Key, ten digits with leading zeros */
             cik: string;
-            /** @description true: complete and current, including the newest periodic report's facts; false: the newest 10-K or 10-Q has no facts yet (`facts_pending` names it), or the newest records may be missing (`complete_reason`); null when no current data can be served (`complete_reason` says so), and null, with `complete_reason` null, when no XBRL financial data is published for the registrant */
+            /** @description true: complete and current, including the newest periodic report; false: some records are or may be missing (`complete_reason`); null when no current data can be served (`complete_reason` says so), and null, with `complete_reason` null, when no XBRL financial data is published for the registrant. `true` does not mean that every earlier registrant has been found */
             complete: boolean | null;
-            /** @description `possibly_incomplete`: the newest records may be missing; `not_available_yet`: none is available yet; `temporarily_unavailable`: no current data can be served, and what is held is returned. Null when `complete` is true, and null, with `complete` null, when none is published for the registrant */
+            /** @description `newest_report_pending`: the newest 10-K or 10-Q is filed and its facts are not available yet; `possibly_incomplete`: the newest records may be missing; `not_available_yet`: none is available yet; `temporarily_unavailable`: no current data can be served, and what is held is returned; `earlier_registrant_unconfirmed`: an earlier registrant may exist and is not confirmed, so earlier records may be missing. One reason is given; `earlier_registrant_unconfirmed` only when no other applies. Null when `complete` is true, and null, with `complete` null, when none is published for the registrant */
             complete_reason: components["schemas"]["CoverageReason"] | null;
             /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
             field_states: {
@@ -2250,110 +2446,181 @@ export interface components {
             };
             /** @description the earliest available date for this registrant at `known_at`, independent of request filters: earliest fact period start on `/financials`, or UTC date of the first accepted filing on `/filings` */
             history_from: string | null;
+            /** @description when SEC published the returned data; `complete` does not describe its age */
+            published_at: string | null;
             /** @description the latest available date for this registrant at `known_at`, independent of request filters: latest fact period end on `/financials`, potentially a cover-page date after the statement period, or UTC date of the last accepted filing on `/filings` */
             through: string | null;
-            /** @description the SEC publication timestamp for the returned data: the earlier filing-index or XBRL publication on `/financials`, or filing-index publication on `/filings`. `complete: true` means agreement with that publication, whose age is independent of `complete` */
-            published_at: string | null;
-            facts_pending: components["schemas"]["FactsPending"] | null;
-            concepts_pending: components["schemas"]["ConceptsPending"] | null;
         };
         /**
          * @description Whether data from confirmed predecessor registrants is included.
          * @enum {string}
          */
         FinancialsView: "continuity" | "strict";
-        /** @description A fiscal period. For a value not listed: show the value as it is, and do not combine, compare or convert the item as if it were on a period or basis you know. */
+        /**
+         * @description A fiscal period. For a value not listed: show the value as it is, and do not combine, compare or convert the item as if it were on a period or basis you know.
+         * @example FY
+         * @example Q1
+         * @example Q2
+         * @example Q3
+         * @example Q4
+         */
         FiscalPeriod: string;
-        /** @description How often a series is observed. For a value not listed: show the value as it is, and do not combine, compare or convert the item as if it were on a period or basis you know. */
+        /**
+         * @description How often a series is observed. For a value not listed: show the value as it is, and do not combine, compare or convert the item as if it were on a period or basis you know.
+         * @example daily
+         * @example weekly
+         * @example monthly
+         * @example quarterly
+         * @example annual
+         */
         Frequency: string;
         /** @description How current the data is. */
         Freshness: {
-            /** @description the newest day the data covers */
-            through: string | null;
             /** @description why a member of this block is null */
             field_states: {
                 [key: string]: components["schemas"]["FieldStateModel"];
             };
             /** @description true when an update is overdue, false when it is current; null when it is not judged */
             stale: boolean | null;
+            /** @description the newest day the data covers; for several instruments, the oldest of theirs. Null when the answer holds only FX pair quotes. */
+            through: string | null;
         };
         /** @description How current the data is. */
         FreshnessBase: {
-            /** @description the newest day the data covers */
-            through: string | null;
             /** @description why a member of this block is null */
             field_states: {
                 [key: string]: components["schemas"]["FieldStateModel"];
             };
+            /** @description the newest day the data covers; for several instruments, the oldest of theirs. Null when the answer holds only FX pair quotes. */
+            through: string | null;
         };
-        FxMember: {
-            instrument: components["schemas"]["Instrument"];
-            /** @description `snapshot`: the latest quote observation; `last_close`: the newest completed session's close when no current quote observation is available (`field_states.snapshot` gives the reason); `exchange_quote`: a crypto pair's quote on its exchange */
-            quote_kind: components["schemas"]["QuoteKind"];
-            /** @description the last price, in the instrument's currency and price scale */
-            price: number | null;
-            /** @description `unadjusted`: as traded; `split_dividend_adjusted`: a security's close adjusted for splits and dividends, on the same basis as `/history` */
-            price_basis: components["schemas"]["PriceBasis"] | null;
-            /** @description the price's timestamp (UTC). Null for a last close, which has a session date, not a time. */
-            price_time: string | null;
-            /** @description true when an update is overdue, false when it is current; null when it is not judged */
-            stale: boolean | null;
-            /** @description the price's trading session: the close's session for `last_close`, or `day.date` for `snapshot`. Null for FX and crypto pairs, which trade around the clock without sessions. */
-            session_date: string | null;
-            day: components["schemas"]["QuoteDay"] | null;
-            /** @description The previous session's close and its date, adjusted for splits only; `field_states.previous_close` is `split_adjusted` when a split's ex-date requires post-split terms. `/history` also adjusts for dividends, so align adjustment bases before comparing. For series and futures it is the last completed session's daily close, not an exchange settlement price; its bar in `/history` is `unsettled` until it is final. Null for FX and crypto pairs, which trade around the clock without sessions. */
-            previous_close: components["schemas"]["DatedValue"] | null;
-            /** @description the price's change from its reference (`basis`): `to_value` is `price`, and `absolute` the exact difference of the two served numbers; null when no reference is held */
-            change: components["schemas"]["Change"] | null;
-            range_52w: components["schemas"]["Range52w"] | null;
-            /** @description the price's session state: `regular`, `pre_market`, or `post_market` for its own session; `closed` for a previous session's price. Null for FX and crypto pairs, which trade around the clock without sessions. */
-            market_state: components["schemas"]["MarketState"] | null;
-            /** @description a security's market capitalization in whole units of its currency; `market_cap_basis` identifies price × `shares_outstanding` or a stated figure. Depositary receipts use receipt-equivalent shares; a stated figure may include all share classes without allocation. Stocks only. */
-            market_cap: number | null;
-            /** @description `price_x_shares_outstanding`: `price × shares_outstanding`, dated by `price_time`; `stated`: an independently stated figure that may include all share classes. The share count's as-of date is unknown. Stocks only. */
-            market_cap_basis: components["schemas"]["MarketCapBasis"] | null;
-            /** @description the share count in units of the quoted security (receipt-equivalent shares for depositary receipts); its as-of date is unknown. Securities only. */
-            shares_outstanding: number | null;
-            /** @description average daily volume over the last three months. Null for FX and crypto pairs. */
-            avg_volume: number | null;
+        FuturesBar: {
+            /** @description the period's closing price, in the instrument's currency and price scale */
+            close: number | null;
+            /** @description the contract the bar is from, such as `HEG27`; null on an older bar whose contract is not known, and on a `1w` or `1mo` bar whose sessions do not all share one contract */
+            contract: string | null;
+            /**
+             * Format: date
+             * @description the bar's session (YYYY-MM-DD); for a `1w` or `1mo` bar, its period's first session
+             */
+            date: string;
             /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
             field_states: {
                 [key: string]: components["schemas"]["FieldStateModel"];
             };
-            /** @description the pair's base currency (ISO 4217) */
-            base_currency: string;
-            /** @description the pair's quote currency (ISO 4217) */
-            quote_currency: string;
+            /** @description the period's highest price, in the instrument's currency and price scale */
+            high: number | null;
+            /** @description the period's lowest price, in the instrument's currency and price scale */
+            low: number | null;
+            /** @description the period's opening price, in the instrument's currency and price scale */
+            open: number | null;
+            /** @description true once the session has closed; false while it is trading. A `1w` or `1mo` bar is complete once its period has ended and its last session has closed. Sessions close under `freshness.session_calendar`: futures use their CME product schedule (16:00 Chicago, grains 13:20, livestock 13:05), indices and yields use 16:15 New York, and FX uses 23:59 London; a crypto pair's session is the UTC day */
+            session_complete: boolean | null;
+            /** @description an intraday bar only: its opening instant (UTC); null on a `1d`, `1w`, or `1mo` bar */
+            started_at: string | null;
+            /** @description `settled`: the bar is no longer expected to change, apart from a security's later split and dividend adjustments; `unsettled`: it can still change, or its close is missing. A `1w` or `1mo` bar is `settled` only when every session in it is. Not an exchange settlement price */
+            status: components["schemas"]["SettlementStatus"];
+            /** @description Reported volume. Null when none is available. */
+            volume: number | null;
         };
-        /** @description Quotes for served FX pairs; unavailable pairs appear in `population.missing`. */
-        FxPairsResponse: {
+        /** @description A continuous futures series' daily and intraday bars, each naming its contract. */
+        FuturesBarsResponse: {
+            coverage: components["schemas"]["BarsCoverage"];
+            /** @description this page's bars, oldest first */
+            data: components["schemas"]["FuturesBar"][];
+            freshness: components["schemas"]["BarsFreshness"];
+            /** @description whether the instrument reports a volume: false for an FX pair, a yield and most indices, where every bar's `volume` is null */
+            has_volume: boolean;
+            instrument: components["schemas"]["Instrument"];
+            /** @description the bar interval: `1d`, `15m`, or `1h` */
+            interval: components["schemas"]["Interval"];
+            /** @description the cursor for the next page; null at the end of the list */
+            next_cursor: string | null;
             /**
              * @description the object's type, constant for a schema (`list` for a page)
              * @default list
              * @constant
              */
             object: "list";
-            /** @description the cursor for the next page; null at the end of the list */
-            next_cursor: string | null;
+            /** @description `split_dividend_adjusted` means security prices reflect splits and cash dividends through the newest available corporate action, with split-adjusted volume. `unadjusted` means values are returned as reported */
+            price_basis: components["schemas"]["PriceBasis"];
+            /** @description the IANA time zone of the instrument's sessions: its exchange's, such as `America/New_York` for a US listing or `America/Chicago` for a CME or CBOT future; `Europe/London` for an FX pair and `UTC` for a crypto pair. `started_at` stays in UTC */
+            timezone: string;
+        };
+        FxMember: {
+            /** @description average daily volume over the last three months. Null for FX and crypto pairs. */
+            avg_volume: number | null;
+            /** @description the pair's base currency (ISO 4217) */
+            base_currency: string;
+            /** @description the price's change from its reference; null when no reference is held. The reference is the previous close, with its session in `from_period`, or one as published, with `from_period` null; a crypto pair's is the price 24 hours earlier. On an ex-dividend date, `from_value` can be below `previous_close` */
+            change: components["schemas"]["Change"] | null;
+            /** @description a futures quote only: the contract it is from, such as `HEG27`; `change` compares the contract with its own previous close */
+            contract: string | null;
+            day: components["schemas"]["QuoteDay"] | null;
+            /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
+            field_states: {
+                [key: string]: components["schemas"]["FieldStateModel"];
+            };
+            instrument: components["schemas"]["Instrument"];
+            /** @description a security's market capitalization in whole units of its currency; `market_cap_basis` identifies price × `shares_outstanding` or a stated figure. Depositary receipts use receipt-equivalent shares; a stated figure may include all share classes without allocation. Stocks only. */
+            market_cap: number | null;
+            /** @description `price_x_shares_outstanding`: `price × shares_outstanding`, dated by `price_time`; `stated`: an independently stated figure that may include all share classes. The share count's as-of date is unknown. Stocks only. */
+            market_cap_basis: components["schemas"]["MarketCapBasis"] | null;
+            /** @description the price's session state: `regular`, `pre_market`, or `post_market` for its own session; `closed` for a previous session's price. Null for FX and crypto pairs, which trade around the clock without sessions. */
+            market_state: components["schemas"]["MarketState"] | null;
+            /** @description the change of the session `previous_close` is from, measured from the close of the session before it, lowered by the dividend on an ex-dividend date. Null when it cannot be computed, and for FX and crypto pairs */
+            previous_change: components["schemas"]["Change"] | null;
+            /** @description The previous session's close and its date, adjusted for splits only; `field_states.previous_close` is `split_adjusted` when a split's ex-date requires post-split terms. `/history` also adjusts for dividends, so align adjustment bases before comparing. For series and futures it is the last completed session's daily close, not an exchange settlement price; its bar in `/history` is `unsettled` until it is final. Null for FX and crypto pairs, which trade around the clock without sessions. */
+            previous_close: components["schemas"]["DatedValue"] | null;
+            /** @description the last price, in the instrument's currency and price scale */
+            price: number | null;
+            /** @description `unadjusted`: as traded; `split_dividend_adjusted`: a security's close adjusted for splits and dividends, on the same basis as `/history` */
+            price_basis: components["schemas"]["PriceBasis"] | null;
+            /** @description the price's timestamp (UTC). Null for a last close, which has a session date, not a time. */
+            price_time: string | null;
+            /** @description the pair's quote currency (ISO 4217) */
+            quote_currency: string;
+            /** @description `snapshot`: the latest quote observation; `last_close`: the newest completed session's close when no current quote observation is available (`field_states.snapshot` gives the reason); `exchange_quote`: a crypto pair's quote on its exchange */
+            quote_kind: components["schemas"]["QuoteKind"];
+            range_52w: components["schemas"]["Range52w"] | null;
+            /** @description the price's trading session: the close's session for `last_close`, or `day.date` for `snapshot`. Null for FX and crypto pairs, which trade around the clock without sessions. */
+            session_date: string | null;
+            /** @description the share count in units of the quoted security (receipt-equivalent shares for depositary receipts); its as-of date is unknown. Securities only. */
+            shares_outstanding: number | null;
+            /** @description true when an update is overdue, false when it is current; null when it is not judged */
+            stale: boolean | null;
+            /** @description the IANA time zone of the instrument's sessions: its exchange's, such as `America/New_York` for a US listing or `America/Chicago` for a CME or CBOT future; `Europe/London` for an FX pair and `UTC` for a crypto pair. `price_time` stays in UTC */
+            timezone: string;
+        };
+        /** @description Quotes for served FX pairs; unavailable pairs appear in `population.missing`. */
+        FxPairsResponse: {
             /** @description the page's rows, in the list's order */
             data: components["schemas"]["FxMember"][];
-            population: components["schemas"]["Population"];
             /** @description `through`: the oldest trading session among the members' quotes; `stale` when any member's quote is */
             freshness: components["schemas"]["Freshness"];
+            /** @description the cursor for the next page; null at the end of the list */
+            next_cursor: string | null;
+            /**
+             * @description the object's type, constant for a schema (`list` for a page)
+             * @default list
+             * @constant
+             */
+            object: "list";
+            population: components["schemas"]["Population"];
         };
         FxReferenceCoverage: {
-            /** @description the window's first publication day served */
-            from: string | null;
-            /** @description the window's newest publication day served */
-            through: string | null;
             /** @description whether every publication day of the window is accounted for across the pages: served, or named in `missing`. False with `complete_reason` when the window reaches before `history_from` or a publication day is not available yet */
             complete: boolean | null;
             /** @description `insufficient_history`: the window reaches before the first publication day held; `not_available_yet`: a publication day is due but not yet available */
             complete_reason: components["schemas"]["CoverageReason"] | null;
-            /** @description days within this page not served whole, each a `calendar_day` and on exactly one page: weekdays with no reference rate (weekends are not listed), and publication days with a null value (`missing_operands`) */
-            missing: components["schemas"]["MissingPeriod"][];
+            /** @description the window's first publication day served */
+            from: string | null;
             /** @description the first publication day held */
             history_from: string | null;
+            /** @description days within this page not served whole, each a `calendar_day` and on exactly one page: weekdays with no reference rate (weekends are not listed), and publication days with a null value (`missing_operands`) */
+            missing: components["schemas"]["MissingPeriod"][];
+            /** @description the window's newest publication day served */
+            through: string | null;
         };
         FxReferenceOperand: {
             /** @description an operand currency (ISO 4217) */
@@ -2366,55 +2633,58 @@ export interface components {
          *     `/history`.
          */
         FxReferenceRatesResponse: {
+            /** @description the pair's base currency (ISO 4217) */
+            base_currency: string;
+            coverage: components["schemas"]["FxReferenceCoverage"];
+            /** @description this page's publication days, oldest first, one value each */
+            data: components["schemas"]["FxReferenceValue"][];
+            /** @description `observed`: every value is the ECB's own rate for this pair (its euro-base rates); `derived`: every value is `formula` over the ECB's euro rates of the same day (r_C = units of C per euro, r_EUR = 1) */
+            derivation: components["schemas"]["Derivation"];
+            /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
+            field_states: {
+                [key: string]: components["schemas"]["FieldStateModel"];
+            };
+            /** @description the value in terms of the ECB's euro rates, e.g. `r_USD` (observed) or `r_JPY / r_USD` (USDJPY) */
+            formula: string;
+            /** @description `through`: the newest day with both required currency rates available */
+            freshness: components["schemas"]["Freshness"];
+            instrument: components["schemas"]["Instrument"];
+            /** @description the cursor for the next page; null at the end of the list */
+            next_cursor: string | null;
             /**
              * @description the object's type, constant for a schema (`list` for a page)
              * @default list
              * @constant
              */
             object: "list";
-            /** @description the cursor for the next page; null at the end of the list */
-            next_cursor: string | null;
-            instrument: components["schemas"]["Instrument"];
-            /** @description the pair's base currency (ISO 4217) */
-            base_currency: string;
             /** @description the pair's quote currency (ISO 4217) */
             quote_currency: string;
-            /** @description `observed`: every value is the ECB's own rate for this pair (its euro-base rates); `derived`: every value is `formula` over the ECB's euro rates of the same day (r_C = units of C per euro, r_EUR = 1) */
-            derivation: components["schemas"]["Derivation"];
-            /** @description the value in terms of the ECB's euro rates, e.g. `r_USD` (observed) or `r_JPY / r_USD` (USDJPY) */
-            formula: string;
-            /** @description this page's publication days, oldest first, one value each */
-            data: components["schemas"]["FxReferenceValue"][];
-            coverage: components["schemas"]["FxReferenceCoverage"];
-            /** @description `through`: the newest day with both required currency rates available */
-            freshness: components["schemas"]["Freshness"];
-            /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
-            field_states: {
-                [key: string]: components["schemas"]["FieldStateModel"];
-            };
         };
         FxReferenceValue: {
+            /** @description the change in `value` from the previous publication day with a value, which `from_period` names. Null when this day has no value, and on the first day held */
+            change: components["schemas"]["Change"] | null;
             /**
              * Format: date
              * @description Publication date in YYYY-MM-DD format, with time of day unspecified
              */
             date: string;
-            /** @description units of the quote currency per one base currency on that day */
-            value: number | null;
-            /** @description the reference rates the value is read from */
-            operands: components["schemas"]["FxReferenceOperand"][];
-            /** @description Operands whose rates are unavailable for the day */
-            missing_operands: string[];
-            /** @description the change in `value` from the previous publication day with a value, which `from_period` names; its basis is `previous_observation`. Null when this day has no value, and on the first day held */
-            change: components["schemas"]["Change"] | null;
             /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
             field_states: {
                 [key: string]: components["schemas"]["FieldStateModel"];
             };
+            /** @description Operands whose rates are unavailable for the day */
+            missing_operands: string[];
+            /** @description the reference rates the value is read from */
+            operands: components["schemas"]["FxReferenceOperand"][];
+            /** @description units of the quote currency per one base currency on that day */
+            value: number | null;
         };
         GoneError: {
-            /** @description the resource existed and is no longer available */
-            code: string;
+            /**
+             * @description the resource existed and is no longer available
+             * @constant
+             */
+            code: "gone";
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         /**
          * @description Published vintage coverage before each period's recorded history begins. A period's boundary may be later
@@ -2422,63 +2692,187 @@ export interface components {
          *     vintages
          */
         HistoricalVintages: {
-            /** @description true: published vintages are served, so `known_at` can reach before each period's recorded-history boundary (which can follow `recorded_since`); check each observation's `evidence`. False when no vintage history is served (`field_states.available` says why); history then begins at `recorded_since` */
+            /** @description true: published vintages are served, so `known_at` can reach before `recorded_since`; check each observation's `evidence`. False: none is served, and `known_at` reaches back to `recorded_since` */
             available: boolean;
             /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
             field_states: {
                 [key: string]: components["schemas"]["FieldStateModel"];
             };
-            /** @description the knowledge-time precision of the vintage values served: `day` (a vintage is known from a date) or `instant` (from its publication time); null when none is served */
-            precision: components["schemas"]["VintagePrecision"] | null;
-            /** @description `end_of_vintage_day`: to read the vintage dated `d`, send a `known_at` from `d + 1` 00:00 America/Chicago; earlier reads the previous value. `publication_time`: a `known_at` at or after a report's publication reads that report. Null when no vintage value is returned */
-            placement: components["schemas"]["VintagePlacement"] | null;
             /** @description the last date the published vintages cover; null when none are served */
             horizon: string | null;
+            /** @description `end_of_vintage_day`: to read the vintage dated `d`, send a `known_at` from `d + 1` 00:00 America/Chicago; earlier reads the previous value. `publication_time`: a `known_at` at or after a report's publication reads that report. Null when no vintage value is returned */
+            placement: components["schemas"]["VintagePlacement"] | null;
+            /** @description the knowledge-time precision of the vintage values served: `day` (a vintage is known from a date) or `instant` (from its publication time); null when none is served */
+            precision: components["schemas"]["VintagePrecision"] | null;
         };
-        HistoryStop: {
-            /** @description the registrants' SEC Central Index Keys */
-            ciks: string[];
-            reason: components["schemas"]["HistoryStopReason"];
-            /** @description the filings that stop the history; empty for `no_succession_evidence` */
-            evidence: components["schemas"]["StopEvidence"][];
-        };
-        /**
-         * @description Why the history stops.
-         * @enum {string}
-         */
-        HistoryStopReason: "no_succession_evidence" | "not_applicable" | "unconfirmed";
         Ichimoku: {
-            /** @description (9-session high + low) / 2 */
-            conversion_line: number | null;
             /** @description (26-session high + low) / 2 */
             base_line: number | null;
+            /** @description the lesser of the two spans */
+            cloud_bottom: number | null;
+            /** @description the greater of the two spans */
+            cloud_top: number | null;
+            /** @description (9-session high + low) / 2 */
+            conversion_line: number | null;
             /** @description (conversion + base) / 2, shifted 26 sessions */
             span_a: number | null;
             /** @description (52-session high + low) / 2, shifted 26 sessions */
             span_b: number | null;
-            /** @description the greater of the two spans */
-            cloud_top: number | null;
-            /** @description the lesser of the two spans */
-            cloud_bottom: number | null;
+        };
+        IchimokuPeriods: {
+            /** @description the base line's sessions, and the spans' shift */
+            base: number;
+            /** @description the conversion line's period, in sessions */
+            conversion: number;
+            /** @description leading span B's period, in sessions */
+            span_b: number;
+        };
+        IndicatorPeriod: {
+            /** @description its period, in sessions */
+            period: number;
+        };
+        /**
+         * @description Each indicator's settings, where its name does not state them: its periods in sessions, and the Bollinger bands'
+         *     width.
+         */
+        IndicatorPeriods: {
+            adx: components["schemas"]["AdxPeriods"];
+            atr: components["schemas"]["IndicatorPeriod"];
+            /** @description `bb_upper`, `bb_middle` and `bb_lower` */
+            bollinger: components["schemas"]["BollingerPeriods"];
+            cci: components["schemas"]["IndicatorPeriod"];
+            ichimoku: components["schemas"]["IchimokuPeriods"];
+            /** @description `macd`, `macd_signal` and `macd_histogram` */
+            macd: components["schemas"]["MacdPeriods"];
+            mfi: components["schemas"]["IndicatorPeriod"];
+            pvo: components["schemas"]["FastSlow"];
+            roc: components["schemas"]["IndicatorPeriod"];
+            rsi: components["schemas"]["IndicatorPeriod"];
+            /** @description `stochastic_k` and `stochastic_d` */
+            stochastic: components["schemas"]["StochasticPeriods"];
+            vwma: components["schemas"]["IndicatorPeriod"];
         };
         IndicesResponse: {
+            /** @description the page's rows, in the list's order */
+            data: components["schemas"]["Quote"][];
+            /** @description `through`: the oldest trading session among the members' quotes; `stale` when any member's quote is */
+            freshness: components["schemas"]["Freshness"];
+            /** @description the cursor for the next page; null at the end of the list */
+            next_cursor: string | null;
             /**
              * @description the object's type, constant for a schema (`list` for a page)
              * @default list
              * @constant
              */
             object: "list";
-            /** @description the cursor for the next page; null at the end of the list */
-            next_cursor: string | null;
-            /** @description the page's rows, in the list's order */
-            data: components["schemas"]["Quote"][];
             population: components["schemas"]["Population"];
-            /** @description `through`: the oldest trading session among the members' quotes; `stale` when any member's quote is */
-            freshness: components["schemas"]["Freshness"];
         };
-        /** @description A GICS industry group. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        /**
+         * @description A GICS industry group. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example energy
+         * @example materials
+         * @example capital_goods
+         * @example commercial_professional_services
+         * @example transportation
+         * @example automobiles_components
+         * @example consumer_durables_apparel
+         * @example consumer_services
+         * @example consumer_discretionary_distribution_retail
+         * @example consumer_staples_distribution_retail
+         * @example food_beverage_tobacco
+         * @example household_personal_products
+         * @example health_care_equipment_services
+         * @example pharmaceuticals_biotechnology_life_sciences
+         * @example banks
+         * @example financial_services
+         * @example insurance
+         * @example software_services
+         * @example technology_hardware_equipment
+         * @example semiconductors_semiconductor_equipment
+         * @example telecommunication_services
+         * @example media_entertainment
+         * @example utilities
+         * @example equity_real_estate_investment_trusts_reits
+         * @example real_estate_management_development
+         */
         IndustryGroupKey: string;
-        /** @description A GICS industry. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        /**
+         * @description A GICS industry. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example energy_equipment_services
+         * @example oil_gas_consumable_fuels
+         * @example chemicals
+         * @example construction_materials
+         * @example containers_packaging
+         * @example metals_mining
+         * @example paper_forest_products
+         * @example aerospace_defense
+         * @example building_products
+         * @example construction_engineering
+         * @example electrical_equipment
+         * @example industrial_conglomerates
+         * @example machinery
+         * @example trading_companies_distributors
+         * @example commercial_services_supplies
+         * @example professional_services
+         * @example air_freight_logistics
+         * @example passenger_airlines
+         * @example marine_transportation
+         * @example ground_transportation
+         * @example transportation_infrastructure
+         * @example automobile_components
+         * @example automobiles
+         * @example household_durables
+         * @example leisure_products
+         * @example textiles_apparel_luxury_goods
+         * @example hotels_restaurants_leisure
+         * @example diversified_consumer_services
+         * @example distributors
+         * @example broadline_retail
+         * @example specialty_retail
+         * @example consumer_staples_distribution_retail
+         * @example beverages
+         * @example food_products
+         * @example tobacco
+         * @example household_products
+         * @example personal_care_products
+         * @example health_care_equipment_supplies
+         * @example health_care_providers_services
+         * @example health_care_technology
+         * @example biotechnology
+         * @example pharmaceuticals
+         * @example life_sciences_tools_services
+         * @example banks
+         * @example financial_services
+         * @example consumer_finance
+         * @example capital_markets
+         * @example mortgage_real_estate_investment_trusts_reits
+         * @example insurance
+         * @example it_services
+         * @example software
+         * @example communications_equipment
+         * @example technology_hardware_storage_peripherals
+         * @example electronic_equipment_instruments_components
+         * @example semiconductors_semiconductor_equipment
+         * @example diversified_telecommunication_services
+         * @example wireless_telecommunication_services
+         * @example media
+         * @example entertainment
+         * @example interactive_media_services
+         * @example electric_utilities
+         * @example gas_utilities
+         * @example multi_utilities
+         * @example water_utilities
+         * @example independent_power_and_renewable_electricity_producers
+         * @example diversified_reits
+         * @example industrial_reits
+         * @example hotel_resort_reits
+         * @example office_reits
+         * @example health_care_reits
+         * @example residential_reits
+         * @example retail_reits
+         * @example specialized_reits
+         * @example real_estate_management_development
+         */
         IndustryKey: string;
         InsiderAmendment: {
             /** @description the filing date of the Form 4 this amendment amends, as the amendment states it */
@@ -2486,18 +2880,18 @@ export interface components {
         };
         /** @description The window an insider answer covers; its days are New York dates. */
         InsiderCoverage: {
-            /** @description the first day this issuer's filings are complete from; null when SEC lists no Form 4 for it */
-            from: string | null;
-            /** @description the acceptance date of the newest filing served */
-            through: string | null;
             /** @description true when every Form 4 SEC lists for this issuer inside the window is in this answer; false when some are not yet (`not_yet_served` counts them, `complete_after_at` bounds them) */
             complete: boolean;
-            /** @description `insufficient_history`: `start`, `end` or `known_at` reaches before `from`; `possibly_incomplete`: listed filings at or before `complete_after_at` are not in this answer yet; ask again later. Null when `complete` */
-            complete_reason: components["schemas"]["CoverageReason"] | null;
             /** @description every listed Form 4 accepted after this time is available; coverage at or before it is partial, with missing filings counted in `not_yet_served`. Null when the whole window is covered. An empty result at or before the boundary leaves transaction activity unknown */
             complete_after_at: string | null;
+            /** @description `insufficient_history`: `start`, `end` or `known_at` reaches before `from`; `possibly_incomplete`: listed filings at or before `complete_after_at` are not in this answer yet; ask again later. Null when `complete` */
+            complete_reason: components["schemas"]["CoverageReason"] | null;
+            /** @description the first day this issuer's filings are complete from; null when SEC lists no Form 4 for it */
+            from: string | null;
             /** @description Form 4 filings SEC lists for this issuer inside the window (and at or before `known_at`) that are not in this answer yet */
             not_yet_served: number;
+            /** @description the acceptance date of the newest filing served */
+            through: string | null;
         };
         /**
          * @description Whether an insider row is a transaction or a holding.
@@ -2505,54 +2899,58 @@ export interface components {
          */
         InsiderEntryKind: "transaction" | "holding";
         InsiderFiling: {
-            /** @description the filing's SEC accession number (`0000320193-26-000006`) */
-            accession: string;
-            /** @description `4` or `4/A`, as filed */
-            form: components["schemas"]["InsiderForm"];
             /** @description the filing acceptance time, matching `/filings` */
             accepted_at: string | null;
-            /** @description the filing date the SEC records (YYYY-MM-DD) */
-            filed: string | null;
-            /** @description the period-end date the filing reports on (YYYY-MM-DD) */
-            report_date: string | null;
-            /** @description the filing's document on SEC EDGAR */
-            url: string | null;
-            /** @description the reporting owner(s) and their relationship to the issuer */
-            owners: components["schemas"]["InsiderOwner"][];
-            /** @description the filing's footnotes by id, verbatim; rows cite them */
-            footnotes: {
-                [key: string]: string;
-            };
-            /** @description the filing's remarks, as filed */
-            remarks: string | null;
-            /** @description the Rule 10b5-1(c) checkbox value. Available on forms from 2023; the plan's adoption date appears in footnotes */
-            rule_10b5_1: boolean | null;
-            /** @description `true` when the owner marked the box "no longer subject to Section 16" */
-            not_subject_to_section16: boolean | null;
-            /** @description On Form 4/A, the stated original filing date. Amendments contain only added or amended lines (SEC Form 4 General Instruction 9, clarified in footnotes) and appear separately from originals. Summing both can double-count amended lines */
+            /** @description the filing's SEC accession number (`0000320193-26-000006`) */
+            accession: string;
+            /** @description On Form 4/A, the stated original filing date. Amendments contain only added or amended lines and appear separately from originals. Summing both can double-count amended lines */
             amendment: components["schemas"]["InsiderAmendment"] | null;
-            /** @description the related filings, by accession: on an amendment, the filings it may amend; on an original, the amendments that may amend it */
-            related_filings: string[];
             /** @description `field_states.accepted_at` is `acceptance_time_uncertain` when the time can differ from the actual acceptance by up to a few hours; `known_at` uses the returned time */
             field_states: {
                 [key: string]: components["schemas"]["FieldStateModel"];
             };
+            /** @description the filing date the SEC records (YYYY-MM-DD) */
+            filed: string | null;
+            /** @description the filing's footnotes by id, verbatim; rows cite them */
+            footnotes: {
+                [key: string]: string;
+            };
+            /** @description `4` or `4/A`, as filed */
+            form: components["schemas"]["InsiderForm"];
+            /** @description `true` when the owner marked the box "no longer subject to Section 16" */
+            not_subject_to_section16: boolean | null;
+            /** @description the reporting owner(s) and their relationship to the issuer */
+            owners: components["schemas"]["InsiderOwner"][];
+            /** @description the related filings, by accession: on an amendment, the filings it may amend; on an original, the amendments that may amend it */
+            related_filings: string[];
+            /** @description the filing's remarks, as filed */
+            remarks: string | null;
+            /** @description the period-end date the filing reports on (YYYY-MM-DD) */
+            report_date: string | null;
+            /** @description the Rule 10b5-1(c) checkbox value. Available on forms from 2023; the plan's adoption date appears in footnotes */
+            rule_10b5_1: boolean | null;
+            /** @description the filing's document on SEC EDGAR */
+            url: string | null;
         };
-        /** @description A Form 4 or its amendment. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        /**
+         * @description A Form 4 or its amendment. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example 4
+         * @example 4/A
+         */
         InsiderForm: string;
         InsiderOwner: {
             /** @description the reporting owner's SEC CIK */
             cik: string | null;
-            /** @description the display name */
-            name: string | null;
             /** @description true when the reporting owner is a director of the issuer, as filed */
             is_director: boolean | null;
             /** @description true when the reporting owner is an officer of the issuer, as filed */
             is_officer: boolean | null;
-            /** @description true when the reporting owner holds 10% or more of the issuer, as filed */
-            is_ten_percent_owner: boolean | null;
             /** @description true when the reporting owner has another relationship to the issuer, as filed */
             is_other: boolean | null;
+            /** @description true when the reporting owner holds 10% or more of the issuer, as filed */
+            is_ten_percent_owner: boolean | null;
+            /** @description the display name */
+            name: string | null;
             /** @description the officer's title, as filed */
             officer_title: string | null;
             /** @description the other relationship, as filed */
@@ -2565,98 +2963,98 @@ export interface components {
         InsiderTransactionRow: {
             /** @description the filing the row belongs to (its entry in `filings`) */
             accession: string;
-            /** @description the row's position in its filing, document order */
-            seq: number;
-            /** @description Table II (derivative securities) rather than Table I */
-            derivative: boolean;
-            /** @description a reported transaction, or a holding line (no transaction: ownership after the period) */
-            kind: components["schemas"]["InsiderEntryKind"];
-            /** @description the security's title, as filed */
-            security_title: string | null;
-            /** @description the transaction date (YYYY-MM-DD) */
-            transaction_date: string | null;
-            /** @description the deemed execution date, as filed, for a transaction under a plan */
-            deemed_execution_date: string | null;
+            /** @description `A` (acquired) or `D` (disposed), as filed */
+            acquired_disposed: components["schemas"]["AcquiredDisposed"] | null;
             /** @description SEC's transaction code as filed (Form 4 General Instruction 8) */
             code: string | null;
             /** @description SEC transaction-code definition. `P` and `S` identify open-market or private purchases and sales; `A`, `F`, and `G` identify awards, tax withholding, and gifts. `S` can include issuer-executed sell-to-cover; check footnotes */
             code_meaning: string | null;
-            /** @description `true` when the transaction involved an equity swap */
-            equity_swap: boolean | null;
-            /** @description the number of securities transacted, or held on a holding line, as filed */
-            shares: number | null;
-            /** @description per share, as filed (a weighted average is footnoted); null when not stated, as for gifts and awards */
-            price: number | null;
-            /** @description `A` (acquired) or `D` (disposed), as filed */
-            acquired_disposed: components["schemas"]["AcquiredDisposed"] | null;
-            /** @description shares owned following the reported transaction(s), as filed */
-            owned_following: number | null;
-            /** @description `D` (owned directly) or `I` (owned indirectly), as filed */
-            direct_indirect: components["schemas"]["OwnershipForm"] | null;
-            /** @description the nature of indirect ownership, as filed (`By Trust`) */
-            ownership_nature: string | null;
             /** @description the conversion or exercise price per share, as filed */
             conversion_or_exercise_price: number | null;
+            /** @description the deemed execution date, as filed, for a transaction under a plan */
+            deemed_execution_date: string | null;
+            /** @description Table II (derivative securities) rather than Table I */
+            derivative: boolean;
+            /** @description `D` (owned directly) or `I` (owned indirectly), as filed */
+            direct_indirect: components["schemas"]["OwnershipForm"] | null;
+            /** @description `true` when the transaction involved an equity swap */
+            equity_swap: boolean | null;
             /** @description the date the derivative can first be exercised */
             exercise_date: string | null;
             /** @description the date the derivative expires */
             expiration_date: string | null;
-            /** @description the title of the security the derivative is on */
-            underlying_title: string | null;
-            /** @description the number of underlying securities, as filed */
-            underlying_shares: number | null;
-            /** @description a transaction stated in dollars rather than shares (e.g. a note), as filed; null when the transaction is stated in shares */
-            total_value: number | null;
-            /** @description the holding after the transaction stated in dollars rather than shares, as filed; null when the holding is stated in shares */
-            owned_following_value: number | null;
-            /** @description as filed: `E` reported early, `L` late; null when filed on time */
-            timeliness: components["schemas"]["Timeliness"] | null;
-            /** @description per field, the footnote ids it cites (texts in the filing's `footnotes`) */
-            footnotes: {
-                [key: string]: string[];
-            };
             /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
             field_states: {
                 [key: string]: components["schemas"]["FieldStateModel"];
             };
+            /** @description per field, the footnote ids it cites (texts in the filing's `footnotes`) */
+            footnotes: {
+                [key: string]: string[];
+            };
+            /** @description a reported transaction, or a holding line (no transaction: ownership after the period) */
+            kind: components["schemas"]["InsiderEntryKind"];
+            /** @description shares owned following the reported transaction(s), as filed */
+            owned_following: number | null;
+            /** @description the holding after the transaction stated in dollars rather than shares, as filed; null when the holding is stated in shares */
+            owned_following_value: number | null;
+            /** @description the nature of indirect ownership, as filed (`By Trust`) */
+            ownership_nature: string | null;
+            /** @description per share, as filed (a weighted average is footnoted); null when not stated, as for gifts and awards */
+            price: number | null;
+            /** @description the security's title, as filed */
+            security_title: string | null;
+            /** @description the row's position in its filing, document order */
+            seq: number;
+            /** @description the number of securities transacted, or held on a holding line, as filed */
+            shares: number | null;
+            /** @description as filed: `E` reported early, `L` late; null when filed on time */
+            timeliness: components["schemas"]["Timeliness"] | null;
+            /** @description a transaction stated in dollars rather than shares (e.g. a note), as filed; null when the transaction is stated in shares */
+            total_value: number | null;
+            /** @description the transaction date (YYYY-MM-DD) */
+            transaction_date: string | null;
+            /** @description the number of underlying securities, as filed */
+            underlying_shares: number | null;
+            /** @description the title of the security the derivative is on */
+            underlying_title: string | null;
         };
         InsiderTransactionsResponse: {
+            coverage: components["schemas"]["InsiderCoverage"];
+            /** @description newest first (a holding by its filing's period of report); values as filed, never netted or re-labeled */
+            data: components["schemas"]["InsiderTransactionRow"][];
+            /** @description each filing the rows on this page refer to, once, in the order the rows first refer to it */
+            filings: components["schemas"]["InsiderFiling"][];
+            /** @description the requested instrument */
+            instrument: components["schemas"]["Instrument"];
+            /** @description the cursor for the next page; null at the end of the list */
+            next_cursor: string | null;
             /**
              * @description the object's type, constant for a schema (`list` for a page)
              * @default list
              * @constant
              */
             object: "list";
-            /** @description the cursor for the next page; null at the end of the list */
-            next_cursor: string | null;
-            /** @description the requested instrument */
-            instrument: components["schemas"]["Instrument"];
             point_in_time: components["schemas"]["PointInTime"];
-            coverage: components["schemas"]["InsiderCoverage"];
-            /** @description newest first (a holding by its filing's period of report); values as filed, never netted or re-labeled */
-            data: components["schemas"]["InsiderTransactionRow"][];
-            /** @description each filing the rows on this page refer to, once, in the order the rows first refer to it */
-            filings: components["schemas"]["InsiderFiling"][];
         };
         /** @description How current a stream of instants is (crypto markets, news). */
         InstantFreshness: {
-            /** @description the newest instant the data covers (UTC) */
-            through: string | null;
             /** @description why a member of this block is null */
             field_states: {
                 [key: string]: components["schemas"]["FieldStateModel"];
             };
             /** @description true when an update is overdue, false when it is current; null when it is not judged */
             stale: boolean | null;
+            /** @description the newest instant the data covers (UTC) */
+            through: string | null;
         };
         /** @description How current a stream of instants is (crypto markets, news). */
         InstantFreshnessBase: {
-            /** @description the newest instant the data covers (UTC) */
-            through: string | null;
             /** @description why a member of this block is null */
             field_states: {
                 [key: string]: components["schemas"]["FieldStateModel"];
             };
+            /** @description the newest instant the data covers (UTC) */
+            through: string | null;
         };
         InstitutionalAmendment: {
             /** @description the amendment number, as filed */
@@ -2665,121 +3063,122 @@ export interface components {
             type: components["schemas"]["AmendmentType"] | null;
         };
         InstitutionalCoverage: {
+            /** @description true when filed holdings are matched to the security, the quarter's filings are covered, and no holding line is known to be left out; false otherwise (`complete_reason`) */
+            complete: boolean;
+            /** @description `not_matched`: no filed holding is matched, so an empty list does not mean that no manager holds it; `not_assessed`: not assessed yet, so read the list as incomplete; `possibly_incomplete`: some filings or holding lines are not included. Null when `complete` is true */
+            complete_reason: components["schemas"]["CoverageReason"] | null;
+            /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
+            field_states: {
+                [key: string]: components["schemas"]["FieldStateModel"];
+            };
+            /** @description the latest date through which every published filing day after quarter end is covered; later filings are unavailable. Null when coverage omits the days immediately after quarter end */
+            filed_through: string | null;
+            /** @description whether holding lines for this security under other CUSIPs are left out of this read */
+            historical_cusips: components["schemas"]["InstitutionalHistoricalCusips"];
             /** @description the quarter end served (default: the newest complete period) */
             period: string | null;
-            /** @description the disclosure coverage from quarter end through the 45-day deadline: true covers every filing day and false covers some; null when it covers none (`period_complete_reason`). Later filings may still appear. It covers published disclosures in that span; manager participation, real-world ownership, and later amendments remain outside that claim */
+            /** @description whether every filing made from the quarter end through the 45-day deadline is covered: true for all of it, false for part; null for none (`period_complete_reason`). Later filings and amendments may still appear */
             period_complete: boolean | null;
             /** @description `possibly_incomplete`: some filing days are covered; `not_offered`: none is. Null when `period_complete` */
             period_complete_reason: components["schemas"]["CoverageReason"] | null;
             /** @description the quarters served, newest first, with whether each is complete */
             periods: components["schemas"]["InstitutionalPeriod"][];
-            /** @description the latest date through which every published filing day after quarter end is covered; later filings are unavailable. Null when coverage omits the days immediately after quarter end */
-            filed_through: string | null;
-            /** @description the security's CUSIPs matched so far; holdings filed under an unmatched CUSIP are not served */
-            cusips: string[];
-            /** @description `matched`: at least one current CUSIP matches; `not_matched`: no 13F CUSIP matches this listing; `not_assessed`: matching is not finished, so 13F coverage is unknown */
-            cusip_state: components["schemas"]["CusipMatchState"];
-            /** @description the ambiguous CUSIPs matching this and other share classes; excluded from results */
-            ambiguous_cusips: string[];
-            /** @description whether holding lines for this security under other CUSIPs are left out of this read */
-            historical_cusips: components["schemas"]["InstitutionalHistoricalCusips"];
-            /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
-            field_states: {
-                [key: string]: components["schemas"]["FieldStateModel"];
-            };
         };
         InstitutionalFiling: {
             /** @description the filing's SEC accession number (`0000320193-26-000006`) */
             accession: string;
-            manager: components["schemas"]["InstitutionalManager"];
+            amendment: components["schemas"]["InstitutionalAmendment"] | null;
+            /** @description the filer omitted positions under a confidential treatment request */
+            confidential_omitted: boolean | null;
             /**
              * Format: date
              * @description the date the filing became public; acceptance time is unspecified
              */
             filed: string;
-            /** @description the period-end date the filing reports on (YYYY-MM-DD) */
-            report_date: string | null;
-            /** @description the 13F submission type, as filed */
-            submission_type: components["schemas"]["InstitutionalSubmissionType"];
-            /** @description `13F HOLDINGS REPORT`, `13F COMBINATION REPORT`, or `13F NOTICE`, as filed */
-            report_type: string | null;
-            amendment: components["schemas"]["InstitutionalAmendment"] | null;
-            /** @description the unit of filing `value` amounts: dollars for filings on or after 2023-01-03 (SEC Release 34-95148), thousands of dollars before; amounts retain their filed units */
-            value_unit: components["schemas"]["ValueUnit"];
-            /** @description the filer omitted positions under a confidential treatment request */
-            confidential_omitted: boolean | null;
-            /** @description the information table's entry count, as filed on the cover */
-            table_entry_total: number | null;
-            /** @description the information table's total value, as filed, in `value_unit` */
-            table_value_total: number | null;
-            /** @description the totals by holding kind across all this filing's lines for the security, independent of pagination and `position`. A manager's period position sums its report: the latest original or restatement and its new-holdings amendments. An amendment that cannot be combined with the current report is served beside the report it amends and is never added to it. Avoid sums across managers because combination reports and included managers' reports can duplicate positions */
-            security_totals: components["schemas"]["InstitutionalSecurityTotals"] | null;
-            /** @description how many other managers this report includes (a combination report covers holdings it shares with them) */
-            other_managers_count: number;
+            /** @description `amounts_not_comparable`: do not add up the amounts or compare them with other filings; `cusip_check_digit_mismatch`: some lines carry a CUSIP whose check digit does not match it, and are served for no security; read its holdings as possibly incomplete; `read_as_replacement`: read the amendment as a replacement of its base report. Values remain as filed */
+            flags: components["schemas"]["InstitutionalFlag"][];
+            manager: components["schemas"]["InstitutionalManager"];
             /** @description the included managers this page's lines of the filing cite (`other_manager_refs`), by the filing's numbers */
             other_managers: components["schemas"]["InstitutionalOtherManager"][];
             /** @description the included managers' CIKs with their own 13F for the period; positions may duplicate this report, so avoid sums across managers */
             other_managers_also_filing: string[];
-            /** @description `amounts_not_comparable`: the amounts may be in another unit, or another manager filed the same holdings table; do not compare or sum them with other filings, and count a shared table once; `cusip_check_digit_mismatch`: some lines carry a CUSIP whose check digit does not match it, and are served for no security; do not join its lines by CUSIP, and read its holdings as possibly incomplete; `read_as_replacement`: read the amendment as a replacement of its base report. Values remain as filed */
-            flags: components["schemas"]["InstitutionalFlag"][];
+            /** @description how many other managers this report includes (a combination report covers holdings it shares with them) */
+            other_managers_count: number;
+            /** @description the period-end date the filing reports on (YYYY-MM-DD) */
+            report_date: string | null;
+            /** @description `13F HOLDINGS REPORT`, `13F COMBINATION REPORT`, or `13F NOTICE`, as filed */
+            report_type: string | null;
+            /** @description the totals by holding kind across all this filing's lines for the security, independent of pagination and `position`. A manager's period position sums its report: the latest original or restatement and its new-holdings amendments. An amendment that cannot be combined with the current report is served beside the report it amends and is never added to it. Avoid sums across managers because combination reports and included managers' reports can duplicate positions */
+            security_totals: components["schemas"]["InstitutionalSecurityTotals"] | null;
+            /** @description the 13F submission type, as filed */
+            submission_type: components["schemas"]["InstitutionalSubmissionType"];
+            /** @description the information table's entry count, as filed on the cover */
+            table_entry_total: number | null;
+            /** @description the information table's total value, as filed, in `value_unit` */
+            table_value_total: number | null;
             /** @description the filing's index on SEC EDGAR */
             url: string;
+            /** @description the unit of filing `value` amounts: dollars for filings on or after 2023-01-03, thousands of dollars before; amounts retain their filed units */
+            value_unit: components["schemas"]["ValueUnit"];
         };
-        /** @description A limit on how a 13F filing may be read. For a value not listed: keep the item and show the value as it is. */
+        /**
+         * @description A limit on how a 13F filing may be read. For a value not listed: keep the item and show the value as it is.
+         * @example amounts_not_comparable
+         * @example cusip_check_digit_mismatch
+         * @example read_as_replacement
+         */
         InstitutionalFlag: string;
         InstitutionalHistoricalCusips: {
             /** @description true: no lines are left out; false: read `data` and totals as partial, `other_lines` counts the lines left out; null when not assessed */
             complete: boolean | null;
-            /** @description Holdings filed under a CUSIP not matched to this security are not in the totals; `other_lines` counts them */
-            other_lines: number | null;
             /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
             field_states: {
                 [key: string]: components["schemas"]["FieldStateModel"];
             };
+            /** @description Holdings filed under a CUSIP not matched to this security are not in the totals; `other_lines` counts them */
+            other_lines: number | null;
         };
         InstitutionalHolderRow: {
             /** @description the filing the line belongs to (its entry in `filings`) */
             accession: string;
-            /** @description the line's position in its filing */
-            seq: number;
-            /** @description the security's CUSIP, as filed */
-            cusip: string | null;
-            /** @description the issuer's name, as filed */
-            issuer_name: string | null;
             /** @description the title of the security class, as filed */
             class_title: string | null;
-            /** @description the FIGI as the filer states it */
+            /** @description the FIGI as the filer states it; null when the filer states no FIGI */
             figi_stated: string | null;
-            /** @description as filed, in the filing's `value_unit` */
-            value: number | null;
+            /** @description `SOLE`, `DFND` (shared-defined), or `OTR` */
+            investment_discretion: components["schemas"]["InvestmentDiscretion"] | null;
+            /** @description the issuer's name, as filed */
+            issuer_name: string | null;
+            /** @description the included managers this line is shared with, by the filing's own numbers, verbatim */
+            other_manager_refs: string | null;
+            /** @description the option designation; value refers to the underlying and is excluded from share totals */
+            put_call: components["schemas"]["PutCall"] | null;
+            /** @description the line's position in its filing */
+            seq: number;
             /** @description shares or principal amount, as filed (`shares_type`) */
             shares: number | null;
             /** @description `SH` (shares) or `PRN` (principal amount), as filed */
             shares_type: components["schemas"]["SharesType"] | null;
-            /** @description the option designation; value refers to the underlying and is excluded from share totals */
-            put_call: components["schemas"]["PutCall"] | null;
-            /** @description `SOLE`, `DFND` (shared-defined), or `OTR` */
-            investment_discretion: components["schemas"]["InvestmentDiscretion"] | null;
-            /** @description the included managers this line is shared with, by the filing's own numbers, verbatim */
-            other_manager_refs: string | null;
+            /** @description as filed, in the filing's `value_unit` */
+            value: number | null;
             voting: components["schemas"]["InstitutionalVoting"];
         };
         InstitutionalHoldersResponse: {
+            coverage: components["schemas"]["InstitutionalCoverage"];
+            /** @description Holding lines for the security, ordered by filed value descending, with one row per filing and line. Positions remain separate by manager and filing */
+            data: components["schemas"]["InstitutionalHolderRow"][];
+            /** @description each filing the rows on this page refer to, once, in the order the rows first refer to it */
+            filings: components["schemas"]["InstitutionalFiling"][];
+            /** @description the requested instrument */
+            instrument: components["schemas"]["Instrument"];
+            /** @description the cursor for the next page; null at the end of the list */
+            next_cursor: string | null;
             /**
              * @description the object's type, constant for a schema (`list` for a page)
              * @default list
              * @constant
              */
             object: "list";
-            /** @description the cursor for the next page; null at the end of the list */
-            next_cursor: string | null;
-            /** @description the requested instrument */
-            instrument: components["schemas"]["Instrument"];
-            coverage: components["schemas"]["InstitutionalCoverage"];
-            /** @description Holding lines for the security's mapped CUSIPs, ordered by filed value descending, with one row per filing and line. Positions remain separate by manager and filing */
-            data: components["schemas"]["InstitutionalHolderRow"][];
-            /** @description each filing the rows on this page refer to, once, in the order the rows first refer to it */
-            filings: components["schemas"]["InstitutionalFiling"][];
         };
         InstitutionalManager: {
             /** @description the filing manager's SEC CIK */
@@ -2788,141 +3187,205 @@ export interface components {
             name: string | null;
         };
         InstitutionalOtherManager: {
-            /** @description the filing's own number for the included manager (holding lines cite it in `other_manager_refs`) */
-            seq: number | null;
             /** @description the included manager's SEC CIK */
             cik: string | null;
             /** @description the included manager's Form 13F file number */
             file_number: string | null;
             /** @description the display name */
             name: string | null;
+            /** @description the filing's own number for the included manager (holding lines cite it in `other_manager_refs`) */
+            seq: number | null;
         };
         InstitutionalPeriod: {
+            /** @description true when the quarter's filings are all served; false when some are not yet (`complete_reason`) */
+            complete: boolean;
+            /** @description `possibly_incomplete`: later filings for the quarter may still appear. Null when `complete` */
+            complete_reason: components["schemas"]["CoverageReason"] | null;
             /**
              * Format: date
              * @description the calendar quarter end (YYYY-MM-DD)
              */
             period: string;
-            /** @description true when the quarter's filings are all served; false when some are not yet (`complete_reason`) */
-            complete: boolean;
-            /** @description `possibly_incomplete`: later filings for the quarter may still appear. Null when `complete` */
-            complete_reason: components["schemas"]["CoverageReason"] | null;
         };
         InstitutionalSecurityTotals: {
-            /** @description the sum of this filing's non-option SH lines for the security */
-            shares: number | null;
-            /** @description its principal-amount lines (PRN), summed */
-            principal: number | null;
-            /** @description the value of those non-option lines, in the filing's `value_unit` */
-            value: number | null;
+            /** @description the count of put/call lines, which the position sums exclude */
+            option_lines: number;
             /** @description non-option lines (SH and PRN; a line of another type counts here but in neither sum) */
             position_lines: number;
+            /** @description its principal-amount lines (PRN), summed */
+            principal: number | null;
+            /** @description the sum of this filing's non-option SH lines for the security */
+            shares: number | null;
+            /** @description the value of those non-option lines, in the filing's `value_unit` */
+            value: number | null;
             /** @description the non-option lines that state a value (`value` sums these only) */
             valued_lines: number;
-            /** @description the count of put/call lines, excluded from position sums because their value represents the underlying */
-            option_lines: number;
         };
-        /** @description A 13F submission type. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        /**
+         * @description A 13F submission type. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example 13F-HR
+         * @example 13F-HR/A
+         * @example 13F-NT
+         * @example 13F-NT/A
+         */
         InstitutionalSubmissionType: string;
         InstitutionalVoting: {
-            /** @description shares over which the manager has sole voting authority, as filed */
-            sole: number | null;
-            /** @description shares over which the manager has shared voting authority, as filed */
-            shared: number | null;
             /** @description shares over which the manager has no voting authority, as filed */
             none: number | null;
+            /** @description shares over which the manager has shared voting authority, as filed */
+            shared: number | null;
+            /** @description shares over which the manager has sole voting authority, as filed */
+            sole: number | null;
         };
         Instrument: {
-            /** @description the instrument key (`security:AAPL`, `fx:EURUSD`, `crypto:BTC-USDT`, `series:us.equity_index.sp500`, `future:XCME:ES/continuous`) */
-            key: string;
-            /** @description the display name */
-            name: string | null;
-            /** @description Money or settlement currency; `price_scale` defines quotation scale. Securities, FX quote currencies, and futures use ISO 4217, including `USD` for US-cent quotes; crypto uses the quote-asset symbol, such as USDT. Null for indexes, rates, and other series, whose values are not amounts of money. */
-            currency: string | null;
-            /** @description Currency value of one quoted price unit, applying to price, change, previous close, day OHLC, 52-week range, bar OHLC, and technical levels (moving averages, bands, ATR). `1` means major currency units; `0.01` means minor units, including US cents (corn at 522 means 522 US cents), London pence, Johannesburg cents, and Tel Aviv agorot. Market cap and turnover use whole currency units; percentages and volumes are unaffected. Null for a future quoted in index points: its price is in points, with no currency amount per point. `price_precision` separately defines decimal places. Null for indexes, rates, and other series, whose values are not amounts of money. */
-            price_scale: number | null;
-            /** @description decimal places prices are served to; null: not fixed */
-            price_precision: number | null;
             /** @description Instrument taxonomy facets */
             classification: components["schemas"]["InstrumentClassification"] | null;
-            /** @description where the instrument trades: the ISO 10383 MIC of a security's listing or of a futures family, a code such as `XNAS` (`exchange_name` gives the name); null otherwise (a crypto pair has no MIC) */
-            venue: string | null;
-            /** @description the name of the exchange `venue` identifies, such as `Nasdaq Stock Market`; null when `venue` is null or no name is held */
-            exchange_name: string | null;
             /** @description for a futures continuous series: its method */
             continuous: components["schemas"]["ContinuousMethod"] | null;
-            /** @description for a security or a crypto pair: its listing's lifecycle (listed or delisted, when and why); null for other kinds */
-            listing: components["schemas"]["ListingLifecycle"] | null;
+            /** @description Money or settlement currency; `price_scale` defines quotation scale. Securities, FX quote currencies, and futures use ISO 4217, including `USD` for US-cent quotes; crypto uses the quote-asset symbol, such as USDT. Null for indexes, rates, and other series, whose values are not amounts of money. */
+            currency: string | null;
+            /** @description the name of the exchange `venue` identifies, such as `Nasdaq Stock Market`; null when `venue` is null or no name is held */
+            exchange_name: string | null;
             /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
             field_states: {
                 [key: string]: components["schemas"]["FieldStateModel"];
             };
+            /** @description the instrument key (`security:AAPL`, `fx:EURUSD`, `crypto:BTC-USDT`, `series:us.equity_index.sp500`, `future:XCME:ES/continuous`) */
+            key: string;
+            /** @description for a security or a crypto pair: its listing's lifecycle (listed or delisted, when and why); null for other kinds */
+            listing: components["schemas"]["ListingLifecycle"] | null;
+            /** @description the display name */
+            name: string | null;
+            /** @description decimal places prices are served to; null: not fixed */
+            price_precision: number | null;
+            /** @description Currency value of one quoted price unit, applying to price, change, previous close, day OHLC, 52-week range, bar OHLC, and technical levels (moving averages, bands, ATR). `1` means major currency units; `0.01` means minor units, including US cents (corn at 522 means 522 US cents), London pence, Johannesburg cents, and Tel Aviv agorot. Market cap and turnover use whole currency units; percentages and volumes are unaffected. Null for a future quoted in index points: its price is in points, with no currency amount per point. `price_precision` separately defines decimal places. Null for indexes, rates, and other series, whose values are not amounts of money. */
+            price_scale: number | null;
+            /** @description where the instrument trades: the ISO 10383 MIC of a security's listing or of a futures family, a code such as `XNAS` (`exchange_name` gives the name); null otherwise (a crypto pair has no MIC) */
+            venue: string | null;
         };
         /** @description Instrument taxonomy facets; `GET /v1/taxonomy` lists their values. */
         InstrumentClassification: {
-            /** @description what kind of object the instrument is */
-            object_kind: components["schemas"]["ObjectKind"];
             /** @description the broad class of the economic exposure */
             asset_class: components["schemas"]["AssetClass"];
-            /** @description the wrapper */
-            instrument_type: components["schemas"]["InstrumentType"];
-            /** @description for a derivative or fund: the exposure of what it holds or references; null otherwise */
-            underlying_asset_class: components["schemas"]["AssetClass"] | null;
             /** @description the finer level within the asset class; null when it is not determined, or when the class has no finer level */
             asset_subclass: components["schemas"]["AssetSubclass"] | null;
+            /** @description the wrapper */
+            instrument_type: components["schemas"]["InstrumentType"];
+            /** @description what kind of object the instrument is */
+            object_kind: components["schemas"]["ObjectKind"];
             /** @description False when the key is well formed but unregistered; determinable taxonomy facets are returned and remaining facets are `unknown` */
             registered: boolean;
+            /** @description for a derivative or fund: the exposure of what it holds or references; null otherwise */
+            underlying_asset_class: components["schemas"]["AssetClass"] | null;
         };
-        /** @description The kind of instrument a key names. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        /**
+         * @description The kind of instrument a key names. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example security
+         * @example future
+         * @example fx
+         * @example crypto
+         * @example series
+         */
         InstrumentKind: string;
         InstrumentKindCoverage: {
             /** @description the instrument kind */
             key: components["schemas"]["InstrumentKind"];
-            /** @description how the served universe relates to the list */
-            served: components["schemas"]["CoverageMode"];
             /** @description what the list includes for this kind, and what is served */
             note: string;
+            /** @description how the served universe relates to the list */
+            served: components["schemas"]["CoverageMode"];
         };
+        /**
+         * @description The kind of instrument a key names.
+         * @enum {string}
+         */
+        InstrumentKindInput: "security" | "future" | "fx" | "crypto" | "series";
         InstrumentList: {
+            /** @description the page's rows, in the list's order */
+            data: components["schemas"]["InstrumentRow"][];
+            /** @description Listing scope and supported operations for each requested instrument kind */
+            kinds: components["schemas"]["InstrumentKindCoverage"][];
+            /** @description the cursor for the next page; null at the end of the list */
+            next_cursor: string | null;
             /**
              * @description the object's type, constant for a schema (`list` for a page)
              * @default list
              * @constant
              */
             object: "list";
-            /** @description the cursor for the next page; null at the end of the list */
-            next_cursor: string | null;
-            /** @description the page's rows, in the list's order */
-            data: components["schemas"]["InstrumentRow"][];
-            /** @description Listing scope and supported route coverage for each requested instrument kind */
-            kinds: components["schemas"]["InstrumentKindCoverage"][];
+        };
+        /** @description An instrument a list item refers to. */
+        InstrumentRef: {
+            /** @description the instrument key, e.g. `security:AAPL` */
+            key: string;
         };
         InstrumentRow: {
-            /** @description Instrument key accepted by instrument routes */
-            key: string;
-            /** @description instrument name */
-            name: string | null;
-            /** @description the listing state of a security or crypto pair; null for other kinds */
-            listing: components["schemas"]["ListingLifecycle"] | null;
             classification: components["schemas"]["InstrumentClassification"];
             /** @description the datasets that serve this instrument (`GET /v1/datasets`) */
             datasets: string[];
+            /** @description Instrument key the instrument operations accept */
+            key: string;
+            /** @description the listing state of a security or crypto pair; null for other kinds */
+            listing: components["schemas"]["ListingLifecycle"] | null;
+            /** @description instrument name */
+            name: string | null;
         };
-        /** @description The instrument's wrapper. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        /**
+         * @description The instrument's wrapper. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example stock
+         * @example etf
+         * @example fund
+         * @example bond
+         * @example spot
+         * @example future
+         * @example option
+         * @example perpetual
+         * @example index
+         * @example rate
+         * @example economic
+         * @example physical
+         * @example unknown
+         */
         InstrumentType: string;
+        /**
+         * @description The instrument's wrapper.
+         * @enum {string}
+         */
+        InstrumentTypeInput: "stock" | "etf" | "fund" | "bond" | "spot" | "future" | "option" | "perpetual" | "index" | "rate" | "economic" | "physical" | "unknown";
         InsufficientHistoryError: {
-            /** @description the history served does not reach as far back as asked */
-            code: string;
+            /**
+             * @description the history served does not reach as far back as asked
+             * @constant
+             */
+            code: "insufficient_history";
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
-        /** @description The bar interval. For a value not listed: show the value as it is, and do not combine, compare or convert the item as if it were on a period or basis you know. */
+        /**
+         * @description The bar interval. For a value not listed: show the value as it is, and do not combine, compare or convert the item as if it were on a period or basis you know.
+         * @example 1d
+         * @example 1w
+         * @example 1mo
+         * @example 15m
+         * @example 1h
+         */
         Interval: string;
+        /**
+         * @description The bar interval.
+         * @enum {string}
+         */
+        IntervalInput: "1d" | "1w" | "1mo" | "15m" | "1h";
         InvalidApiKeyError: {
-            /** @description the key is unknown or invalid */
-            code: string;
+            /**
+             * @description the key is unknown or invalid
+             * @constant
+             */
+            code: "invalid_api_key";
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         InvalidRequestError: {
-            /** @description the request is invalid: a bad value, an unknown or repeated query parameter, an unknown body field; `param` names it */
-            code: string;
+            /**
+             * @description the request is invalid: a bad value, an unknown or repeated query parameter, an unknown body field; `param` names it
+             * @constant
+             */
+            code: "invalid_request";
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         /**
          * @description `SOLE`, `DFND` (shared-defined), or `OTR` (shared-other), as filed.
@@ -2934,133 +3397,134 @@ export interface components {
          * @enum {string}
          */
         KnownAtBasis: "as_of_known_at" | "current";
-        /** @description How a statement line's value is made from filed values. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        /**
+         * @description How a statement line's value is made from filed values. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example filed
+         * @example sum
+         * @example computed_quarter
+         */
         LineDerivation: string;
-        Lineage: {
-            /** @description the state of the search for the registrant's predecessors */
-            status: components["schemas"]["LineageStatus"];
-            /** @description periods whose succession is not known by `known_at` (a `calendar_day` or a `quarter`): `none_found` does not cover them */
-            uncovered_periods: components["schemas"]["MissingPeriod"][];
-            /** @description the successions found, each with its state */
-            edges: components["schemas"]["LineageEdge"][];
-        };
-        LineageEdge: {
-            /** @description the successor registrant's SEC Central Index Key, ten digits with leading zeros */
-            successor_cik: string;
-            /** @description the predecessor registrant's SEC Central Index Key, ten digits with leading zeros */
-            predecessor_cik: string;
-            /** @description whether the succession is confirmed or its evidence conflicts */
-            status: components["schemas"]["LineageEdgeStatus"];
-            /** @description null unless `status` is `confirmed` */
-            effective_date: string | null;
-            /** @description every active evidence item naming the pair at `known_at` */
-            evidence: components["schemas"]["LineageEvidence"][];
-        };
-        /** @description Whether a predecessor link is confirmed or conflicting. For a value not listed: show the value as it is and treat it as not final: an unrecognized settlement state is not settled. A resource with such a status has not ended unless it says so (a `completed_at`, or a final stream event): keep reading it as for any unfinished one. */
-        LineageEdgeStatus: string;
-        /** @description An active succession evidence item: the filing to read. */
-        LineageEvidence: {
-            /** @description the filing's form */
-            form: string | null;
-            /** @description the filing's accession number */
-            accession: string | null;
-        };
-        /** @description What is known about a listing's predecessor. For a value not listed: show the value as it is and treat it as not final: an unrecognized settlement state is not settled. A resource with such a status has not ended unless it says so (a `completed_at`, or a final stream event): keep reading it as for any unfinished one. */
-        LineageStatus: string;
         /** @description A listing's lifecycle: a security's or a crypto pair's. */
         ListingLifecycle: {
-            /** @description Listing state. `delisted` means trading has ended and current quotes return `404 delisted`; history, filings, financials, and events remain available with their own as-of dates */
-            state: components["schemas"]["ListingState"];
-            /** @description the last day the listing was listed (a UTC day for a crypto pair); null while it is listed */
-            last_listed_date: string | null;
             /** @description `acquired`: a completed acquisition or change in control; `exchange_delisting`: any other delisting */
             delisting_reason: components["schemas"]["DelistingReason"] | null;
+            /** @description the listing's permanent id (`lst_1w`): save it to keep a reference to a security. It names the same listing after a symbol or venue change, is never reused, and is accepted wherever the symbol is. Null for a crypto pair, whose key never passes to another pair */
+            id: string | null;
+            /** @description the last day the listing was listed (a UTC day for a crypto pair); null while it is listed */
+            last_listed_date: string | null;
+            /** @description Listing state. `delisted` means trading has ended and current quotes return `404 delisted`; history, filings, financials, and events remain available with their own as-of dates */
+            state: components["schemas"]["ListingState"];
         };
-        /** @description Whether a listing is current or delisted. For a value not listed: show the value as it is and treat it as not final: an unrecognized settlement state is not settled. A resource with such a status has not ended unless it says so (a `completed_at`, or a final stream event): keep reading it as for any unfinished one. */
+        /**
+         * @description Whether a listing is current or delisted. For a value not listed: show the value as it is and treat it as not final: an unrecognized settlement state is not settled. A resource with such a status has not ended unless it says so (a `completed_at`, or a final stream event): keep reading it as for any unfinished one.
+         * @example listed
+         * @example delisted
+         */
         ListingState: string;
+        MacdPeriods: {
+            /** @description the fast average's period, in sessions */
+            fast: number;
+            /** @description the signal line's period, in sessions */
+            signal: number;
+            /** @description the slow average's period, in sessions */
+            slow: number;
+        };
         /** @description Every macro indicator's latest observation and its changes. */
         MacroSnapshotResponse: {
+            /** @description the page's rows, in the list's order */
+            data: components["schemas"]["SnapshotMember"][];
+            /** @description `through`: the oldest member's newest period end; `stale` when any member's is */
+            freshness: components["schemas"]["Freshness"];
+            /** @description Every group and its member keys, across all pages */
+            groups: components["schemas"]["SnapshotGroup"][];
+            /** @description the cursor for the next page; null at the end of the list */
+            next_cursor: string | null;
             /**
              * @description the object's type, constant for a schema (`list` for a page)
              * @default list
              * @constant
              */
             object: "list";
-            /** @description the cursor for the next page; null at the end of the list */
-            next_cursor: string | null;
-            /** @description the page's rows, in the list's order */
-            data: components["schemas"]["SnapshotMember"][];
-            /** @description Every group and its member keys, across all pages */
-            groups: components["schemas"]["SnapshotGroup"][];
             /** @description every indicator, across all pages: one without a value served is missing, with why */
             population: components["schemas"]["Population"];
-            /** @description `through`: the oldest member's newest period end; `stale` when any member's is */
-            freshness: components["schemas"]["Freshness"];
         };
         /** @description The advancing share of `measured_sectors` (sectors with only a last close are not measured). */
         MarketBreadth: {
-            /** @description the sectors that advanced */
-            positive_sectors: number;
-            /** @description the sectors with a session change */
-            measured_sectors: number;
-            /** @description all sectors in the view */
-            total_sectors: number;
             /**
              * @description `100 × positive_sectors / measured_sectors`, in percent rounded to 2 decimal places; 3 of 11 sectors is 27.27%. Null when none are measured or when `reason` identifies a limitation
              * @example 27.27
              */
             breadth_percent: number | null;
-            /** @description the session every measured sector's change describes (YYYY-MM-DD); null when they describe different ones */
-            session_date: string | null;
+            /** @description the sectors with a session change */
+            measured_sectors: number;
+            /** @description the sectors that advanced */
+            positive_sectors: number;
             /** @description `not_available_yet` when the measured sectors' changes describe different sessions (`breadth_percent` is then null) */
             reason: string | null;
+            /** @description the session every measured sector's change describes (YYYY-MM-DD); null when they describe different ones */
+            session_date: string | null;
+            /** @description all sectors in the view */
+            total_sectors: number;
         };
-        /** @description What a quote's market capitalization is based on. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        /**
+         * @description What a quote's market capitalization is based on. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example price_x_shares_outstanding
+         * @example stated
+         */
         MarketCapBasis: string;
         /** @description The market digest's content. */
         MarketDigestContent: {
             /** @description the digest's headline */
             headline: string;
-            /** @description the session's most material stories outside its themes, each a claim */
-            top_stories: components["schemas"]["DigestClaim"][];
-            /** @description the session's themes, each with its `name`, `summary` and the `article_ids` it cites */
-            themes: components["schemas"]["DigestTheme"][];
-            /** @description what to watch next, as the articles state it */
-            watch_items: string[];
             /** @description every instrument key the digest references */
             instruments: string[];
+            /** @description the session's themes, each with its `name`, `summary` and the `article_ids` it cites */
+            themes: components["schemas"]["DigestTheme"][];
+            /** @description the session's most material stories outside its themes, each a claim */
+            top_stories: components["schemas"]["DigestClaim"][];
+            /** @description what to watch next, as the articles state it */
+            watch_items: string[];
         };
         /**
          * @description MOVE Treasury Volatility quote and latest daily effective federal funds and SOFR observations. Unavailable members are null
          *     and listed in `population.missing`.
          */
         MarketIndicatorsResponse: {
-            move: components["schemas"]["Quote"] | null;
             fed_funds: components["schemas"]["SeriesPoint"] | null;
-            sofr: components["schemas"]["SeriesPoint"] | null;
+            move: components["schemas"]["Quote"] | null;
             population: components["schemas"]["Population"];
+            sofr: components["schemas"]["SeriesPoint"] | null;
         };
-        /** @description The market's state at the quote's time. For a value not listed: show the value as it is and treat it as not final: an unrecognized settlement state is not settled. A resource with such a status has not ended unless it says so (a `completed_at`, or a final stream event): keep reading it as for any unfinished one. */
+        /**
+         * @description The market's state at the quote's time. For a value not listed: show the value as it is and treat it as not final: an unrecognized settlement state is not settled. A resource with such a status has not ended unless it says so (a `completed_at`, or a final stream event): keep reading it as for any unfinished one.
+         * @example pre_market
+         * @example regular
+         * @example post_market
+         * @example closed
+         */
         MarketState: string;
         MarketSummaryResponse: {
+            breadth: components["schemas"]["MarketBreadth"];
+            /** @description the major indices (`group: index`), then the sector ETFs ranked best to worst (`group: sector`) */
+            data: (components["schemas"]["SummaryIndex"] | components["schemas"]["SummarySector"])[];
+            /** @description `through`: the oldest trading session among the members' quotes; `stale` when any member's quote is */
+            freshness: components["schemas"]["Freshness"];
+            /** @description the cursor for the next page; null at the end of the list */
+            next_cursor: string | null;
             /**
              * @description the object's type, constant for a schema (`list` for a page)
              * @default list
              * @constant
              */
             object: "list";
-            /** @description the cursor for the next page; null at the end of the list */
-            next_cursor: string | null;
-            /** @description the major indices (`group: index`), then the sector ETFs ranked best to worst (`group: sector`) */
-            data: (components["schemas"]["SummaryIndex"] | components["schemas"]["SummarySector"])[];
-            breadth: components["schemas"]["MarketBreadth"];
             population: components["schemas"]["Population"];
-            /** @description `through`: the oldest trading session among the members' quotes; `stale` when any member's quote is */
-            freshness: components["schemas"]["Freshness"];
         };
         MethodNotAllowedError: {
-            /** @description the path exists, but not with this method */
-            code: string;
+            /**
+             * @description the path exists, but not with this method
+             * @constant
+             */
+            code: "method_not_allowed";
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         /** @description A member the view does not serve, and why. */
         Missing: {
@@ -3072,16 +3536,18 @@ export interface components {
             reason: components["schemas"]["Reason"] | null;
         };
         MissingApiKeyError: {
-            /** @description no API key was sent */
-            code: string;
+            /**
+             * @description no API key was sent
+             * @constant
+             */
+            code: "missing_api_key";
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         /** @description A stretch of time the answer does not serve, and why. */
         MissingPeriod: {
-            /**
-             * Format: date
-             * @description the first day of the period (YYYY-MM-DD)
-             */
-            start: string;
+            /** @description an incomplete intraday session: the bars it holds; null otherwise */
+            bars: number | null;
+            /** @description an incomplete intraday session: its interval slots from open to close, a trailing partial interval included (1h: 7 regular-session slots, 4 on an early close; 15m: 26 and 14); null otherwise */
+            bars_expected: number | null;
             /**
              * Format: date
              * @description the last day of the period (YYYY-MM-DD), inclusive; equal to `start` for a day
@@ -3091,84 +3557,140 @@ export interface components {
             kind: components["schemas"]["PeriodKind"];
             /** @description the reason code (Values and data quality lists each) */
             reason: components["schemas"]["Reason"] | null;
-            /** @description an incomplete intraday session: the bars it holds; null otherwise */
-            bars: number | null;
-            /** @description an incomplete intraday session: its interval slots from open to close, a trailing partial interval included (1h: 7 regular-session slots, 4 on an early close; 15m: 26 and 14); null otherwise */
-            bars_expected: number | null;
+            /**
+             * Format: date
+             * @description the first day of the period (YYYY-MM-DD)
+             */
+            start: string;
         };
         ModelNotFoundError: {
-            /** @description a `model` other than the served one; the message names the served id */
-            code: string;
+            /**
+             * @description a `model` other than the served one; the message names the served id
+             * @constant
+             */
+            code: "model_not_found";
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         Mover: {
+            /** @description average daily volume over the last three months. Null for FX and crypto pairs. */
+            avg_volume: number | null;
+            /** @description the price's change from its reference; null when no reference is held. The reference is the previous close, with its session in `from_period`, or one as published, with `from_period` null; a crypto pair's is the price 24 hours earlier. On an ex-dividend date, `from_value` can be below `previous_close` */
+            change: components["schemas"]["Change"] | null;
+            /** @description a futures quote only: the contract it is from, such as `HEG27`; `change` compares the contract with its own previous close */
+            contract: string | null;
+            day: components["schemas"]["QuoteDay"] | null;
+            /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
+            field_states: {
+                [key: string]: components["schemas"]["FieldStateModel"];
+            };
             instrument: components["schemas"]["Instrument"];
-            /** @description `snapshot`: the latest quote observation; `last_close`: the newest completed session's close when no current quote observation is available (`field_states.snapshot` gives the reason); `exchange_quote`: a crypto pair's quote on its exchange */
-            quote_kind: components["schemas"]["QuoteKind"];
+            /** @description a security's market capitalization in whole units of its currency; `market_cap_basis` identifies price × `shares_outstanding` or a stated figure. Depositary receipts use receipt-equivalent shares; a stated figure may include all share classes without allocation. Stocks only. */
+            market_cap: number | null;
+            /** @description `price_x_shares_outstanding`: `price × shares_outstanding`, dated by `price_time`; `stated`: an independently stated figure that may include all share classes. The share count's as-of date is unknown. Stocks only. */
+            market_cap_basis: components["schemas"]["MarketCapBasis"] | null;
+            /** @description the price's session state: `regular`, `pre_market`, or `post_market` for its own session; `closed` for a previous session's price. Null for FX and crypto pairs, which trade around the clock without sessions. */
+            market_state: components["schemas"]["MarketState"] | null;
+            /** @description the change of the session `previous_close` is from, measured from the close of the session before it, lowered by the dividend on an ex-dividend date. Null when it cannot be computed, and for FX and crypto pairs */
+            previous_change: components["schemas"]["Change"] | null;
+            /** @description The previous session's close and its date, adjusted for splits only; `field_states.previous_close` is `split_adjusted` when a split's ex-date requires post-split terms. `/history` also adjusts for dividends, so align adjustment bases before comparing. For series and futures it is the last completed session's daily close, not an exchange settlement price; its bar in `/history` is `unsettled` until it is final. Null for FX and crypto pairs, which trade around the clock without sessions. */
+            previous_close: components["schemas"]["DatedValue"] | null;
             /** @description the last price, in the instrument's currency and price scale */
             price: number | null;
             /** @description `unadjusted`: as traded; `split_dividend_adjusted`: a security's close adjusted for splits and dividends, on the same basis as `/history` */
             price_basis: components["schemas"]["PriceBasis"] | null;
             /** @description the price's timestamp (UTC). Null for a last close, which has a session date, not a time. */
             price_time: string | null;
-            /** @description true when an update is overdue, false when it is current; null when it is not judged */
-            stale: boolean | null;
-            /** @description the price's trading session: the close's session for `last_close`, or `day.date` for `snapshot`. Null for FX and crypto pairs, which trade around the clock without sessions. */
-            session_date: string | null;
-            day: components["schemas"]["QuoteDay"] | null;
-            /** @description The previous session's close and its date, adjusted for splits only; `field_states.previous_close` is `split_adjusted` when a split's ex-date requires post-split terms. `/history` also adjusts for dividends, so align adjustment bases before comparing. For series and futures it is the last completed session's daily close, not an exchange settlement price; its bar in `/history` is `unsettled` until it is final. Null for FX and crypto pairs, which trade around the clock without sessions. */
-            previous_close: components["schemas"]["DatedValue"] | null;
-            /** @description the price's change from its reference (`basis`): `to_value` is `price`, and `absolute` the exact difference of the two served numbers; null when no reference is held */
-            change: components["schemas"]["Change"] | null;
+            /** @description `snapshot`: the latest quote observation; `last_close`: the newest completed session's close when no current quote observation is available (`field_states.snapshot` gives the reason); `exchange_quote`: a crypto pair's quote on its exchange */
+            quote_kind: components["schemas"]["QuoteKind"];
             range_52w: components["schemas"]["Range52w"] | null;
-            /** @description the price's session state: `regular`, `pre_market`, or `post_market` for its own session; `closed` for a previous session's price. Null for FX and crypto pairs, which trade around the clock without sessions. */
-            market_state: components["schemas"]["MarketState"] | null;
-            /** @description a security's market capitalization in whole units of its currency; `market_cap_basis` identifies price × `shares_outstanding` or a stated figure. Depositary receipts use receipt-equivalent shares; a stated figure may include all share classes without allocation. Stocks only. */
-            market_cap: number | null;
-            /** @description `price_x_shares_outstanding`: `price × shares_outstanding`, dated by `price_time`; `stated`: an independently stated figure that may include all share classes. The share count's as-of date is unknown. Stocks only. */
-            market_cap_basis: components["schemas"]["MarketCapBasis"] | null;
-            /** @description the share count in units of the quoted security (receipt-equivalent shares for depositary receipts); its as-of date is unknown. Securities only. */
-            shares_outstanding: number | null;
-            /** @description average daily volume over the last three months. Null for FX and crypto pairs. */
-            avg_volume: number | null;
-            /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
-            field_states: {
-                [key: string]: components["schemas"]["FieldStateModel"];
-            };
             /** @description 1 = the top of the list */
             rank: number;
+            /** @description the price's trading session: the close's session for `last_close`, or `day.date` for `snapshot`. Null for FX and crypto pairs, which trade around the clock without sessions. */
+            session_date: string | null;
+            /** @description the share count in units of the quoted security (receipt-equivalent shares for depositary receipts); its as-of date is unknown. Securities only. */
+            shares_outstanding: number | null;
+            /** @description true when an update is overdue, false when it is current; null when it is not judged */
+            stale: boolean | null;
+            /** @description the IANA time zone of the instrument's sessions: its exchange's, such as `America/New_York` for a US listing or `America/Chicago` for a CME or CBOT future; `Europe/London` for an FX pair and `UTC` for a crypto pair. `price_time` stays in UTC */
+            timezone: string;
         };
-        /** @description Which movers are listed: `gainers` (highest `change.percent` first), `losers` (lowest `change.percent` first), or `active` (highest `day.volume`, in shares, first). For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        /**
+         * @description Which movers are listed: `gainers` (highest `change.percent` first), `losers` (lowest `change.percent` first), or `active` (highest `day.volume`, in shares, first). For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example gainers
+         * @example losers
+         * @example active
+         */
         MoverType: string;
+        /**
+         * @description Which movers are listed: `gainers` (highest `change.percent` first), `losers` (lowest `change.percent` first), or `active` (highest `day.volume`, in shares, first).
+         * @enum {string}
+         */
+        MoverTypeInput: "gainers" | "losers" | "active";
         /** @description The top movers among the served stocks: one session's quotes ranked by their served quantity. */
         MoversResponse: {
+            /** @description the page's rows, in the list's order */
+            data: components["schemas"]["Mover"][];
+            /** @description `through`: the oldest trading session among the ranked members' quotes; `stale` when any of them is */
+            freshness: components["schemas"]["Freshness"];
+            /** @description the cursor for the next page; null at the end of the list */
+            next_cursor: string | null;
             /**
              * @description the object's type, constant for a schema (`list` for a page)
              * @default list
              * @constant
              */
             object: "list";
-            /** @description the cursor for the next page; null at the end of the list */
-            next_cursor: string | null;
-            /** @description the movers listed: `gainers`, `losers`, or `active` */
-            type: components["schemas"]["MoverType"];
-            /** @description the session ranked: the newest among the measured members; a member of an older session is excluded */
-            session_date: string | null;
-            /** @description the page's rows, in the list's order */
-            data: components["schemas"]["Mover"][];
-            /** @description ranked members that qualify for the list before the `limit` cut: a positive change (gainers), a negative one (losers), any volume (active) */
-            qualifying: number;
             /** @description the served stocks (common shares and ADRs): `missing_by_reason` counts each one not ranked, and `missing` lists the first of them */
             population: components["schemas"]["Population"];
-            /** @description `through`: the oldest trading session among the ranked members' quotes; `stale` when any of them is */
-            freshness: components["schemas"]["Freshness"];
+            /** @description ranked members that qualify for the list before the `limit` cut: a positive change (gainers), a negative one (losers), any volume (active) */
+            qualifying: number;
+            /** @description the session ranked: the newest among the measured members; a member of an older session is excluded */
+            session_date: string | null;
+            /** @description the movers listed: `gainers`, `losers`, or `active` */
+            type: components["schemas"]["MoverType"];
         };
-        /** @description A subject domain an article is tagged with. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        /**
+         * @description A subject domain an article is tagged with. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example macro
+         */
         NewsDomain: string;
-        /** @description The kind of entity an article names. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        /**
+         * @description The kind of entity an article names. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example organization
+         * @example person
+         * @example product
+         * @example instrument
+         * @example other
+         */
         NewsEntityType: string;
-        /** @description An event's type. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        /**
+         * @description An event's type. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example earnings
+         * @example guidance
+         * @example analyst_rating
+         * @example m_and_a
+         * @example partnership
+         * @example product
+         * @example legal_regulatory
+         * @example macro
+         * @example insider_activity
+         * @example capital_return
+         * @example price_move
+         * @example other
+         */
         NewsEventType: string;
-        /** @description A financial exposure an article is tagged with. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        /**
+         * @description An event's type.
+         * @enum {string}
+         */
+        NewsEventTypeInput: "earnings" | "guidance" | "analyst_rating" | "m_and_a" | "partnership" | "product" | "legal_regulatory" | "macro" | "insider_activity" | "capital_return" | "price_move" | "other";
+        /**
+         * @description A financial exposure an article is tagged with. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example equity
+         * @example fx
+         * @example commodity
+         * @example crypto
+         * @example fixed_income
+         */
         NewsExposure: string;
         /**
          * @description An article's expected market impact.
@@ -3176,136 +3698,212 @@ export interface components {
          */
         NewsImpact: "high" | "medium" | "low";
         NewsList: {
+            /** @description Matching articles, newest first by `published_at`, else `listed_at`, else `available_at`; ties in a fixed order */
+            data: components["schemas"]["NewsListItem"][];
+            /** @description `through`: the latest stated publication time across all articles (UTC), also when the page is empty; null when no article states one */
+            freshness: components["schemas"]["InstantFreshnessBase"];
+            /** @description the cursor for the next page; null at the end of the list */
+            next_cursor: string | null;
             /**
              * @description the object's type, constant for a schema (`list` for a page)
              * @default list
              * @constant
              */
             object: "list";
-            /** @description the cursor for the next page; null at the end of the list */
-            next_cursor: string | null;
-            /** @description Matching articles ordered by `article_time` descending, ties in a fixed order */
-            data: components["schemas"]["NewsListItem"][];
-            /** @description `through`: the latest stated publication time across all articles (UTC), also when the page is empty; null when no article states one */
-            freshness: components["schemas"]["InstantFreshnessBase"];
         };
         NewsListItem: {
-            /** @description the article ID used by `GET /v1/news/{id}` */
-            id: string;
-            /** @description the headline */
-            title: string | null;
-            /** @description the publisher's original name or web domain, without normalization */
-            publisher: string | null;
-            /** @description the original article URL */
-            url: string | null;
-            /** @description the stated publication time (ISO 8601, UTC); a time on a whole minute may be stated to the minute only */
-            published_at: string | null;
-            /** @description a time by which the article was public, to the nearest 15 minutes (ISO 8601, UTC) */
-            listed_at: string | null;
+            annotations: components["schemas"]["ArticleAnnotations"] | null;
             /** @description when the article became available through the API (ISO 8601, UTC) */
             available_at: string | null;
-            /** @description the time used for ordering and time filters (ISO 8601, UTC): `published_at`, else `listed_at`, else `available_at`; identified by `article_time_kind` */
-            article_time: string | null;
-            /** @description what `article_time` is: `published` is the publication time; `listed` and `available` are later times, used when the publication time is unknown */
-            article_time_kind: components["schemas"]["ArticleTimeKind"] | null;
-            /** @description words in the original article */
-            word_count: number;
-            annotations: components["schemas"]["ArticleAnnotations"] | null;
             /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
             field_states: {
                 [key: string]: components["schemas"]["FieldStateModel"];
             };
+            /** @description the article ID used by `GET /v1/news/{id}` */
+            id: string;
+            /** @description a time by which the article was public, to the nearest 15 minutes (ISO 8601, UTC) */
+            listed_at: string | null;
+            /** @description the stated publication time (ISO 8601, UTC); a time on a whole minute may be stated to the minute only */
+            published_at: string | null;
+            /** @description the publisher's original name or web domain, without normalization */
+            publisher: string | null;
             /** @description with `collapse=story`: how many matching articles report the same story; the article listed is the story's newest. Null otherwise */
             story_members: number | null;
+            /** @description the headline */
+            title: string | null;
+            /** @description the original article URL */
+            url: string | null;
+            /** @description words in the original article */
+            word_count: number;
         };
         NewsSearchResults: {
+            /** @description the best-scoring article of each matching story, best first */
+            data: components["schemas"]["SearchResult"][];
+            /** @description `through`: the latest stated publication time across all articles (UTC), also when the page is empty; null when no article states one */
+            freshness: components["schemas"]["SearchFreshness"];
+            /** @description the cursor for the next page; null at the end of the list */
+            next_cursor: string | null;
             /**
              * @description the object's type, constant for a schema (`list` for a page)
              * @default list
              * @constant
              */
             object: "list";
-            /** @description the cursor for the next page; null at the end of the list */
-            next_cursor: string | null;
             /** @description the query as searched: trimmed, lower-cased, whitespace collapsed */
             query: string;
-            /** @description the best-scoring article of each matching story, best first */
-            data: components["schemas"]["SearchResult"][];
-            /** @description `through`: the latest stated publication time across all articles (UTC), also when the page is empty; null when no article states one */
-            freshness: components["schemas"]["SearchFreshness"];
         };
         /**
          * @description An article's overall tone.
          * @enum {string}
          */
         NewsSentiment: "bearish" | "bullish" | "mixed" | "neutral";
-        /** @description An article's topic. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        /**
+         * @description An article's topic. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example earnings
+         * @example revenue
+         * @example guidance
+         * @example ipo
+         * @example merger
+         * @example acquisition
+         * @example regulation
+         * @example lawsuit
+         * @example product_launch
+         * @example partnership
+         * @example supply_chain
+         * @example layoffs
+         * @example executive
+         * @example dividend
+         * @example buyback
+         * @example bankruptcy
+         * @example macro
+         * @example fed
+         * @example inflation
+         * @example rates
+         * @example employment
+         * @example gdp
+         * @example trade
+         * @example tariffs
+         * @example sanctions
+         * @example geopolitics
+         * @example technology
+         * @example ai
+         * @example semiconductor
+         * @example energy
+         * @example oil
+         * @example commodities
+         * @example real_estate
+         * @example healthcare
+         * @example pharma
+         * @example banking
+         * @example fintech
+         * @example crypto
+         * @example defi
+         * @example mining
+         * @example stablecoin
+         */
         NewsTopic: string;
+        /**
+         * @description An article's topic.
+         * @enum {string}
+         */
+        NewsTopicInput: "earnings" | "revenue" | "guidance" | "ipo" | "merger" | "acquisition" | "regulation" | "lawsuit" | "product_launch" | "partnership" | "supply_chain" | "layoffs" | "executive" | "dividend" | "buyback" | "bankruptcy" | "macro" | "fed" | "inflation" | "rates" | "employment" | "gdp" | "trade" | "tariffs" | "sanctions" | "geopolitics" | "technology" | "ai" | "semiconductor" | "energy" | "oil" | "commodities" | "real_estate" | "healthcare" | "pharma" | "banking" | "fintech" | "crypto" | "defi" | "mining" | "stablecoin";
         NotAvailableYetError: {
-            /** @description what the request names is not available yet; ask again later */
-            code: string;
+            /**
+             * @description what the request names is not available yet; ask again later
+             * @constant
+             */
+            code: "not_available_yet";
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         NotFoundError: {
-            /** @description no such path, id, or document */
-            code: string;
+            /**
+             * @description no such path, id, or document
+             * @constant
+             */
+            code: "not_found";
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         NotPublishedError: {
-            /** @description nothing is published for the request (for example, history for a weekend) */
-            code: string;
+            /**
+             * @description nothing is published for the request (for example, history for a weekend)
+             * @constant
+             */
+            code: "not_published";
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         NotRegisteredError: {
-            /** @description a well-formed spelling that is not registered; for an external or retired spelling, the message names the key to use; otherwise search `GET /v1/instruments?q=…` */
-            code: string;
+            /**
+             * @description a well-formed spelling that is not registered; for an external or retired spelling, the message names the key to use, and for a crypto pair in another quote currency, the pairs available; otherwise search `GET /v1/instruments?q=…`
+             * @constant
+             */
+            code: "not_registered";
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         NotSupportedError: {
-            /** @description outside what the API serves, for example a security with no SEC filings served, or a route of the wrong shape for a series; the message names the right one */
-            code: string;
+            /**
+             * @description outside what the API serves, for example a security with no SEC filings served. For a request of the wrong shape for a series, the message names the right one, and `retry` is `change_request`
+             * @constant
+             */
+            code: "not_supported";
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
-        /** @description What kind of object a key names. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        /**
+         * @description What kind of object a key names. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example tradable
+         * @example reference_series
+         * @example contract_family
+         * @example derived_series
+         */
         ObjectKind: string;
+        /**
+         * @description What kind of object a key names.
+         * @enum {string}
+         */
+        ObjectKindInput: "tradable" | "reference_series" | "contract_family" | "derived_series";
         Observation: {
-            period: components["schemas"]["Period"];
-            /** @description the value, in the unit its series or field states */
-            value: number | null;
-            /** @description the value's own kind, which can differ from the series' `value_kind`; projections and forecasts appear in `/projections` and are excluded from `latest` */
-            value_kind: components["schemas"]["ValueKind"];
-            /** @description the value's stated publication status; null when finality is unknown */
-            status: components["schemas"]["ObservationStatus"] | null;
-            /** @description `recorded`: the value in the API's dated record; `published_vintage`: the published value for a historical vintage, known from the time `historical_vintages.placement` states. Current values use `recorded` */
+            /** @description `recorded`: the value the API held at `known_at`; `published_vintage`: the value published by `known_at`. Current values are `recorded` */
             evidence: components["schemas"]["VintageEvidence"];
+            /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
+            field_states: {
+                [key: string]: components["schemas"]["FieldStateModel"];
+            };
             /**
              * Format: date-time
              * @description the instant from which this value answers a `known_at`; an earlier `known_at` reads the value before it
              */
             known_from: string;
+            period: components["schemas"]["Period"];
+            /** @description the value's stated publication status; null when finality is unknown */
+            status: components["schemas"]["ObservationStatus"] | null;
+            /** @description the value, in the unit its series or field states */
+            value: number | null;
+            /** @description the value's own kind, which can differ from the series' `value_kind`; projections and forecasts appear in `/projections` and are excluded from `latest` */
+            value_kind: components["schemas"]["ValueKind"];
+        };
+        /**
+         * @description The status of an observation. For a value not listed: show the value as it is and treat it as not final: an unrecognized settlement state is not settled. A resource with such a status has not ended unless it says so (a `completed_at`, or a final stream event): keep reading it as for any unfinished one.
+         * @example preliminary
+         * @example revised
+         * @example unavailable
+         * @example withdrawn
+         */
+        ObservationStatus: string;
+        ObservationsResponse: {
+            classification: components["schemas"]["InstrumentClassification"] | null;
+            coverage: components["schemas"]["ValuesCoverage"];
+            /** @description this page's periods, oldest first */
+            data: components["schemas"]["Observation"][];
             /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
             field_states: {
                 [key: string]: components["schemas"]["FieldStateModel"];
             };
-        };
-        /** @description The status of an observation. For a value not listed: show the value as it is and treat it as not final: an unrecognized settlement state is not settled. A resource with such a status has not ended unless it says so (a `completed_at`, or a final stream event): keep reading it as for any unfinished one. */
-        ObservationStatus: string;
-        ObservationsResponse: {
+            /** @description `through`: the end of the newest period with a published value */
+            freshness: components["schemas"]["FreshnessBase"];
+            /** @description the cursor for the next page; null at the end of the list */
+            next_cursor: string | null;
             /**
              * @description the object's type, constant for a schema (`list` for a page)
              * @default list
              * @constant
              */
             object: "list";
-            /** @description the cursor for the next page; null at the end of the list */
-            next_cursor: string | null;
-            series: components["schemas"]["SeriesMeta"];
-            classification: components["schemas"]["InstrumentClassification"] | null;
             point_in_time: components["schemas"]["PointInTime"];
-            /** @description `through`: the end of the newest period with a published value */
-            freshness: components["schemas"]["FreshnessBase"];
-            /** @description this page's periods, oldest first */
-            data: components["schemas"]["Observation"][];
-            coverage: components["schemas"]["ValuesCoverage"];
-            /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
-            field_states: {
-                [key: string]: components["schemas"]["FieldStateModel"];
-            };
+            series: components["schemas"]["SeriesMeta"];
         };
         /**
          * @description `D` (owned directly) or `I` (owned indirectly), as filed.
@@ -3315,11 +3913,6 @@ export interface components {
         Period: {
             /**
              * Format: date
-             * @description the period's first day (YYYY-MM-DD)
-             */
-            start: string;
-            /**
-             * Format: date
              * @description the last day
              */
             end: string;
@@ -3327,10 +3920,31 @@ export interface components {
             kind: components["schemas"]["PeriodKind"];
             /** @description the period label: 2026-08, 2026-Q2, 2026, a date, or a marketing year such as 2026/27, bounded by `start` and `end` */
             label: string;
+            /**
+             * Format: date
+             * @description the period's first day (YYYY-MM-DD)
+             */
+            start: string;
         };
-        /** @description The period a financial value covers. For a value not listed: show the value as it is, and do not combine, compare or convert the item as if it were on a period or basis you know. */
+        /**
+         * @description The period a financial value covers. For a value not listed: show the value as it is, and do not combine, compare or convert the item as if it were on a period or basis you know.
+         * @example annual
+         * @example ttm
+         * @example quarterly
+         * @example ytd
+         * @example instant
+         * @example other
+         */
         PeriodClass: string;
-        /** @description The kind of period an observation covers. For a value not listed: show the value as it is, and do not combine, compare or convert the item as if it were on a period or basis you know. */
+        /**
+         * @description The kind of period an observation covers. For a value not listed: show the value as it is, and do not combine, compare or convert the item as if it were on a period or basis you know.
+         * @example calendar_day
+         * @example week
+         * @example month
+         * @example quarter
+         * @example calendar_year
+         * @example marketing_year
+         */
         PeriodKind: string;
         /**
          * @description The financial periods asked for.
@@ -3339,64 +3953,85 @@ export interface components {
         PeriodTypeFilter: "annual" | "ttm" | "quarterly" | "ytd" | "instant" | "other" | "all";
         /**
          * @description The instant an answer is read as of, and which of its parts are read as of that instant or as of now. Members
-         *     that do not apply to a route are null.
+         *     that do not apply to the operation are null.
          */
         PointInTime: {
-            /** @description the instant answered; null: a current read */
-            known_at: string | null;
             /** @description each part of the answer and how it is read: `as_of_known_at` (as known at `known_at`) or `current` (as of now) */
             basis: {
                 [key: string]: components["schemas"]["KnownAtBasis"];
             };
-            /** @description the earliest `known_at` answerable; null when nothing is held */
-            since: string | null;
-            /** @description the earliest instant from which values are kept as they were known then */
-            recorded_since: string | null;
             /** @description whether the answer at `known_at` is complete for its history; null on a current read */
             complete: boolean | null;
             /** @description the observations' evidence kind under `known_at`, or `mixed` when kinds differ by period; each observation's `evidence` takes precedence. Null on a current read or when no observations are returned */
             evidence: components["schemas"]["PointInTimeEvidence"] | null;
             historical_vintages: components["schemas"]["HistoricalVintages"] | null;
+            /** @description the instant answered; null: a current read */
+            known_at: string | null;
+            /** @description the earliest instant from which values are kept as they were known then */
+            recorded_since: string | null;
             /** @description publication intervals for the concept, oldest first, with the point-in-time coverage of each; top-level `since` and `historical_vintages` describe this answer's publication only. Null when there is one publication interval */
             segments: components["schemas"]["PointInTimeSegment"][] | null;
+            /** @description the earliest `known_at` answerable; null when nothing is held */
+            since: string | null;
             /** @description filings that may or may not be known at `known_at`, because their acceptance time is uncertain */
             uncertain: components["schemas"]["UncertainAcceptance"][] | null;
         };
-        /** @description How a series' vintages are known. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        /**
+         * @description How a series' vintages are known. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example recorded
+         * @example published_vintage
+         * @example mixed
+         */
         PointInTimeEvidence: string;
         /**
          * @description A publication interval for the concept; `known_at` within it uses that publication's `since` and
          *     `historical_vintages`.
          */
         PointInTimeSegment: {
-            /** @description when this publication began serving the concept (null: from the start) */
-            started_at: string | null;
             /** @description when it stopped (exclusive; null: it serves the concept now) */
             ended_at: string | null;
-            /** @description the earliest `known_at` answerable; null when nothing is held */
-            since: string | null;
+            historical_vintages: components["schemas"]["HistoricalVintages"] | null;
             /** @description the earliest instant from which values are kept as they were known then */
             recorded_since: string | null;
-            historical_vintages: components["schemas"]["HistoricalVintages"] | null;
+            /** @description the earliest `known_at` answerable; null when nothing is held */
+            since: string | null;
+            /** @description when this publication began serving the concept (null: from the start) */
+            started_at: string | null;
         };
-        /** @description Which central bank rate it is. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        /**
+         * @description Which central bank rate it is. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example policy_rate
+         * @example effective_policy_rate
+         */
         PolicyRateKind: string;
-        /** @description A daily credit pool. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        /**
+         * @description A daily credit pool. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example data
+         * @example ai
+         */
         Pool: string;
         /** @description Who the view covers: every requested member is measured or missing. */
         Population: {
-            /** @description members the view asks for */
-            requested: number;
             /** @description members included in the view's figures */
             measured: number;
             /** @description the other members, with why, up to the view's page size; `missing_by_reason` counts all of them */
             missing: components["schemas"]["Missing"][];
             /** @description every member not measured, counted by reason */
             missing_by_reason: components["schemas"]["ReasonCount"][];
+            /** @description members the view asks for */
+            requested: number;
         };
-        /** @description For a value not listed: keep the item and show the value as it is. */
+        /**
+         * @description For a value not listed: keep the item and show the value as it is.
+         * @example not_available_yet
+         * @example temporarily_unavailable
+         */
         PopulationReason: string;
-        /** @description Whether prices are adjusted for splits and dividends. For a value not listed: show the value as it is, and do not combine, compare or convert the item as if it were on a period or basis you know. */
+        /**
+         * @description Whether prices are adjusted for splits and dividends. For a value not listed: show the value as it is, and do not combine, compare or convert the item as if it were on a period or basis you know.
+         * @example unadjusted
+         * @example split_dividend_adjusted
+         */
         PriceBasis: string;
         /**
          * @description Where the price lies relative to a moving average.
@@ -3404,10 +4039,17 @@ export interface components {
          */
         PricePosition: "above" | "below";
         PrincipalNotPermittedError: {
-            /** @description this credential cannot call this operation; use your own key */
-            code: string;
+            /**
+             * @description this credential cannot call this operation; use your own key
+             * @constant
+             */
+            code: "principal_not_permitted";
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
-        /** @description What a profile's market capitalization is based on. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        /**
+         * @description What a profile's market capitalization is based on. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example last_close_x_shares_outstanding
+         * @example stated
+         */
         ProfileMarketCapBasis: string;
         /**
          * @description A put or a call.
@@ -3415,6 +4057,11 @@ export interface components {
          */
         PutCall: "PUT" | "CALL";
         QuotaExhaustedError: {
+            /**
+             * @description a daily credit pool and your credit balance are spent: `pool` names it (`data` or `ai`), with `remaining` credits and `resets_at`, the next midnight UTC; the other pool may still have credits
+             * @constant
+             */
+            code: "quota_exhausted";
             /** @description the credit pool that ran out */
             pool: components["schemas"]["Pool"];
             /** @description the credits left in the spent pool */
@@ -3424,122 +4071,141 @@ export interface components {
              * @description when the pool resets, the next midnight UTC
              */
             resets_at: string;
-            /** @description a daily credit pool and your credit balance are spent: `pool` names it (`data` or `ai`), with `remaining` credits and `resets_at`, the next midnight UTC; the other pool may still have credits */
-            code: string;
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         /**
          * @description A quote and the time of its price. For `snapshot`, `price_time` is the trade time; for
          *     `last_close`, `session_date` identifies the completed session and `price_time` is null.
          */
         Quote: {
+            /** @description average daily volume over the last three months. Null for FX and crypto pairs. */
+            avg_volume: number | null;
+            /** @description the price's change from its reference; null when no reference is held. The reference is the previous close, with its session in `from_period`, or one as published, with `from_period` null; a crypto pair's is the price 24 hours earlier. On an ex-dividend date, `from_value` can be below `previous_close` */
+            change: components["schemas"]["Change"] | null;
+            /** @description a futures quote only: the contract it is from, such as `HEG27`; `change` compares the contract with its own previous close */
+            contract: string | null;
+            day: components["schemas"]["QuoteDay"] | null;
+            /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
+            field_states: {
+                [key: string]: components["schemas"]["FieldStateModel"];
+            };
             instrument: components["schemas"]["Instrument"];
-            /** @description `snapshot`: the latest quote observation; `last_close`: the newest completed session's close when no current quote observation is available (`field_states.snapshot` gives the reason); `exchange_quote`: a crypto pair's quote on its exchange */
-            quote_kind: components["schemas"]["QuoteKind"];
+            /** @description a security's market capitalization in whole units of its currency; `market_cap_basis` identifies price × `shares_outstanding` or a stated figure. Depositary receipts use receipt-equivalent shares; a stated figure may include all share classes without allocation. Stocks only. */
+            market_cap: number | null;
+            /** @description `price_x_shares_outstanding`: `price × shares_outstanding`, dated by `price_time`; `stated`: an independently stated figure that may include all share classes. The share count's as-of date is unknown. Stocks only. */
+            market_cap_basis: components["schemas"]["MarketCapBasis"] | null;
+            /** @description the price's session state: `regular`, `pre_market`, or `post_market` for its own session; `closed` for a previous session's price. Null for FX and crypto pairs, which trade around the clock without sessions. */
+            market_state: components["schemas"]["MarketState"] | null;
+            /** @description the change of the session `previous_close` is from, measured from the close of the session before it, lowered by the dividend on an ex-dividend date. Null when it cannot be computed, and for FX and crypto pairs */
+            previous_change: components["schemas"]["Change"] | null;
+            /** @description The previous session's close and its date, adjusted for splits only; `field_states.previous_close` is `split_adjusted` when a split's ex-date requires post-split terms. `/history` also adjusts for dividends, so align adjustment bases before comparing. For series and futures it is the last completed session's daily close, not an exchange settlement price; its bar in `/history` is `unsettled` until it is final. Null for FX and crypto pairs, which trade around the clock without sessions. */
+            previous_close: components["schemas"]["DatedValue"] | null;
             /** @description the last price, in the instrument's currency and price scale */
             price: number | null;
             /** @description `unadjusted`: as traded; `split_dividend_adjusted`: a security's close adjusted for splits and dividends, on the same basis as `/history` */
             price_basis: components["schemas"]["PriceBasis"] | null;
             /** @description the price's timestamp (UTC). Null for a last close, which has a session date, not a time. */
             price_time: string | null;
-            /** @description true when an update is overdue, false when it is current; null when it is not judged */
-            stale: boolean | null;
+            /** @description `snapshot`: the latest quote observation; `last_close`: the newest completed session's close when no current quote observation is available (`field_states.snapshot` gives the reason); `exchange_quote`: a crypto pair's quote on its exchange */
+            quote_kind: components["schemas"]["QuoteKind"];
+            range_52w: components["schemas"]["Range52w"] | null;
             /** @description the price's trading session: the close's session for `last_close`, or `day.date` for `snapshot`. Null for FX and crypto pairs, which trade around the clock without sessions. */
             session_date: string | null;
-            day: components["schemas"]["QuoteDay"] | null;
-            /** @description The previous session's close and its date, adjusted for splits only; `field_states.previous_close` is `split_adjusted` when a split's ex-date requires post-split terms. `/history` also adjusts for dividends, so align adjustment bases before comparing. For series and futures it is the last completed session's daily close, not an exchange settlement price; its bar in `/history` is `unsettled` until it is final. Null for FX and crypto pairs, which trade around the clock without sessions. */
-            previous_close: components["schemas"]["DatedValue"] | null;
-            /** @description the price's change from its reference (`basis`): `to_value` is `price`, and `absolute` the exact difference of the two served numbers; null when no reference is held */
-            change: components["schemas"]["Change"] | null;
-            range_52w: components["schemas"]["Range52w"] | null;
-            /** @description the price's session state: `regular`, `pre_market`, or `post_market` for its own session; `closed` for a previous session's price. Null for FX and crypto pairs, which trade around the clock without sessions. */
-            market_state: components["schemas"]["MarketState"] | null;
-            /** @description a security's market capitalization in whole units of its currency; `market_cap_basis` identifies price × `shares_outstanding` or a stated figure. Depositary receipts use receipt-equivalent shares; a stated figure may include all share classes without allocation. Stocks only. */
-            market_cap: number | null;
-            /** @description `price_x_shares_outstanding`: `price × shares_outstanding`, dated by `price_time`; `stated`: an independently stated figure that may include all share classes. The share count's as-of date is unknown. Stocks only. */
-            market_cap_basis: components["schemas"]["MarketCapBasis"] | null;
             /** @description the share count in units of the quoted security (receipt-equivalent shares for depositary receipts); its as-of date is unknown. Securities only. */
             shares_outstanding: number | null;
-            /** @description average daily volume over the last three months. Null for FX and crypto pairs. */
-            avg_volume: number | null;
-            /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
-            field_states: {
-                [key: string]: components["schemas"]["FieldStateModel"];
-            };
+            /** @description true when an update is overdue, false when it is current; null when it is not judged */
+            stale: boolean | null;
+            /** @description the IANA time zone of the instrument's sessions: its exchange's, such as `America/New_York` for a US listing or `America/Chicago` for a CME or CBOT future; `Europe/London` for an FX pair and `UTC` for a crypto pair. `price_time` stays in UTC */
+            timezone: string;
         };
         QuoteDay: {
-            /** @description `session`: the trading session the snapshot belongs to; `rolling_24h`: the last 24 hours (a crypto pair) */
-            kind: components["schemas"]["QuoteDayKind"];
             /** @description the session date (YYYY-MM-DD); futures use the New York trade date, which advances at 18:00 New York time. Null for FX and crypto pairs, which trade around the clock without sessions. */
             date: string | null;
-            /** @description the day's opening price */
-            open: number | null;
             /** @description the day's highest price so far */
             high: number | null;
+            /** @description `session`: the trading session the snapshot belongs to; `rolling_24h`: the last 24 hours (a crypto pair) */
+            kind: components["schemas"]["QuoteDayKind"];
             /** @description the day's lowest price so far */
             low: number | null;
-            /** @description traded volume in units of the instrument (a crypto pair: the base asset). Null for FX pairs, which have no traded volume. */
-            volume: number | null;
+            /** @description the day's opening price */
+            open: number | null;
             /** @description traded value in the quote currency. Crypto pairs only. */
             turnover: number | null;
+            /** @description traded volume in units of the instrument (a crypto pair: the base asset). Null for FX pairs, which have no traded volume. */
+            volume: number | null;
         };
-        /** @description The window a quote's day figures cover. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        /**
+         * @description The window a quote's day figures cover. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example session
+         * @example rolling_24h
+         */
         QuoteDayKind: string;
-        /** @description What a quote's price is. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        /**
+         * @description What a quote's price is. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example snapshot
+         * @example last_close
+         * @example exchange_quote
+         */
         QuoteKind: string;
         /** @description A quote in a list of quotes: its instrument key, and the view's own name for it where the view names one. */
         QuoteRow: {
-            instrument: components["schemas"]["Instrument"];
-            /** @description `snapshot`: the latest quote observation; `last_close`: the newest completed session's close when no current quote observation is available (`field_states.snapshot` gives the reason); `exchange_quote`: a crypto pair's quote on its exchange */
-            quote_kind: components["schemas"]["QuoteKind"];
-            /** @description the last price, in the instrument's currency and price scale */
-            price: number | null;
-            /** @description `unadjusted`: as traded; `split_dividend_adjusted`: a security's close adjusted for splits and dividends, on the same basis as `/history` */
-            price_basis: components["schemas"]["PriceBasis"] | null;
-            /** @description the price's timestamp (UTC). Null for a last close, which has a session date, not a time. */
-            price_time: string | null;
-            /** @description true when an update is overdue, false when it is current; null when it is not judged */
-            stale: boolean | null;
-            /** @description the price's trading session: the close's session for `last_close`, or `day.date` for `snapshot`. Null for FX and crypto pairs, which trade around the clock without sessions. */
-            session_date: string | null;
-            day: components["schemas"]["QuoteDay"] | null;
-            /** @description The previous session's close and its date, adjusted for splits only; `field_states.previous_close` is `split_adjusted` when a split's ex-date requires post-split terms. `/history` also adjusts for dividends, so align adjustment bases before comparing. For series and futures it is the last completed session's daily close, not an exchange settlement price; its bar in `/history` is `unsettled` until it is final. Null for FX and crypto pairs, which trade around the clock without sessions. */
-            previous_close: components["schemas"]["DatedValue"] | null;
-            /** @description the price's change from its reference (`basis`): `to_value` is `price`, and `absolute` the exact difference of the two served numbers; null when no reference is held */
-            change: components["schemas"]["Change"] | null;
-            range_52w: components["schemas"]["Range52w"] | null;
-            /** @description the price's session state: `regular`, `pre_market`, or `post_market` for its own session; `closed` for a previous session's price. Null for FX and crypto pairs, which trade around the clock without sessions. */
-            market_state: components["schemas"]["MarketState"] | null;
-            /** @description a security's market capitalization in whole units of its currency; `market_cap_basis` identifies price × `shares_outstanding` or a stated figure. Depositary receipts use receipt-equivalent shares; a stated figure may include all share classes without allocation. Stocks only. */
-            market_cap: number | null;
-            /** @description `price_x_shares_outstanding`: `price × shares_outstanding`, dated by `price_time`; `stated`: an independently stated figure that may include all share classes. The share count's as-of date is unknown. Stocks only. */
-            market_cap_basis: components["schemas"]["MarketCapBasis"] | null;
-            /** @description the share count in units of the quoted security (receipt-equivalent shares for depositary receipts); its as-of date is unknown. Securities only. */
-            shares_outstanding: number | null;
             /** @description average daily volume over the last three months. Null for FX and crypto pairs. */
             avg_volume: number | null;
+            /** @description the price's change from its reference; null when no reference is held. The reference is the previous close, with its session in `from_period`, or one as published, with `from_period` null; a crypto pair's is the price 24 hours earlier. On an ex-dividend date, `from_value` can be below `previous_close` */
+            change: components["schemas"]["Change"] | null;
+            /** @description a futures quote only: the contract it is from, such as `HEG27`; `change` compares the contract with its own previous close */
+            contract: string | null;
+            day: components["schemas"]["QuoteDay"] | null;
             /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
             field_states: {
                 [key: string]: components["schemas"]["FieldStateModel"];
             };
+            instrument: components["schemas"]["Instrument"];
             /** @description the instrument key (on a batch, as sent) */
             key: string;
             /** @description the view's own name for the member, e.g. `us_10y_yield`; null when the view names members by key */
             label: string | null;
+            /** @description a security's market capitalization in whole units of its currency; `market_cap_basis` identifies price × `shares_outstanding` or a stated figure. Depositary receipts use receipt-equivalent shares; a stated figure may include all share classes without allocation. Stocks only. */
+            market_cap: number | null;
+            /** @description `price_x_shares_outstanding`: `price × shares_outstanding`, dated by `price_time`; `stated`: an independently stated figure that may include all share classes. The share count's as-of date is unknown. Stocks only. */
+            market_cap_basis: components["schemas"]["MarketCapBasis"] | null;
+            /** @description the price's session state: `regular`, `pre_market`, or `post_market` for its own session; `closed` for a previous session's price. Null for FX and crypto pairs, which trade around the clock without sessions. */
+            market_state: components["schemas"]["MarketState"] | null;
+            /** @description the change of the session `previous_close` is from, measured from the close of the session before it, lowered by the dividend on an ex-dividend date. Null when it cannot be computed, and for FX and crypto pairs */
+            previous_change: components["schemas"]["Change"] | null;
+            /** @description The previous session's close and its date, adjusted for splits only; `field_states.previous_close` is `split_adjusted` when a split's ex-date requires post-split terms. `/history` also adjusts for dividends, so align adjustment bases before comparing. For series and futures it is the last completed session's daily close, not an exchange settlement price; its bar in `/history` is `unsettled` until it is final. Null for FX and crypto pairs, which trade around the clock without sessions. */
+            previous_close: components["schemas"]["DatedValue"] | null;
+            /** @description the last price, in the instrument's currency and price scale */
+            price: number | null;
+            /** @description `unadjusted`: as traded; `split_dividend_adjusted`: a security's close adjusted for splits and dividends, on the same basis as `/history` */
+            price_basis: components["schemas"]["PriceBasis"] | null;
+            /** @description the price's timestamp (UTC). Null for a last close, which has a session date, not a time. */
+            price_time: string | null;
+            /** @description `snapshot`: the latest quote observation; `last_close`: the newest completed session's close when no current quote observation is available (`field_states.snapshot` gives the reason); `exchange_quote`: a crypto pair's quote on its exchange */
+            quote_kind: components["schemas"]["QuoteKind"];
+            range_52w: components["schemas"]["Range52w"] | null;
+            /** @description the price's trading session: the close's session for `last_close`, or `day.date` for `snapshot`. Null for FX and crypto pairs, which trade around the clock without sessions. */
+            session_date: string | null;
+            /** @description the share count in units of the quoted security (receipt-equivalent shares for depositary receipts); its as-of date is unknown. Securities only. */
+            shares_outstanding: number | null;
+            /** @description true when an update is overdue, false when it is current; null when it is not judged */
+            stale: boolean | null;
+            /** @description the IANA time zone of the instrument's sessions: its exchange's, such as `America/New_York` for a US listing or `America/Chicago` for a CME or CBOT future; `Europe/London` for an FX pair and `UTC` for a crypto pair. `price_time` stays in UTC */
+            timezone: string;
         };
         /** @description Quotes and per-instrument errors, in the order the keys were sent. */
         QuotesBatchResponse: {
+            /** @description the quote of every key that has one */
+            data: components["schemas"]["QuoteRow"][];
+            /** @description why each other key has none */
+            errors: components["schemas"]["BatchError"][];
+            /** @description the cursor for the next page; null at the end of the list */
+            next_cursor: string | null;
             /**
              * @description the object's type, constant for a schema (`list` for a page)
              * @default list
              * @constant
              */
             object: "list";
-            /** @description the cursor for the next page; null at the end of the list */
-            next_cursor: string | null;
-            /** @description the quote of every key that has one */
-            data: components["schemas"]["QuoteRow"][];
-            /** @description why each other key has none */
-            errors: components["schemas"]["BatchError"][];
         };
         QuotesRequest: {
             /** @description up to 50 instrument keys: security:{SYMBOL}, fx:{BASEQUOTE}, crypto:{BASE-QUOTE}, series:{series_key} (a bar series), future:{MIC}:{ROOT}/continuous; more are refused */
@@ -3552,27 +4218,62 @@ export interface components {
             low: number | null;
         };
         RangeNotSatisfiableError: {
-            /** @description the `Range` is not one range starting below the size */
-            code: string;
+            /**
+             * @description the `Range` is not one range starting below the size
+             * @constant
+             */
+            code: "range_not_satisfiable";
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         RateLimitExceededError: {
-            /** @description the per-minute rate limit, or the hourly limit on invitation code attempts, is exceeded; retry at `X-RateLimit-Reset` */
-            code: string;
+            /**
+             * @description the per-minute rate limit, or the hourly limit on invitation code attempts, is exceeded; retry at `X-RateLimit-Reset`
+             * @constant
+             */
+            code: "rate_limit_exceeded";
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
-        /** @description Why a value is null or carries a limit (Values and data quality lists each). For a value not listed: keep the item and show the value as it is. */
+        /**
+         * @description Why a value is null or carries a limit (Values and data quality lists each). For a value not listed: keep the item and show the value as it is.
+         * @example acceptance_time_uncertain
+         * @example cancelled
+         * @example content_withdrawn
+         * @example earlier_registrant_unconfirmed
+         * @example incomplete
+         * @example insufficient_history
+         * @example newest_report_pending
+         * @example no_longer_published
+         * @example no_two_sided_quote
+         * @example no_volatility_fits
+         * @example none_in_period
+         * @example not_assessed
+         * @example not_available_yet
+         * @example not_in_this_quote
+         * @example not_known_at
+         * @example not_matched
+         * @example not_offered
+         * @example possibly_incomplete
+         * @example provisional
+         * @example split_adjusted
+         * @example temporarily_unavailable
+         */
         Reason: string;
         ReasonCount: {
-            /** @description the reason */
-            reason: components["schemas"]["Reason"] | null;
             /** @description how many members are missing for it */
             count: number;
+            /** @description the reason */
+            reason: components["schemas"]["Reason"] | null;
         };
         /**
          * @description A rating on a five-point scale, from strong buy to strong sell.
          * @enum {string}
          */
         Recommendation: "strong_buy" | "buy" | "hold" | "sell" | "strong_sell";
-        /** @description A security's reference dataset. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        /**
+         * @description A security's reference dataset. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example profile
+         * @example analyst
+         * @example earnings
+         * @example dividends
+         */
         ReferenceDataset: string;
         /**
          * @description An SEC registrant for the instrument's issuer, in ascending CIK order; each co-registrant or additional CIK
@@ -3581,9 +4282,9 @@ export interface components {
         RegistrantCoverage: {
             /** @description the registrant's SEC Central Index Key, ten digits with leading zeros */
             cik: string;
-            /** @description true: the data is complete and current; false: some records are or may be missing (`complete_reason`); null when no current data can be served (`complete_reason` says so; what is held is still returned), and null, with `complete_reason` null, when none is published for the registrant */
+            /** @description true: the data is complete and current; false: some records are or may be missing (`complete_reason`); null when no current data can be served (`complete_reason` says so; what is held is still returned), and null, with `complete_reason` null, when none is published for the registrant. `true` does not mean that every earlier registrant has been found */
             complete: boolean | null;
-            /** @description `possibly_incomplete`: the newest records may be missing; `not_available_yet`: none is available yet; `temporarily_unavailable`: no current data can be served, and what is held is returned. Null when `complete` is true, and null, with `complete` null, when none is published for the registrant */
+            /** @description `possibly_incomplete`: the newest records may be missing; `not_available_yet`: none is available yet; `temporarily_unavailable`: no current data can be served, and what is held is returned; `earlier_registrant_unconfirmed`: an earlier registrant may exist and is not confirmed, so earlier records may be missing. One reason is given; `earlier_registrant_unconfirmed` only when no other applies. Null when `complete` is true, and null, with `complete` null, when none is published for the registrant */
             complete_reason: components["schemas"]["CoverageReason"] | null;
             /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
             field_states: {
@@ -3591,33 +4292,53 @@ export interface components {
             };
             /** @description the earliest available date for this registrant at `known_at`, independent of request filters: earliest fact period start on `/financials`, or UTC date of the first accepted filing on `/filings` */
             history_from: string | null;
+            /** @description when SEC published the returned data; `complete` does not describe its age */
+            published_at: string | null;
             /** @description the latest available date for this registrant at `known_at`, independent of request filters: latest fact period end on `/financials`, potentially a cover-page date after the statement period, or UTC date of the last accepted filing on `/filings` */
             through: string | null;
-            /** @description the SEC publication timestamp for the returned data: the earlier filing-index or XBRL publication on `/financials`, or filing-index publication on `/filings`. `complete: true` means agreement with that publication, whose age is independent of `complete` */
-            published_at: string | null;
         };
-        /** @description Which reports are asked for: annual or quarterly. For a value not listed: show the value as it is, and do not combine, compare or convert the item as if it were on a period or basis you know. */
+        /**
+         * @description Which reports are asked for: annual or quarterly. For a value not listed: show the value as it is, and do not combine, compare or convert the item as if it were on a period or basis you know.
+         * @example annual
+         * @example quarterly
+         */
         ReportingPeriodType: string;
         RequestTooLargeError: {
-            /** @description the request body is too large */
-            code: string;
+            /**
+             * @description the request body is too large
+             * @constant
+             */
+            code: "request_too_large";
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         /** @description What the report saw of an input with a counted population (news stories, Form 4 transactions). */
         ResearchCoverage: {
-            /** @description The window the items are drawn from, in days before the cutoff. */
-            window_days: number | null;
             /** @description Items about the security in the window. */
             items: number | null;
             /** @description Items the report read; the rest of `items` were not read. */
             read: number | null;
+            /** @description The window the items are drawn from, in days before the cutoff. */
+            window_days: number | null;
         };
         ResearchEvidence: {
-            /** @description The news articles the report was written from (`GET /v1/news/{article_id}`). One story can contribute several articles, so this list can be longer than the news input's `read`. */
+            /** @description The ids of `articles`, in the same order (`GET /v1/news/{article_id}`). */
             article_ids: string[];
+            /** @description The news articles the report was written from, or the most recent of them with `articles_limit`. A withdrawn article keeps its `id`, with its other fields null (`field_states`). */
+            articles: components["schemas"]["CitedArticle"][];
+            /** @description How many articles the report was written from. It can be higher than the news input's `read`, which counts stories. */
+            articles_total: number;
             /** @description The revision of the thesis the report cites; null when it cites none. */
             thesis_revision: string | null;
         };
-        /** @description An input to a research report. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        /**
+         * @description An input to a research report. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example financials
+         * @example filings
+         * @example technicals
+         * @example macro
+         * @example news
+         * @example analyst
+         * @example insider
+         */
         ResearchInput: string;
         /** @description `event: inputs` in the stream, and `inputs` on both reports: what the report was written from. */
         ResearchInputs: {
@@ -3628,38 +4349,36 @@ export interface components {
         };
         /** @description What the report saw of the security's Form 4 transactions. */
         ResearchInsiderCoverage: {
-            /** @description The window the items are drawn from, in days before the cutoff. */
-            window_days: number | null;
-            /** @description Items about the security in the window. */
-            items: number | null;
-            /** @description Items the report read; the rest of `items` were not read. */
-            read: number | null;
             /** @description Every item recorded after this instant is available; earlier coverage is partial, with the missing items counted in `not_yet_served`. Null when complete or not applicable. */
             complete_after_at: string | null;
+            /** @description Items about the security in the window. */
+            items: number | null;
             /** @description Items published in the window that are not available yet. */
             not_yet_served: number | null;
+            /** @description Items the report read; the rest of `items` were not read. */
+            read: number | null;
+            /** @description The window the items are drawn from, in days before the cutoff. */
+            window_days: number | null;
         };
         ResearchMethod: {
             /** @description The public model id that wrote the report. */
             model: string;
-            /** @description An opaque id (64 hex characters). Two reports with the same `input_id` were written from the same input and configuration. */
-            input_id: string | null;
         };
         ResearchSource: {
-            /** @description The input (`financials`, `filings`, `technicals`, `macro`, `news`, `analyst`, `insider`). */
-            key: components["schemas"]["ResearchInput"];
-            /** @description `read`: input available to the report; `absent`: no input available; `failed`: input could not be read */
-            state: components["schemas"]["SourceRead"];
             /** @description What the input covered, when stated: a date for `technicals` (the last session of the price history read), an instant for every other input. */
             as_of: string | null;
             /** @description What the report saw of the input's items; null for inputs without a counted population. */
             coverage: components["schemas"]["ResearchInsiderCoverage"] | components["schemas"]["ResearchCoverage"] | null;
+            /** @description The input (`financials`, `filings`, `technicals`, `macro`, `news`, `analyst`, `insider`). */
+            key: components["schemas"]["ResearchInput"];
+            /** @description `read`: input available to the report; `absent`: no input available; `failed`: input could not be read */
+            state: components["schemas"]["SourceRead"];
         };
         ResearchThesis: {
-            /** @description the thesis' `revision` as `GET /v1/securities/{symbol}/thesis` serves it; null when the report read no thesis */
-            revision: string | null;
             /** @description when that thesis was written; read it with `?known_at=` set to this instant */
             generated_at: string | null;
+            /** @description the thesis' `revision` as `GET /v1/securities/{symbol}/thesis` serves it; null when the report read no thesis */
+            revision: string | null;
         };
         /**
          * @description `later`: the same request can succeed later; `never`: asking again does not change the answer; `change_request`: a different request can succeed, and the message or the reason's action names it
@@ -3671,44 +4390,57 @@ export interface components {
          * @enum {string}
          */
         RevisionKind: "revision" | "restatement";
+        RevisionMismatchError: {
+            /**
+             * @description the resource has changed since the revision in `if_match`; read it again, then repeat the change with its current `revision`
+             * @constant
+             */
+            code: "revision_mismatch";
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         RotationSector: {
+            /** @description average daily volume over the last three months. Null for FX and crypto pairs. */
+            avg_volume: number | null;
+            /** @description the price's change from its reference; null when no reference is held. The reference is the previous close, with its session in `from_period`, or one as published, with `from_period` null; a crypto pair's is the price 24 hours earlier. On an ex-dividend date, `from_value` can be below `previous_close` */
+            change: components["schemas"]["Change"] | null;
+            /** @description a futures quote only: the contract it is from, such as `HEG27`; `change` compares the contract with its own previous close */
+            contract: string | null;
+            day: components["schemas"]["QuoteDay"] | null;
+            /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
+            field_states: {
+                [key: string]: components["schemas"]["FieldStateModel"];
+            };
             instrument: components["schemas"]["Instrument"];
-            /** @description `snapshot`: the latest quote observation; `last_close`: the newest completed session's close when no current quote observation is available (`field_states.snapshot` gives the reason); `exchange_quote`: a crypto pair's quote on its exchange */
-            quote_kind: components["schemas"]["QuoteKind"];
+            /** @description a security's market capitalization in whole units of its currency; `market_cap_basis` identifies price × `shares_outstanding` or a stated figure. Depositary receipts use receipt-equivalent shares; a stated figure may include all share classes without allocation. Stocks only. */
+            market_cap: number | null;
+            /** @description `price_x_shares_outstanding`: `price × shares_outstanding`, dated by `price_time`; `stated`: an independently stated figure that may include all share classes. The share count's as-of date is unknown. Stocks only. */
+            market_cap_basis: components["schemas"]["MarketCapBasis"] | null;
+            /** @description the price's session state: `regular`, `pre_market`, or `post_market` for its own session; `closed` for a previous session's price. Null for FX and crypto pairs, which trade around the clock without sessions. */
+            market_state: components["schemas"]["MarketState"] | null;
+            /** @description the change of the session `previous_close` is from, measured from the close of the session before it, lowered by the dividend on an ex-dividend date. Null when it cannot be computed, and for FX and crypto pairs */
+            previous_change: components["schemas"]["Change"] | null;
+            /** @description The previous session's close and its date, adjusted for splits only; `field_states.previous_close` is `split_adjusted` when a split's ex-date requires post-split terms. `/history` also adjusts for dividends, so align adjustment bases before comparing. For series and futures it is the last completed session's daily close, not an exchange settlement price; its bar in `/history` is `unsettled` until it is final. Null for FX and crypto pairs, which trade around the clock without sessions. */
+            previous_close: components["schemas"]["DatedValue"] | null;
             /** @description the last price, in the instrument's currency and price scale */
             price: number | null;
             /** @description `unadjusted`: as traded; `split_dividend_adjusted`: a security's close adjusted for splits and dividends, on the same basis as `/history` */
             price_basis: components["schemas"]["PriceBasis"] | null;
             /** @description the price's timestamp (UTC). Null for a last close, which has a session date, not a time. */
             price_time: string | null;
-            /** @description true when an update is overdue, false when it is current; null when it is not judged */
-            stale: boolean | null;
-            /** @description the price's trading session: the close's session for `last_close`, or `day.date` for `snapshot`. Null for FX and crypto pairs, which trade around the clock without sessions. */
-            session_date: string | null;
-            day: components["schemas"]["QuoteDay"] | null;
-            /** @description The previous session's close and its date, adjusted for splits only; `field_states.previous_close` is `split_adjusted` when a split's ex-date requires post-split terms. `/history` also adjusts for dividends, so align adjustment bases before comparing. For series and futures it is the last completed session's daily close, not an exchange settlement price; its bar in `/history` is `unsettled` until it is final. Null for FX and crypto pairs, which trade around the clock without sessions. */
-            previous_close: components["schemas"]["DatedValue"] | null;
-            /** @description the price's change from its reference (`basis`): `to_value` is `price`, and `absolute` the exact difference of the two served numbers; null when no reference is held */
-            change: components["schemas"]["Change"] | null;
+            /** @description `snapshot`: the latest quote observation; `last_close`: the newest completed session's close when no current quote observation is available (`field_states.snapshot` gives the reason); `exchange_quote`: a crypto pair's quote on its exchange */
+            quote_kind: components["schemas"]["QuoteKind"];
             range_52w: components["schemas"]["Range52w"] | null;
-            /** @description the price's session state: `regular`, `pre_market`, or `post_market` for its own session; `closed` for a previous session's price. Null for FX and crypto pairs, which trade around the clock without sessions. */
-            market_state: components["schemas"]["MarketState"] | null;
-            /** @description a security's market capitalization in whole units of its currency; `market_cap_basis` identifies price × `shares_outstanding` or a stated figure. Depositary receipts use receipt-equivalent shares; a stated figure may include all share classes without allocation. Stocks only. */
-            market_cap: number | null;
-            /** @description `price_x_shares_outstanding`: `price × shares_outstanding`, dated by `price_time`; `stated`: an independently stated figure that may include all share classes. The share count's as-of date is unknown. Stocks only. */
-            market_cap_basis: components["schemas"]["MarketCapBasis"] | null;
-            /** @description the share count in units of the quoted security (receipt-equivalent shares for depositary receipts); its as-of date is unknown. Securities only. */
-            shares_outstanding: number | null;
-            /** @description average daily volume over the last three months. Null for FX and crypto pairs. */
-            avg_volume: number | null;
-            /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
-            field_states: {
-                [key: string]: components["schemas"]["FieldStateModel"];
-            };
             /** @description the sector this ETF represents, using a key from `GET /v1/taxonomy/gics/sectors`; identifies the fund's exposure */
             sector_key: components["schemas"]["SectorKey"];
+            /** @description the price's trading session: the close's session for `last_close`, or `day.date` for `snapshot`. Null for FX and crypto pairs, which trade around the clock without sessions. */
+            session_date: string | null;
+            /** @description the share count in units of the quoted security (receipt-equivalent shares for depositary receipts); its as-of date is unknown. Securities only. */
+            shares_outstanding: number | null;
             /** @description `leading`: one of the top 3; `lagging`: one of the bottom 3 that is not leading; null between them */
             side: components["schemas"]["RotationSide"] | null;
+            /** @description true when an update is overdue, false when it is current; null when it is not judged */
+            stale: boolean | null;
+            /** @description the IANA time zone of the instrument's sessions: its exchange's, such as `America/New_York` for a US listing or `America/Chicago` for a CME or CBOT future; `Europe/London` for an FX pair and `UTC` for a crypto pair. `price_time` stays in UTC */
+            timezone: string;
         };
         /**
          * @description Whether a ranked sector leads or lags.
@@ -3720,27 +4452,15 @@ export interface components {
          * @enum {string}
          */
         RotationSignal: "risk_on" | "risk_off" | "neutral";
-        /** @description One step of `via`: the successor registrant, its predecessor, and the confirmed effective date E. */
-        Seam: {
-            /** @description the successor registrant's SEC Central Index Key, ten digits with leading zeros */
-            successor_cik: string;
-            /** @description the predecessor registrant's SEC Central Index Key, ten digits with leading zeros */
-            predecessor_cik: string;
-            /**
-             * Format: date
-             * @description the date the succession took effect (YYYY-MM-DD)
-             */
-            effective_date: string;
-        };
         SearchFreshness: {
-            /** @description the newest instant the data covers (UTC) */
-            through: string | null;
             /** @description why a member of this block is null */
             field_states: {
                 [key: string]: components["schemas"]["FieldStateModel"];
             };
             /** @description articles available through this time are searchable; newer articles may not yet appear in search (UTC) */
             searchable_through: string | null;
+            /** @description the newest instant the data covers (UTC) */
+            through: string | null;
         };
         SearchResult: {
             article: components["schemas"]["Article"];
@@ -3749,27 +4469,32 @@ export interface components {
             /** @description the story the article belongs to (near-duplicate articles across publishers); one result per story is returned. Null when the article is in no multi-article story */
             story_id: string | null;
         };
-        /** @description Whether a series is seasonally adjusted. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        /**
+         * @description Whether a series is seasonally adjusted. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example sa
+         * @example nsa
+         * @example not_applicable
+         */
         SeasonalAdjustment: string;
         /**
          * @description An assertion excluded from the returned value: a side of the unresolved conflict, or one impossible for the
          *     item (its value null).
          */
         SecAssertion: {
-            /** @description the filed value; null with `field_states.value` when it is not used */
-            value: number | null;
-            /** @description the filing's SEC accession number (`0000320193-26-000006`) */
-            accession: string;
-            /** @description the SEC form type as filed (`10-K`, `10-Q/A`, `4`) */
-            form: string;
-            /** @description the registrant's SEC Central Index Key, ten digits with leading zeros */
-            cik: string;
             /** @description when the SEC accepted the filing (UTC) */
             accepted_at: string | null;
+            /** @description the filing's SEC accession number (`0000320193-26-000006`) */
+            accession: string;
+            /** @description the registrant's SEC Central Index Key, ten digits with leading zeros */
+            cik: string;
             /** @description `field_states.accepted_at` is `acceptance_time_uncertain` when the time can differ from the actual acceptance by up to a few hours; `known_at` uses the returned time (empty when there is none) */
             field_states: {
                 [key: string]: components["schemas"]["FieldStateModel"];
             };
+            /** @description the SEC form type as filed (`10-K`, `10-Q/A`, `4`) */
+            form: string;
+            /** @description the filed value; null with `field_states.value` when it is not used */
+            value: number | null;
         };
         /**
          * @description An assertion known at `known_at`, returned oldest first under `assertions=all`, with its relation: `first` is
@@ -3778,197 +4503,167 @@ export interface components {
          *     value.
          */
         SecAssertionRelation: {
-            /** @description the filed value; null with `field_states.value` when it is not used */
-            value: number | null;
-            /** @description the filing's SEC accession number (`0000320193-26-000006`) */
-            accession: string;
-            /** @description the SEC form type as filed (`10-K`, `10-Q/A`, `4`) */
-            form: string;
-            /** @description the registrant's SEC Central Index Key, ten digits with leading zeros */
-            cik: string;
             /** @description when the SEC accepted the filing (UTC) */
             accepted_at: string | null;
+            /** @description the filing's SEC accession number (`0000320193-26-000006`) */
+            accession: string;
+            /** @description the registrant's SEC Central Index Key, ten digits with leading zeros */
+            cik: string;
             /** @description `field_states.accepted_at` is `acceptance_time_uncertain` when the time can differ from the actual acceptance by up to a few hours; `known_at` uses the returned time (empty when there is none) */
             field_states: {
                 [key: string]: components["schemas"]["FieldStateModel"];
             };
+            /** @description the SEC form type as filed (`10-K`, `10-Q/A`, `4`) */
+            form: string;
             /** @description how this assertion relates to the earlier ones for the same period */
             relation: components["schemas"]["AssertionRelation"];
+            /** @description the filed value; null with `field_states.value` when it is not used */
+            value: number | null;
         };
         /**
          * @description A financial concept and its values. Every value covers the whole registrant; per-share values and share counts
          *     may refer to another share class, such as Berkshire Hathaway's Class A equivalent for BRK.B.
          */
         SecConcept: {
-            /** @description the concept, `taxonomy:Name` */
-            key: string;
-            /** @description the concept's standard label */
-            name: string;
-            /** @description the latest period end or as-of date for this concept at `known_at`, independent of `period_type` and `limit` (a cover-page count may postdate the statements). `field_states.last_period_end` is `no_longer_published` when the registrant's newer reports omit the concept: the value is history, not current */
-            last_period_end: string | null;
-            /** @description the values, newest period first. Under `period_type=quarterly`, when a filer reports a line year to date only, its missing quarters are null, not zero */
-            values: components["schemas"]["SecValue"][];
-            /** @description values not served because the acceptance time of their filing is uncertain: each names its period, filing, and filer */
-            values_not_served: components["schemas"]["SecHeld"][];
             /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
             field_states: {
                 [key: string]: components["schemas"]["FieldStateModel"];
             };
-            /** @description under `period_type=annual` or `quarterly`, balance-sheet dates later than the newest returned value that no periodic filing identifies as a fiscal period end; returned values stop before these dates. Null when there are none */
-            instants_unplaced: string[] | null;
+            /** @description the concept, `taxonomy:Name` */
+            key: string;
+            /** @description the latest period end or as-of date for this concept at `known_at`, independent of `period_type` and `limit` (a cover-page count may postdate the statements). `field_states.last_period_end` is `no_longer_published` when the registrant's newer reports omit the concept: the value is history, not current */
+            last_period_end: string | null;
+            /** @description the concept's standard label */
+            name: string;
+            /** @description the values, newest period first. Under `period_type=quarterly`, when a filer reports a line year to date only, its missing quarters are null, not zero */
+            values: components["schemas"]["SecValue"][];
         };
         SecFilingRow: {
-            /** @description the successions from the current registrant to the filer; empty for the current registrant's own, null under `view=strict` */
-            via: components["schemas"]["Seam"][] | null;
-            /** @description the filing's SEC accession number (`0000320193-26-000006`) */
-            accession: string;
-            /** @description the SEC form type as filed (`10-K`, `10-Q/A`, `4`) */
-            form: string;
-            /** @description the filing date the SEC records (YYYY-MM-DD) */
-            filed: string | null;
             /** @description when the SEC accepted the filing (UTC) */
             accepted_at: string | null;
-            /** @description the period-end date the filing reports on (YYYY-MM-DD); null for a form with no report period */
-            report_date: string | null;
+            /** @description the filing's SEC accession number (`0000320193-26-000006`) */
+            accession: string;
             /** @description the registrant's SEC Central Index Key, ten digits with leading zeros */
             cik: string;
-            /** @description the filing's document on sec.gov */
-            url: string;
-            /** @description an 8-K-family filing's item numbers as SEC's index lists them (a filing reporting items 2.02 and 9.01 lists both); item 4.02 is a non-reliance disclosure. 8-K filings only. */
-            items: string[] | null;
             /** @description `field_states.accepted_at` is `acceptance_time_uncertain` when the time can differ from the actual acceptance by up to a few hours; `known_at` uses the returned time */
             field_states: {
                 [key: string]: components["schemas"]["FieldStateModel"];
             };
-            /** @description the filing's sections with text, by name, for a 10-K or 10-Q family filing (`business` is the business description, `mdna` the management's discussion and analysis, `risk_factors` the risk factors, `market_risk` the market-risk disclosures, `financial_statements` the financial statements); read one with `/filings/{accession}/sections/{section}`. Empty for other forms */
-            sections: components["schemas"]["FilingSectionState"][];
-        };
-        SecFilingsResponse: {
-            /**
-             * @description the object's type, constant for a schema (`list` for a page)
-             * @default list
-             * @constant
-             */
-            object: "list";
-            /** @description the cursor for the next page; null at the end of the list */
-            next_cursor: string | null;
-            /** @description the requested instrument */
-            instrument: components["schemas"]["Instrument"];
-            point_in_time: components["schemas"]["PointInTime"];
-            /** @description the view used for this answer */
-            view: components["schemas"]["FinancialsView"];
-            /** @description the SEC registrant(s) answering for the instrument's issuer at `known_at`, each with its coverage, in ascending CIK order */
-            registrants: components["schemas"]["RegistrantCoverage"][];
-            continuity_coverage: components["schemas"]["ContinuityCoverage"];
-            lineage: components["schemas"]["Lineage"];
-            /** @description the page's rows, in the list's order */
-            data: components["schemas"]["SecFilingRow"][];
-        };
-        SecFinancialsResponse: {
-            /**
-             * @description the object's type, constant for a schema (`list` for a page)
-             * @default list
-             * @constant
-             */
-            object: "list";
-            /** @description the cursor for the next page; null at the end of the list */
-            next_cursor: string | null;
-            /** @description the requested instrument; `currency` and `price_scale` describe its quotation, while SEC amounts use each value's `unit` */
-            instrument: components["schemas"]["Instrument"];
-            point_in_time: components["schemas"]["PointInTime"];
-            /** @description the view used for this answer */
-            view: components["schemas"]["FinancialsView"];
-            /** @description the assertion selection used for this answer */
-            assertions: components["schemas"]["AssertionsSelection"];
-            /** @description the SEC registrant(s) answering for the instrument's issuer at `known_at`, each with its coverage, in ascending CIK order */
-            registrants: components["schemas"]["FinancialsRegistrantCoverage"][];
-            continuity_coverage: components["schemas"]["ContinuityCoverage"];
-            lineage: components["schemas"]["Lineage"];
-            /** @description one per requested concept that has values: its standard name and its values, each in its filed unit, exact and not rescaled */
-            data: components["schemas"]["SecConcept"][];
-            /** @description the requested concepts: one without values is missing, with why nothing is served for it. Under the default set, `no_longer_published` also names a concept the registrant stopped reporting; its history is served when it is asked for by name */
-            population: components["schemas"]["Population"];
-        };
-        SecHeld: {
-            /** @description the successions from the current registrant to the filer; empty for the current registrant's own, null under `view=strict` */
-            via: components["schemas"]["Seam"][] | null;
-            /** @description the period the value is for; `start` is null for a balance-sheet date */
-            period: components["schemas"]["DateRange"];
-            /** @description the filing's SEC accession number (`0000320193-26-000006`) */
-            accession: string;
-            /** @description the filer's SEC Central Index Key, ten digits with leading zeros */
-            cik: string;
-            /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
-            field_states: {
-                [key: string]: components["schemas"]["FieldStateModel"];
-            };
-        };
-        SecLineSource: {
-            /** @description the successions from the current registrant to the filer; empty for the current registrant's own, null under `view=strict` */
-            via: components["schemas"]["Seam"][] | null;
-            /** @description the XBRL concept, `taxonomy:Name` (`us-gaap:Revenues`) */
-            concept: string;
-            /** @description an exact decimal in SEC's original unit, in plain notation; parse it as arbitrary precision */
-            value: number;
-            /** @description the filing's SEC accession number (`0000320193-26-000006`) */
-            accession: string;
+            /** @description the filing date the SEC records (YYYY-MM-DD) */
+            filed: string | null;
             /** @description the SEC form type as filed (`10-K`, `10-Q/A`, `4`) */
             form: string;
-            /** @description the registrant's SEC Central Index Key, ten digits with leading zeros */
-            cik: string;
+            /** @description an 8-K-family filing's item numbers as SEC's index lists them (a filing reporting items 2.02 and 9.01 lists both); item 4.02 is a non-reliance disclosure. 8-K filings only. */
+            items: string[] | null;
+            /** @description the period-end date the filing reports on (YYYY-MM-DD); null for a form with no report period */
+            report_date: string | null;
+            /** @description the filing's sections with text, by name, for a 10-K or 10-Q family filing (`business` is the business description, `mdna` the management's discussion and analysis, `risk_factors` the risk factors, `market_risk` the market-risk disclosures, `financial_statements` the financial statements); read one with `/filings/{accession}/sections/{section}`. Empty for other forms */
+            sections: components["schemas"]["FilingSectionState"][];
+            /** @description the filing's document on sec.gov */
+            url: string;
+            /** @description the earlier registrant this row is from: its CIK and name. Null for the current registrant's own */
+            via: components["schemas"]["EarlierRegistrant"] | null;
+        };
+        SecFilingsResponse: {
+            /** @description the page's rows, in the list's order */
+            data: components["schemas"]["SecFilingRow"][];
+            /** @description the requested instrument */
+            instrument: components["schemas"]["Instrument"];
+            /** @description the cursor for the next page; null at the end of the list */
+            next_cursor: string | null;
+            /**
+             * @description the object's type, constant for a schema (`list` for a page)
+             * @default list
+             * @constant
+             */
+            object: "list";
+            point_in_time: components["schemas"]["PointInTime"];
+            /** @description the SEC registrant(s) answering for the instrument's issuer at `known_at`, each with its coverage, in ascending CIK order */
+            registrants: components["schemas"]["RegistrantCoverage"][];
+            /** @description the view used for this answer */
+            view: components["schemas"]["FinancialsView"];
+        };
+        SecFinancialsResponse: {
+            /** @description the assertion selection used for this answer */
+            assertions: components["schemas"]["AssertionsSelection"];
+            /** @description one per requested concept that has values: its standard name and its values, each in its filed unit, exact and not rescaled */
+            data: components["schemas"]["SecConcept"][];
+            /** @description the requested instrument; `currency` and `price_scale` describe its quotation, while SEC amounts use each value's `unit` */
+            instrument: components["schemas"]["Instrument"];
+            /** @description the cursor for the next page; null at the end of the list */
+            next_cursor: string | null;
+            /**
+             * @description the object's type, constant for a schema (`list` for a page)
+             * @default list
+             * @constant
+             */
+            object: "list";
+            point_in_time: components["schemas"]["PointInTime"];
+            /** @description the requested concepts: one without values is missing, with why nothing is served for it. Under the default set, `no_longer_published` also names a concept the registrant stopped reporting; its history is served when it is asked for by name */
+            population: components["schemas"]["Population"];
+            /** @description the SEC registrant(s) answering for the instrument's issuer at `known_at`, each with its coverage, in ascending CIK order */
+            registrants: components["schemas"]["FinancialsRegistrantCoverage"][];
+            /** @description the view used for this answer */
+            view: components["schemas"]["FinancialsView"];
+        };
+        SecLineSource: {
             /** @description when the SEC accepted the filing (UTC) */
             accepted_at: string | null;
-            /** @description the period the filed value covers */
-            period: components["schemas"]["DateRange"];
-            /** @description the value's part in the line: `total` or `deducted` for a computed quarter, `part` or `deducted` for a sum; null for a filed line's one source */
-            role: components["schemas"]["SourceRole"] | null;
+            /** @description the filing's SEC accession number (`0000320193-26-000006`) */
+            accession: string;
+            /** @description the registrant's SEC Central Index Key, ten digits with leading zeros */
+            cik: string;
+            /** @description the XBRL concept, `taxonomy:Name` (`us-gaap:Revenues`) */
+            concept: string;
             /** @description `accepted_at`: `acceptance_time_uncertain` when the time can differ from the actual acceptance by up to a few hours; `known_at` uses the returned time. Empty otherwise */
             field_states: {
                 [key: string]: components["schemas"]["FieldStateModel"];
             };
+            /** @description the SEC form type as filed (`10-K`, `10-Q/A`, `4`) */
+            form: string;
+            /** @description the period the filed value covers */
+            period: components["schemas"]["DateRange"];
+            /** @description the value's part in the line: `total` or `deducted` for a computed quarter, `part` or `deducted` for a sum; null for a filed line's one source */
+            role: components["schemas"]["SourceRole"] | null;
+            /** @description an exact decimal in SEC's original unit, in plain notation; parse it as arbitrary precision */
+            value: number;
+            /** @description the earlier registrant this row is from: its CIK and name. Null for the current registrant's own */
+            via: components["schemas"]["EarlierRegistrant"] | null;
         };
         /** @description The assertion a later filing superseded, as the filing that first asserted it reported it. */
         SecRevised: {
-            /** @description an exact decimal in SEC's original unit, in plain notation; parse it as arbitrary precision */
-            value: number;
-            /** @description the filing's SEC accession number (`0000320193-26-000006`) */
-            accession: string;
-            /** @description the SEC form type as filed (`10-K`, `10-Q/A`, `4`) */
-            form: string;
-            /** @description the registrant's SEC Central Index Key, ten digits with leading zeros */
-            cik: string;
             /** @description when the SEC accepted the filing (UTC) */
             accepted_at: string | null;
-            /** @description `restatement`: a disclosed restatement (an amendment re-reporting the fact); `revision`: a later filing changed the value */
-            kind: components["schemas"]["RevisionKind"];
+            /** @description the filing's SEC accession number (`0000320193-26-000006`) */
+            accession: string;
+            /** @description the registrant's SEC Central Index Key, ten digits with leading zeros */
+            cik: string;
+            /** @description a non-reliance 8-K to read beside the revision; it does not change `kind` */
+            context: components["schemas"]["SecRevisionContext"] | null;
             /** @description `field_states.accepted_at` is `acceptance_time_uncertain` when the time can differ from the actual acceptance by up to a few hours; `known_at` uses the returned time (empty when there is none) */
             field_states: {
                 [key: string]: components["schemas"]["FieldStateModel"];
             };
-            /** @description a non-reliance 8-K to read beside the revision; it does not change `kind` */
-            context: components["schemas"]["SecRevisionContext"] | null;
+            /** @description the SEC form type as filed (`10-K`, `10-Q/A`, `4`) */
+            form: string;
+            /** @description `restatement`: a disclosed restatement (an amendment re-reporting the fact); `revision`: a later filing changed the value */
+            kind: components["schemas"]["RevisionKind"];
+            /** @description an exact decimal in SEC's original unit, in plain notation; parse it as arbitrary precision */
+            value: number;
         };
         /**
          * @description An 8-K item 4.02 non-reliance disclosure by the same filer between the revised and revising filings: read it
          *     beside the revision.
          */
         SecRevisionContext: {
-            /** @description the filing's SEC accession number (`0000320193-26-000006`) */
-            accession: string;
             /** @description when the SEC accepted the filing (UTC) */
             accepted_at: string | null;
+            /** @description the filing's SEC accession number (`0000320193-26-000006`) */
+            accession: string;
         };
         SecStatementLine: {
-            /** @description null when no value is returned for the period; `field_states.value` gives the reason */
-            value: number | null;
-            /** @description the value's unit: the filer's reporting currency for an amount, the same per `share`, or a `count` of shares; values are as filed, never converted; null with no value */
-            unit: components["schemas"]["SeriesUnit"] | null;
-            /** @description the unit as filed, e.g. `USD`, `EUR/shares`, `shares` */
-            unit_as_filed: string | null;
             /** @description the `taxonomy:Name` concepts the value comes from; `derivation` says how */
             concepts: string[];
-            /** @description the period the value is for; `start` is null for a balance-sheet date; null when no period is held */
-            period: components["schemas"]["DateRange"] | null;
             /** @description `filed`: one filed value; `sum`: its sources' `part` values, less any `deducted`, for the same period; `computed_quarter`: that one quarter alone, the `total` source (a cumulative figure through the quarter's end) less the `deducted` source (the same fiscal year's figure through the quarter before); null with no value */
             derivation: components["schemas"]["LineDerivation"] | null;
             /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
@@ -3977,42 +4672,48 @@ export interface components {
             };
             /** @description the statement line, or the concept's own label for a line without a name */
             line: string;
+            /** @description the period the value is for; `start` is null for a balance-sheet date; null when no period is held */
+            period: components["schemas"]["DateRange"] | null;
             /** @description the filed values the value comes from */
             sources: components["schemas"]["SecLineSource"][];
+            /** @description the value's unit: the filer's reporting currency for an amount, the same per `share`, or a `count` of shares; values are as filed, never converted; null with no value */
+            unit: components["schemas"]["SeriesUnit"] | null;
+            /** @description the unit as filed, e.g. `USD`, `EUR/shares`, `shares` */
+            unit_as_filed: string | null;
+            /** @description null when no value is returned for the period; `field_states.value` gives the reason */
+            value: number | null;
         };
         SecStatementPeriod: {
+            /** @description the statement's lines for the period */
+            lines: components["schemas"]["SecStatementLine"][];
             /**
              * Format: date
              * @description the date the statement's period ends
              */
             period_end: string;
-            /** @description the statement's lines for the period */
-            lines: components["schemas"]["SecStatementLine"][];
         };
         SecStatementResponse: {
+            /** @description the statement's periods on this page, newest first */
+            data: components["schemas"]["SecStatementPeriod"][];
+            /** @description the requested instrument; `currency` and `price_scale` describe its quotation, while SEC amounts use each value's `unit` */
+            instrument: components["schemas"]["Instrument"];
+            /** @description the cursor for the next page; null at the end of the list */
+            next_cursor: string | null;
             /**
              * @description the object's type, constant for a schema (`list` for a page)
              * @default list
              * @constant
              */
             object: "list";
-            /** @description the cursor for the next page; null at the end of the list */
-            next_cursor: string | null;
-            /** @description the financial statement: `income_statement`, `balance_sheet`, or `cash_flow` */
-            statement: components["schemas"]["StatementName"];
             /** @description `annual`, `quarterly`, or `ttm` (the trailing twelve months) */
             period_type: components["schemas"]["StatementPeriodType"];
-            /** @description the requested instrument; `currency` and `price_scale` describe its quotation, while SEC amounts use each value's `unit` */
-            instrument: components["schemas"]["Instrument"];
             point_in_time: components["schemas"]["PointInTime"];
-            /** @description the view used for this answer */
-            view: components["schemas"]["FinancialsView"];
             /** @description the SEC registrant(s) answering for the instrument's issuer at `known_at`, each with its coverage, in ascending CIK order */
             registrants: components["schemas"]["FinancialsRegistrantCoverage"][];
-            continuity_coverage: components["schemas"]["ContinuityCoverage"];
-            lineage: components["schemas"]["Lineage"];
-            /** @description the statement's periods on this page, newest first */
-            data: components["schemas"]["SecStatementPeriod"][];
+            /** @description the financial statement: `income_statement`, `balance_sheet`, or `cash_flow` */
+            statement: components["schemas"]["StatementName"];
+            /** @description the view used for this answer */
+            view: components["schemas"]["FinancialsView"];
         };
         /**
          * @description The period's latest value at `known_at` and the filing that first reported it. Under
@@ -4020,126 +4721,150 @@ export interface components {
          *     and `accepted_at` null, with the sides listed in `conflicting_assertions`.
          */
         SecValue: {
-            /** @description the successions from the current registrant to the filer; empty for the current registrant's own, null under `view=strict` */
-            via: components["schemas"]["Seam"][] | null;
-            /** @description the period the value is for; `start` is null for a balance-sheet date */
-            period: components["schemas"]["DateRange"];
-            /** @description the number of days the value's period spans. Null for an instant, such as a balance-sheet date. */
-            duration_days: number | null;
-            /** @description the value's unit: the filer's reporting currency for an amount, the same per `share`, or a `count` of shares; values are as filed, never converted */
-            unit: components["schemas"]["SeriesUnit"];
-            /** @description the unit as filed, e.g. `USD`, `EUR/shares`, `shares` */
-            unit_as_filed: string;
-            /** @description the duration class of `period`, which `period_type=` filters on. An annual-length window is `annual` when it is the registrant's fiscal year (an annual report states it, or it ends on a fiscal-year end) and `ttm` when it is a trailing twelve months ending between fiscal-year ends */
-            period_class: components["schemas"]["PeriodClass"];
-            /** @description null only when no single filed value can be served (`conflicting_assertions` lists the sides) */
-            value: number | null;
-            /** @description the filing the value is attributed to; a changed and later restored value shows the intervening value in `revises`. Null when `value` is null */
-            accession: string | null;
-            /** @description the SEC form type as filed (`10-K`, `10-Q/A`, `4`) */
-            form: string | null;
-            /** @description the registrant's SEC Central Index Key, ten digits with leading zeros */
-            cik: string | null;
             /** @description when the SEC accepted the filing in `accession` (UTC): the first filing with structured financial data that reported this value */
             accepted_at: string | null;
-            /** @description the superseded assertion when a later filing changes or restores the period's value, attributed to the first available filing in that assertion's sequence; `kind` is `revision`, or `restatement` when it is a disclosed restatement */
-            revises: components["schemas"]["SecRevised"] | null;
+            /** @description the filing the value is attributed to; a changed and later restored value shows the intervening value in `revises`. Null when `value` is null */
+            accession: string | null;
+            /** @description under `assertions=all`, every available assertion for the period known at `known_at`, oldest first, with its `relation` */
+            assertions: components["schemas"]["SecAssertionRelation"][] | null;
+            /** @description the registrant's SEC Central Index Key, ten digits with leading zeros */
+            cik: string | null;
+            /** @description assertions excluded from the returned value, oldest first; null when there are none. For an unresolved value, the sides of the conflict; an assertion impossible for the item is listed with its filing and a null value. Earlier superseded assertions appear in `revises` */
+            conflicting_assertions: components["schemas"]["SecAssertion"][] | null;
+            /** @description the number of days the value's period spans. Null for an instant, such as a balance-sheet date. */
+            duration_days: number | null;
             /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
             field_states: {
                 [key: string]: components["schemas"]["FieldStateModel"];
             };
-            /** @description assertions excluded from the returned value, oldest first; null when there are none. For an unresolved value, the sides of the conflict; an assertion impossible for the item is listed with its filing and a null value. Earlier superseded assertions appear in `revises` */
-            conflicting_assertions: components["schemas"]["SecAssertion"][] | null;
-            /** @description under `assertions=all`, every available assertion for the period known at `known_at`, oldest first, with its `relation` */
-            assertions: components["schemas"]["SecAssertionRelation"][] | null;
+            /** @description the SEC form type as filed (`10-K`, `10-Q/A`, `4`) */
+            form: string | null;
+            /** @description the period the value is for; `start` is null for a balance-sheet date */
+            period: components["schemas"]["DateRange"];
+            /** @description the duration class of `period`, which `period_type=` filters on. An annual-length window is `annual` when it is the registrant's fiscal year (an annual report states it, or it ends on a fiscal-year end) and `ttm` when it is a trailing twelve months ending between fiscal-year ends */
+            period_class: components["schemas"]["PeriodClass"];
+            /** @description the superseded assertion when a later filing changes or restores the period's value; `kind` is `revision`, or `restatement` when it is a disclosed restatement */
+            revises: components["schemas"]["SecRevised"] | null;
+            /** @description the value's unit: the filer's reporting currency for an amount, the same per `share`, or a `count` of shares; values are as filed, never converted */
+            unit: components["schemas"]["SeriesUnit"];
+            /** @description the unit as filed, e.g. `USD`, `EUR/shares`, `shares` */
+            unit_as_filed: string;
+            /** @description null only when no single filed value can be served (`conflicting_assertions` lists the sides) */
+            value: number | null;
+            /** @description the earlier registrant this row is from: its CIK and name. Null for the current registrant's own */
+            via: components["schemas"]["EarlierRegistrant"] | null;
         };
-        /** @description How a filing section's content is served. For a value not listed: show the value as it is and treat it as not final: an unrecognized settlement state is not settled. A resource with such a status has not ended unless it says so (a `completed_at`, or a final stream event): keep reading it as for any unfinished one. */
+        /**
+         * @description How a filing section's content is served. For a value not listed: show the value as it is and treat it as not final: an unrecognized settlement state is not settled. A resource with such a status has not ended unless it says so (a `completed_at`, or a final stream event): keep reading it as for any unfinished one.
+         * @example available
+         * @example by_reference
+         */
         SectionAvailability: string;
-        /** @description A GICS sector. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        /**
+         * @description A GICS sector. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example energy
+         * @example materials
+         * @example industrials
+         * @example consumer_discretionary
+         * @example consumer_staples
+         * @example health_care
+         * @example financials
+         * @example information_technology
+         * @example communication_services
+         * @example utilities
+         * @example real_estate
+         */
         SectorKey: string;
+        /**
+         * @description A GICS sector.
+         * @enum {string}
+         */
+        SectorKeyInput: "energy" | "materials" | "industrials" | "consumer_discretionary" | "consumer_staples" | "health_care" | "financials" | "information_technology" | "communication_services" | "utilities" | "real_estate";
         SectorMember: {
+            /** @description average daily volume over the last three months. Null for FX and crypto pairs. */
+            avg_volume: number | null;
+            /** @description the price's change from its reference; null when no reference is held. The reference is the previous close, with its session in `from_period`, or one as published, with `from_period` null; a crypto pair's is the price 24 hours earlier. On an ex-dividend date, `from_value` can be below `previous_close` */
+            change: components["schemas"]["Change"] | null;
+            /** @description a futures quote only: the contract it is from, such as `HEG27`; `change` compares the contract with its own previous close */
+            contract: string | null;
+            day: components["schemas"]["QuoteDay"] | null;
+            /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
+            field_states: {
+                [key: string]: components["schemas"]["FieldStateModel"];
+            };
             instrument: components["schemas"]["Instrument"];
-            /** @description `snapshot`: the latest quote observation; `last_close`: the newest completed session's close when no current quote observation is available (`field_states.snapshot` gives the reason); `exchange_quote`: a crypto pair's quote on its exchange */
-            quote_kind: components["schemas"]["QuoteKind"];
+            /** @description a security's market capitalization in whole units of its currency; `market_cap_basis` identifies price × `shares_outstanding` or a stated figure. Depositary receipts use receipt-equivalent shares; a stated figure may include all share classes without allocation. Stocks only. */
+            market_cap: number | null;
+            /** @description `price_x_shares_outstanding`: `price × shares_outstanding`, dated by `price_time`; `stated`: an independently stated figure that may include all share classes. The share count's as-of date is unknown. Stocks only. */
+            market_cap_basis: components["schemas"]["MarketCapBasis"] | null;
+            /** @description the price's session state: `regular`, `pre_market`, or `post_market` for its own session; `closed` for a previous session's price. Null for FX and crypto pairs, which trade around the clock without sessions. */
+            market_state: components["schemas"]["MarketState"] | null;
+            /** @description the change of the session `previous_close` is from, measured from the close of the session before it, lowered by the dividend on an ex-dividend date. Null when it cannot be computed, and for FX and crypto pairs */
+            previous_change: components["schemas"]["Change"] | null;
+            /** @description The previous session's close and its date, adjusted for splits only; `field_states.previous_close` is `split_adjusted` when a split's ex-date requires post-split terms. `/history` also adjusts for dividends, so align adjustment bases before comparing. For series and futures it is the last completed session's daily close, not an exchange settlement price; its bar in `/history` is `unsettled` until it is final. Null for FX and crypto pairs, which trade around the clock without sessions. */
+            previous_close: components["schemas"]["DatedValue"] | null;
             /** @description the last price, in the instrument's currency and price scale */
             price: number | null;
             /** @description `unadjusted`: as traded; `split_dividend_adjusted`: a security's close adjusted for splits and dividends, on the same basis as `/history` */
             price_basis: components["schemas"]["PriceBasis"] | null;
             /** @description the price's timestamp (UTC). Null for a last close, which has a session date, not a time. */
             price_time: string | null;
-            /** @description true when an update is overdue, false when it is current; null when it is not judged */
-            stale: boolean | null;
-            /** @description the price's trading session: the close's session for `last_close`, or `day.date` for `snapshot`. Null for FX and crypto pairs, which trade around the clock without sessions. */
-            session_date: string | null;
-            day: components["schemas"]["QuoteDay"] | null;
-            /** @description The previous session's close and its date, adjusted for splits only; `field_states.previous_close` is `split_adjusted` when a split's ex-date requires post-split terms. `/history` also adjusts for dividends, so align adjustment bases before comparing. For series and futures it is the last completed session's daily close, not an exchange settlement price; its bar in `/history` is `unsettled` until it is final. Null for FX and crypto pairs, which trade around the clock without sessions. */
-            previous_close: components["schemas"]["DatedValue"] | null;
-            /** @description the price's change from its reference (`basis`): `to_value` is `price`, and `absolute` the exact difference of the two served numbers; null when no reference is held */
-            change: components["schemas"]["Change"] | null;
+            /** @description `snapshot`: the latest quote observation; `last_close`: the newest completed session's close when no current quote observation is available (`field_states.snapshot` gives the reason); `exchange_quote`: a crypto pair's quote on its exchange */
+            quote_kind: components["schemas"]["QuoteKind"];
             range_52w: components["schemas"]["Range52w"] | null;
-            /** @description the price's session state: `regular`, `pre_market`, or `post_market` for its own session; `closed` for a previous session's price. Null for FX and crypto pairs, which trade around the clock without sessions. */
-            market_state: components["schemas"]["MarketState"] | null;
-            /** @description a security's market capitalization in whole units of its currency; `market_cap_basis` identifies price × `shares_outstanding` or a stated figure. Depositary receipts use receipt-equivalent shares; a stated figure may include all share classes without allocation. Stocks only. */
-            market_cap: number | null;
-            /** @description `price_x_shares_outstanding`: `price × shares_outstanding`, dated by `price_time`; `stated`: an independently stated figure that may include all share classes. The share count's as-of date is unknown. Stocks only. */
-            market_cap_basis: components["schemas"]["MarketCapBasis"] | null;
-            /** @description the share count in units of the quoted security (receipt-equivalent shares for depositary receipts); its as-of date is unknown. Securities only. */
-            shares_outstanding: number | null;
-            /** @description average daily volume over the last three months. Null for FX and crypto pairs. */
-            avg_volume: number | null;
-            /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
-            field_states: {
-                [key: string]: components["schemas"]["FieldStateModel"];
-            };
             /** @description the sector this ETF represents, using a key from `GET /v1/taxonomy/gics/sectors`; identifies the fund's exposure */
             sector_key: components["schemas"]["SectorKey"];
+            /** @description the price's trading session: the close's session for `last_close`, or `day.date` for `snapshot`. Null for FX and crypto pairs, which trade around the clock without sessions. */
+            session_date: string | null;
+            /** @description the share count in units of the quoted security (receipt-equivalent shares for depositary receipts); its as-of date is unknown. Securities only. */
+            shares_outstanding: number | null;
+            /** @description true when an update is overdue, false when it is current; null when it is not judged */
+            stale: boolean | null;
+            /** @description the IANA time zone of the instrument's sessions: its exchange's, such as `America/New_York` for a US listing or `America/Chicago` for a CME or CBOT future; `Europe/London` for an FX pair and `UTC` for a crypto pair. `price_time` stays in UTC */
+            timezone: string;
         };
         SectorRotationResponse: {
-            /**
-             * @description the object's type, constant for a schema (`list` for a page)
-             * @default list
-             * @constant
-             */
-            object: "list";
-            /** @description the cursor for the next page; null at the end of the list */
-            next_cursor: string | null;
-            /** @description the sectors ranked in `session_date`, best change first */
-            data: components["schemas"]["RotationSector"][];
-            /** @description `risk_on` when cyclical sectors lead, `risk_off` when defensive sectors lead, `neutral` otherwise; null unless every sector is measured in the same session */
-            rotation_signal: components["schemas"]["RotationSignal"] | null;
             /** @description best minus worst change, in percentage points; null unless every sector is measured in the same session */
             change_spread_points: number | null;
-            /** @description the session the sectors are ranked in (the newest among the measured sectors, YYYY-MM-DD); the spread and signal describe it only when every measured sector is of that session */
-            session_date: string | null;
-            /** @description why the signal and spread are null: `not_available_yet` (a sector is not measured yet, or the changes describe different sessions) or `temporarily_unavailable` (a sector cannot be read right now) */
-            reason: components["schemas"]["PopulationReason"] | null;
-            population: components["schemas"]["Population"];
+            /** @description the sectors ranked in `session_date`, best change first */
+            data: components["schemas"]["RotationSector"][];
             /** @description `through`: the oldest trading session among the members' quotes; `stale` when any member's quote is */
             freshness: components["schemas"]["Freshness"];
-        };
-        SectorsResponse: {
+            /** @description the cursor for the next page; null at the end of the list */
+            next_cursor: string | null;
             /**
              * @description the object's type, constant for a schema (`list` for a page)
              * @default list
              * @constant
              */
             object: "list";
-            /** @description the cursor for the next page; null at the end of the list */
-            next_cursor: string | null;
+            population: components["schemas"]["Population"];
+            /** @description why the signal and spread are null: `not_available_yet` (a sector is not measured yet, or the changes describe different sessions) or `temporarily_unavailable` (a sector cannot be read right now) */
+            reason: components["schemas"]["PopulationReason"] | null;
+            /** @description `risk_on` when cyclical sectors lead, `risk_off` when defensive sectors lead, `neutral` otherwise; null unless every sector is measured in the same session */
+            rotation_signal: components["schemas"]["RotationSignal"] | null;
+            /** @description the session the sectors are ranked in (the newest among the measured sectors, YYYY-MM-DD); the spread and signal describe it only when every measured sector is of that session */
+            session_date: string | null;
+        };
+        SectorsResponse: {
             /** @description the page's rows, in the list's order */
             data: components["schemas"]["SectorMember"][];
-            /** @description the session the ranking compares (the newest among the measured sectors); a sector of an older session follows the ranked ones, unranked */
-            session_date: string | null;
-            population: components["schemas"]["Population"];
             /** @description `through`: the oldest trading session among the members' quotes; `stale` when any member's quote is */
             freshness: components["schemas"]["Freshness"];
+            /** @description the cursor for the next page; null at the end of the list */
+            next_cursor: string | null;
+            /**
+             * @description the object's type, constant for a schema (`list` for a page)
+             * @default list
+             * @constant
+             */
+            object: "list";
+            population: components["schemas"]["Population"];
+            /** @description the session the ranking compares (the newest among the measured sectors); a sector of an older session follows the ranked ones, unranked */
+            session_date: string | null;
         };
         /** @description Earnings and dividend events, with the availability of each dataset. */
         SecurityCalendar: {
-            instrument: components["schemas"]["Instrument"];
-            earnings: components["schemas"]["EarningsData"] | null;
-            /** @description null: no result yet */
-            earnings_status: components["schemas"]["DatasetStatus"] | null;
             /**
              * @description the security's dividends
              * @default []
@@ -4147,68 +4872,117 @@ export interface components {
             dividends: components["schemas"]["DividendData"][];
             /** @description null: no result yet */
             dividends_status: components["schemas"]["DatasetStatus"] | null;
+            earnings: components["schemas"]["EarningsData"] | null;
+            /** @description null: no result yet */
+            earnings_status: components["schemas"]["DatasetStatus"] | null;
             /** @description `earnings` null with `not_available_yet` when it is not available yet; with no entry when no event is published (as for an ETF) */
             field_states: {
                 [key: string]: components["schemas"]["FieldStateModel"];
             };
+            instrument: components["schemas"]["Instrument"];
         };
         /** @description A security digest's content. */
         SecurityDigestContent: {
-            /** @description the digest's headline */
-            headline: string;
             /** @description the day's claims about the security; empty when no story is about it */
             bullets: components["schemas"]["DigestClaim"][];
-            /** @description what to watch next, as the articles state it */
-            watch_items: string[];
+            /** @description the digest's headline */
+            headline: string;
             /** @description every instrument key the digest references */
             instruments: string[];
+            /** @description what to watch next, as the articles state it */
+            watch_items: string[];
         };
         /**
          * @description Equity reference information. Use `/quote` for price and volume data, `/technicals` for moving averages,
          *     `/analyst` for consensus and estimates, `/corporate-actions` for splits, and `instrument` for the name.
          */
         SecurityProfile: {
+            /** @description the fund's average annual total return over the last five years, a fraction (0.05 = 5%). Funds only. */
+            avg_return_5y: number | null;
+            /**
+             * @description beta against the market
+             * @example 1.069
+             */
+            beta: number | null;
+            /** @description the three-year beta. Funds only. */
+            beta_3y: number | null;
+            /** @description the country of the company's headquarters */
+            country: string | null;
+            /** @description a multiple */
+            current_ratio: number | null;
+            dataset_status: components["schemas"]["DatasetStatus"];
+            /**
+             * @description shares short / average daily volume, in trading days
+             * @example 2.82
+             */
+            days_to_cover: number | null;
+            /**
+             * @description total debt / equity, a ratio: 1 means debt equals equity, 2 means debt is twice equity
+             * @example 0.78445
+             */
+            debt_to_equity: number | null;
+            /** @description the company's description */
+            description: string | null;
+            /**
+             * @description the indicated annual dividend per share in `instrument.currency`; for a USD listing, USD per share per year
+             * @example 1.08
+             */
+            dividend_rate: number | null;
+            /**
+             * @description the annual dividend as a fraction of price (0.0031 = 0.31%)
+             * @example 0.0031
+             */
+            dividend_yield: number | null;
+            /** @description year-over-year, a fraction, as `revenue_growth` (+294% is a fraction near three) */
+            earnings_growth: number | null;
+            /** @description the number of full-time employees */
+            employees: number | null;
+            /** @description market cap + total debt - total cash. Stocks only, outside the financials sector. */
+            enterprise_value: number | null;
             /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
             field_states: {
                 [key: string]: components["schemas"]["FieldStateModel"];
             };
-            instrument: components["schemas"]["Instrument"];
-            dataset_status: components["schemas"]["DatasetStatus"];
-            /** @description the company's sector (e.g. `Information Technology`); a level's `field_states` entry says why it is null or that it can still change. Stocks only. */
-            sector: string | null;
-            /** @description the sector key from `GET /v1/taxonomy/gics/sectors`. Stocks only. */
-            sector_key: components["schemas"]["SectorKey"] | null;
+            /** @description the currency of the company's financial statements (ISO 4217). No conversion is applied. Stocks only. */
+            financial_currency: string | null;
+            /** @description the float estimate */
+            float_shares: number | null;
+            /** @description price / forward earnings estimate, a multiple */
+            forward_pe: number | null;
+            /** @description the company that manages the fund. Funds only. */
+            fund_family: string | null;
+            /** @description the fund's trailing yield, a fraction (0.0098 = 0.98%). Funds only. */
+            fund_yield: number | null;
+            /** @description the company's industry. Stocks only. */
+            industry: string | null;
             /** @description the company's industry group. Stocks only. */
             industry_group: string | null;
             /** @description the industry-group key from `GET /v1/taxonomy/gics/industry-groups`. Stocks only. */
             industry_group_key: components["schemas"]["IndustryGroupKey"] | null;
-            /** @description the company's industry. Stocks only. */
-            industry: string | null;
             /** @description the industry key from `GET /v1/taxonomy/gics/industries`. Stocks only. */
             industry_key: components["schemas"]["IndustryKey"] | null;
-            /** @description the company's sub-industry. Stocks only. */
-            sub_industry: string | null;
-            /** @description the sub-industry key from `GET /v1/taxonomy/gics/sub-industries`. Stocks only. */
-            sub_industry_key: components["schemas"]["SubIndustryKey"] | null;
-            /** @description the country of the company's headquarters */
-            country: string | null;
-            /** @description the currency of the company's financial statements (ISO 4217). No conversion is applied. Stocks only. */
-            financial_currency: string | null;
+            /** @description the share held by insiders, a fraction */
+            insider_ownership: number | null;
+            /** @description the share held by institutions, a fraction */
+            institutional_ownership: number | null;
+            instrument: components["schemas"]["Instrument"];
             /** @description market capitalization in the listing's trading currency; `market_cap_basis` identifies the calculation and `market_cap_price_date` dates its price. Depositary receipts use receipt-equivalent shares; a `stated` figure may cover every share class, with no class allocation. Use `/quote` for current-price capitalization. Stocks only. */
             market_cap: number | null;
             /** @description `last_close_x_shares_outstanding`: the close on `market_cap_price_date` × `shares_outstanding`, which moves with price; `stated`: a stated figure, possibly covering multiple share classes. The share count's as-of date is unknown. Stocks only. */
             market_cap_basis: components["schemas"]["ProfileMarketCapBasis"] | null;
             /** @description the closing-price session used for `market_cap` with `last_close_x_shares_outstanding`. Stocks only; null when the market cap is a stated figure. */
             market_cap_price_date: string | null;
-            /** @description market cap + total debt - total cash. Stocks only, outside the financials sector. */
-            enterprise_value: number | null;
+            /** @description the fund's net asset value per share. Funds only. */
+            nav_price: number | null;
+            /** @description a fraction */
+            operating_margin: number | null;
+            /** @description a fraction */
+            payout_ratio: number | null;
             /**
              * @description price / trailing earnings per share, in times earnings
              * @example 39.88
              */
             pe_ratio: number | null;
-            /** @description price / forward earnings estimate, a multiple */
-            forward_pe: number | null;
             /** @description P/E / expected earnings growth, a multiple */
             peg_ratio: number | null;
             /** @description a multiple */
@@ -4220,8 +4994,8 @@ export interface components {
              * @example 0.2762
              */
             profit_margin: number | null;
-            /** @description a fraction */
-            operating_margin: number | null;
+            /** @description a multiple */
+            quick_ratio: number | null;
             /** @description a fraction */
             return_on_assets: number | null;
             /** @description a fraction (0.25 = 25%); can exceed one (a return of 148.75%) */
@@ -4231,190 +5005,196 @@ export interface components {
              * @example 0.164
              */
             revenue_growth: number | null;
-            /** @description year-over-year, a fraction, as `revenue_growth` (+294% is a fraction near three) */
-            earnings_growth: number | null;
+            /** @description the company's sector (e.g. `Information Technology`); a level's `field_states` entry says why it is null or that it can still change. Stocks only. */
+            sector: string | null;
+            /** @description the sector key from `GET /v1/taxonomy/gics/sectors`. Stocks only. */
+            sector_key: components["schemas"]["SectorKey"] | null;
+            /** @description the share count for this quoted share class (receipt-equivalent shares for depositary receipts). Securities only. */
+            shares_outstanding: number | null;
+            /** @description the shares sold short, as last reported */
+            shares_short: number | null;
+            /** @description shares short / float, a fraction (0.0063 = 0.63%) */
+            short_interest_of_float: number | null;
+            /** @description the company's sub-industry. Stocks only. */
+            sub_industry: string | null;
+            /** @description the sub-industry key from `GET /v1/taxonomy/gics/sub-industries`. Stocks only. */
+            sub_industry_key: components["schemas"]["SubIndustryKey"] | null;
             /** @description an amount from the statements, in whole units of `financial_currency` (served only when it is `instrument.currency`) */
             total_cash: number | null;
             /** @description an amount from the statements, as `total_cash` */
             total_debt: number | null;
-            /**
-             * @description total debt / equity, a ratio: 1 means debt equals equity, 2 means debt is twice equity
-             * @example 0.78445
-             */
-            debt_to_equity: number | null;
-            /** @description a multiple */
-            current_ratio: number | null;
-            /** @description a multiple */
-            quick_ratio: number | null;
-            /**
-             * @description the indicated annual dividend per share in `instrument.currency`; for a USD listing, USD per share per year
-             * @example 1.08
-             */
-            dividend_rate: number | null;
-            /**
-             * @description the annual dividend as a fraction of price (0.0031 = 0.31%)
-             * @example 0.0031
-             */
-            dividend_yield: number | null;
-            /** @description a fraction */
-            payout_ratio: number | null;
-            /**
-             * @description beta against the market
-             * @example 1.069
-             */
-            beta: number | null;
-            /** @description the share count for this quoted share class (receipt-equivalent shares for depositary receipts). Securities only. */
-            shares_outstanding: number | null;
-            /** @description the float estimate */
-            float_shares: number | null;
-            /** @description the number of full-time employees */
-            employees: number | null;
             /** @description the company's website */
             website: string | null;
-            /** @description the company's description */
-            description: string | null;
-            /** @description the shares sold short, as last reported */
-            shares_short: number | null;
-            /**
-             * @description shares short / average daily volume, in trading days
-             * @example 2.82
-             */
-            days_to_cover: number | null;
-            /** @description shares short / float, a fraction (0.0063 = 0.63%) */
-            short_interest_of_float: number | null;
-            /** @description the share held by institutions, a fraction */
-            institutional_ownership: number | null;
-            /** @description the share held by insiders, a fraction */
-            insider_ownership: number | null;
-            /** @description the fund's trailing yield, a fraction (0.0098 = 0.98%). Funds only. */
-            fund_yield: number | null;
-            /** @description the fund's net asset value per share. Funds only. */
-            nav_price: number | null;
-            /** @description the fund's average annual total return over the last five years, a fraction (0.05 = 5%). Funds only. */
-            avg_return_5y: number | null;
-            /** @description the three-year beta. Funds only. */
-            beta_3y: number | null;
         };
         /** @description `/v1/series/{key}` for a value series: the concept and its latest observation. */
         SeriesLatestResponse: {
-            series: components["schemas"]["SeriesMeta"];
             classification: components["schemas"]["InstrumentClassification"] | null;
-            point_in_time: components["schemas"]["PointInTime"];
+            /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
+            field_states: {
+                [key: string]: components["schemas"]["FieldStateModel"];
+            };
             /** @description `through`: the end of the newest period with a published value */
             freshness: components["schemas"]["FreshnessBase"];
             latest: components["schemas"]["Observation"] | null;
             /** @description newer periods published with no value */
             missing: components["schemas"]["MissingPeriod"][];
-            /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
-            field_states: {
-                [key: string]: components["schemas"]["FieldStateModel"];
-            };
+            point_in_time: components["schemas"]["PointInTime"];
+            series: components["schemas"]["SeriesMeta"];
         };
         SeriesListResponse: {
+            /** @description the page's rows, in the list's order */
+            data: components["schemas"]["SeriesMeta"][];
+            /** @description the cursor for the next page; null at the end of the list */
+            next_cursor: string | null;
             /**
              * @description the object's type, constant for a schema (`list` for a page)
              * @default list
              * @constant
              */
             object: "list";
-            /** @description the cursor for the next page; null at the end of the list */
-            next_cursor: string | null;
-            /** @description the page's rows, in the list's order */
-            data: components["schemas"]["SeriesMeta"][];
         };
         /** @description A series concept: what it is, how it is keyed and measured. */
         SeriesMeta: {
-            /** @description the instrument key, `series:{series_key}` */
-            key: string;
-            /** @description the display name */
-            name: string;
-            /** @description `values`: observations of periods (`/observations`); `bars`: market bars (daily, or intraday where served; `/history`, `/technicals`) */
-            shape: components["schemas"]["SeriesShape"];
-            /** @description the kind of reference series */
-            instrument_type: components["schemas"]["SeriesType"];
+            /** @description the published unit, seasonal-adjustment, and frequency labels; the current wording, not the wording at `known_at` */
+            as_published: components["schemas"]["AsPublished"] | null;
             /** @description the broad class of the economic exposure */
             asset_class: components["schemas"]["AssetClass"];
             /** @description the finer level within the asset class; null when it is not determined, or when the class has no finer level */
             asset_subclass: components["schemas"]["AssetSubclass"] | null;
             /** @description the macro snapshot group the series belongs to, if any */
             category: string | null;
-            /** @description how often the series is observed */
-            frequency: components["schemas"]["Frequency"];
-            /** @description what one observation's period is */
-            period_kind: components["schemas"]["PeriodKind"];
-            /** @description `sa`: seasonally adjusted; `nsa`: unadjusted; `not_applicable`: a market rate, yield, spread, or index level. Keys end in `.sa` or `.nsa` exactly when the corresponding adjustment applies */
-            seasonal_adjustment: components["schemas"]["SeasonalAdjustment"];
-            /** @description what kind of value the series is: `observed` (a measured value of a completed period), `derived` (a stated arithmetic over other named series), `model_output` (a stated model's output), `estimate` / `forecast` / `projection` (as published), `unknown`. Some series state the kind per observation; an observation's `value_kind` then applies instead of the series' `value_kind` */
-            value_kind: components["schemas"]["ValueKind"];
-            /** @description decimal places values are served to; null: the published decimals, unrounded */
-            precision: number | null;
-            /** @description the published unit, seasonal-adjustment, and frequency labels; the current wording, not the wording at `known_at` */
-            as_published: components["schemas"]["AsPublished"] | null;
-            /** @description the value's kind and scale, machine-readable */
-            unit: components["schemas"]["SeriesUnit"] | null;
             /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
             field_states: {
                 [key: string]: components["schemas"]["FieldStateModel"];
             };
+            /** @description how often the series is observed */
+            frequency: components["schemas"]["Frequency"];
+            /** @description the kind of reference series */
+            instrument_type: components["schemas"]["SeriesType"];
+            /** @description the instrument key, `series:{series_key}` */
+            key: string;
+            /** @description the display name */
+            name: string;
+            /** @description what one observation's period is */
+            period_kind: components["schemas"]["PeriodKind"];
+            /** @description decimal places values are served to; null: the published decimals, unrounded */
+            precision: number | null;
+            /** @description `sa`: seasonally adjusted; `nsa`: unadjusted; `not_applicable`: a market rate, yield, spread, or index level. Keys end in `.sa` or `.nsa` exactly when the corresponding adjustment applies */
+            seasonal_adjustment: components["schemas"]["SeasonalAdjustment"];
+            /** @description `values`: observations of periods (`/observations`); `bars`: market bars (daily, or intraday where served; `/history`, `/technicals`) */
+            shape: components["schemas"]["SeriesShape"];
+            /** @description the value's kind and scale, machine-readable */
+            unit: components["schemas"]["SeriesUnit"] | null;
+            /** @description what kind of value the series is: `observed` (a measured value of a completed period), `derived` (a stated arithmetic over other named series), `model_output` (a stated model's output), `estimate` / `forecast` / `projection` (as published), `unknown`. Some series state the kind per observation; an observation's `value_kind` then applies instead of the series' `value_kind` */
+            value_kind: components["schemas"]["ValueKind"];
         };
         /** @description One concept's latest observation inside an overview. */
         SeriesPoint: {
-            /** @description the member's series */
-            series: components["schemas"]["SeriesRef"];
-            /** @description the display name */
-            name: string;
-            /** @description the member's kind and scale (`percent` for a rate or yield, `percentage_points` for a spread) */
-            unit: components["schemas"]["SeriesUnit"];
-            latest: components["schemas"]["Observation"];
             /** @description the credit rating this spread is for (`AAA` to `CCC`); null outside the credit spreads */
             label: string | null;
+            latest: components["schemas"]["Observation"];
+            /** @description the display name */
+            name: string;
+            /** @description the member's series */
+            series: components["schemas"]["SeriesRef"];
+            /** @description the member's kind and scale (`percent` for a rate or yield, `percentage_points` for a spread) */
+            unit: components["schemas"]["SeriesUnit"];
         };
         /** @description `/v1/series/{key}` for a bar series (an index or yield-index level): the concept and its quote. */
         SeriesQuoteResponse: {
-            series: components["schemas"]["SeriesMeta"];
             quote: components["schemas"]["Quote"];
+            series: components["schemas"]["SeriesMeta"];
         };
         /** @description A series a member refers to. */
         SeriesRef: {
             /** @description the series' instrument key, `series:{key}` */
             key: string;
         };
-        /** @description Whether a series serves values or bars. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        /**
+         * @description Whether a series serves values or bars. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example values
+         * @example bars
+         */
         SeriesShape: string;
-        /** @description The kind of reference series. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        /**
+         * @description The kind of reference series. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example index
+         * @example rate
+         * @example economic
+         * @example physical
+         */
         SeriesType: string;
+        /**
+         * @description The kind of reference series.
+         * @enum {string}
+         */
+        SeriesTypeInput: "index" | "rate" | "economic" | "physical";
         /**
          * @description The value's kind and scale, unchanged across knowledge times; values are returned without conversion. Read
          *     `as_published` for base periods, real-dollar reference years, percent-change forms, and annual-rate bases
          */
         SeriesUnit: {
-            /** @description The unit's kind. `percent`: a value of 4 is 4 %. `percentage_points`: a difference of two percents (0.42 pp is 42 basis points). `index`: an index level. `index_points`: a difference of two index levels. `currency`: an amount of money. `count`: a number of discrete things, such as persons, housing units, claims, or shares. `quantity`: a physical amount in `measure`. `ratio`: a pure number, such as a split's shares after per share before. */
-            kind: components["schemas"]["UnitKind"];
-            /** @description the base-unit multiplier, matching the meaning of `instrument.price_scale`: 1000 for thousands, 1e9 for billions, 0.01 for cents of `currency`, and 1 for base units */
-            multiplier: number;
             /** @description ISO 4217 code, exactly when `kind` is `currency`; null: not money */
             currency: string | null;
+            /** @description The unit's kind. `percent`: a value of 4 is 4 %. `percentage_points`: a difference of two percents (0.42 pp is 42 basis points). `index`: an index level. `index_points`: a difference of two index levels. `currency`: an amount of money. `count`: a number of discrete things, such as persons, housing units, claims, or shares. `quantity`: a physical amount in `measure`. `ratio`: a pure number, such as a split's shares after per share before. */
+            kind: components["schemas"]["UnitKind"];
             /** @description the physical unit when `kind` is `quantity`; null otherwise */
             measure: components["schemas"]["UnitMeasure"] | null;
+            /** @description the base-unit multiplier, matching the meaning of `instrument.price_scale`: 1000 for thousands, 1e9 for billions, 0.01 for cents of `currency`, and 1 for base units */
+            multiplier: number;
             /** @description the rate denominator, such as hours in dollars per hour or `share` in an amount per share; null when no denominator applies */
             per: components["schemas"]["UnitPer"] | null;
         };
         ServerError: {
-            /** @description a fault on Tauric's side; report it */
-            code: string;
+            /**
+             * @description a fault on Tauric's side; report it
+             * @constant
+             */
+            code: "server_error";
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         /** @description The calendar that defines the expected sessions. */
         SessionCalendar: {
             /** @description `cme.<family>` (equity_index, interest_rate, fx, crypto, energy, metals, grains, livestock, dairy), `xnys`, `fx.london_weekday`, or `weekday_grid.us` */
             id: components["schemas"]["SessionCalendarId"];
         };
-        /** @description The calendar that defines a series' expected sessions. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        /**
+         * @description The calendar that defines a series' expected sessions. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example cme.equity_index
+         * @example cme.interest_rate
+         * @example cme.fx
+         * @example cme.crypto
+         * @example cme.energy
+         * @example cme.metals
+         * @example cme.grains
+         * @example cme.livestock
+         * @example cme.dairy
+         * @example xnys
+         * @example fx.london_weekday
+         * @example weekday_grid.us
+         * @example xasx
+         * @example xbom
+         * @example xetr
+         * @example xhkg
+         * @example xkrx
+         * @example xlon
+         * @example xpar
+         * @example xshg
+         * @example xtks
+         * @example xtse
+         */
         SessionCalendarId: string;
         SessionDeletedError: {
-            /** @description the session was deleted; its id stays reserved */
-            code: string;
+            /**
+             * @description the session was deleted; its id stays reserved
+             * @constant
+             */
+            code: "session_deleted";
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
-        /** @description Whether a bar can still change. For a value not listed: show the value as it is and treat it as not final: an unrecognized settlement state is not settled. A resource with such a status has not ended unless it says so (a `completed_at`, or a final stream event): keep reading it as for any unfinished one. */
+        /**
+         * @description Whether a bar can still change. For a value not listed: show the value as it is and treat it as not final: an unrecognized settlement state is not settled. A resource with such a status has not ended unless it says so (a `completed_at`, or a final stream event): keep reading it as for any unfinished one.
+         * @example settled
+         * @example unsettled
+         */
         SettlementStatus: string;
         /**
          * @description The latest shared daily research report for a security, prepared before its target session. This data read
@@ -4422,35 +5202,35 @@ export interface components {
          */
         SharedResearchReport: {
             /**
-             * @description the object's type (`research.shared_report`)
-             * @constant
-             */
-            object: "research.shared_report";
-            instrument: components["schemas"]["Instrument"];
-            /**
              * @description Authored by Tauric AI.
              * @constant
              */
             authorship: "tauric_ai";
             /**
              * Format: date
-             * @description The trading session (YYYY-MM-DD) whose close the evidence runs through.
+             * @description The latest completed trading session (YYYY-MM-DD) when the report was prepared.
              */
             data_session: string;
-            /** @description The next trading session (YYYY-MM-DD): the report is prepared before it opens. Null when the calendar does not hold it yet. */
-            prepared_for: string | null;
-            /** @description When the report was written (UTC). */
-            generated_at: string | null;
-            /** @description the evidence cutoff, using inputs known to the API at this instant (UTC) */
-            known_at: string | null;
-            /** @description the report's stance on the expected 12-month total return */
-            stance: components["schemas"]["Stance"];
-            /** @description The report (markdown). */
-            report: string;
-            inputs: components["schemas"]["ResearchInputs"];
             /** @description What the report cites. */
             evidence: components["schemas"]["ResearchEvidence"] | null;
+            /** @description When the report was written (UTC). */
+            generated_at: string | null;
+            inputs: components["schemas"]["ResearchInputs"];
+            instrument: components["schemas"]["Instrument"];
+            /** @description the evidence cutoff, using inputs known to the API at this instant (UTC), news included */
+            known_at: string | null;
             method: components["schemas"]["ResearchMethod"];
+            /**
+             * @description the object's type (`research.shared_report`)
+             * @constant
+             */
+            object: "research.shared_report";
+            /** @description The next trading session (YYYY-MM-DD): the report is prepared before it opens. Null when the calendar does not hold it yet. */
+            prepared_for: string | null;
+            /** @description The report (markdown). */
+            report: string;
+            /** @description the report's stance on the expected 12-month total return */
+            stance: components["schemas"]["Stance"];
         };
         /**
          * @description `SH` (shares) or `PRN` (principal amount), as filed.
@@ -4464,16 +5244,22 @@ export interface components {
             members: string[];
         };
         SnapshotMember: {
-            series: components["schemas"]["SeriesMeta"];
-            latest: components["schemas"]["Observation"];
-            /** @description against the previous period and the period a year earlier */
+            /** @description two changes of `latest`, in this order: from the previous value held, and from the value a year earlier or the nearest one held; `from_period` names each */
             changes: components["schemas"]["Change"][];
-            /** @description newer periods published with no value */
-            missing: components["schemas"]["MissingPeriod"][];
             /** @description the member's newest period and freshness status */
             freshness: components["schemas"]["Freshness"];
+            latest: components["schemas"]["Observation"];
+            /** @description newer periods published with no value */
+            missing: components["schemas"]["MissingPeriod"][];
+            series: components["schemas"]["SeriesMeta"];
         };
-        /** @description The state of one input to a research report. For a value not listed: show the value as it is and treat it as not final: an unrecognized settlement state is not settled. A resource with such a status has not ended unless it says so (a `completed_at`, or a final stream event): keep reading it as for any unfinished one. */
+        /**
+         * @description The state of one input to a research report. For a value not listed: show the value as it is and treat it as not final: an unrecognized settlement state is not settled. A resource with such a status has not ended unless it says so (a `completed_at`, or a final stream event): keep reading it as for any unfinished one.
+         * @example in_progress
+         * @example read
+         * @example absent
+         * @example failed
+         */
         SourceRead: string;
         /**
          * @description A filed value's part in a statement line's value.
@@ -4485,112 +5271,303 @@ export interface components {
          * @enum {string}
          */
         Stance: "positive" | "neutral" | "negative";
-        /** @description A financial statement. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        /**
+         * @description A financial statement. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example income_statement
+         * @example balance_sheet
+         * @example cash_flow
+         */
         StatementName: string;
-        /** @description A statement's period: `annual`, `quarterly`, or `ttm` (the trailing twelve months). For a value not listed: show the value as it is, and do not combine, compare or convert the item as if it were on a period or basis you know. */
+        /**
+         * @description A financial statement.
+         * @enum {string}
+         */
+        StatementNameInput: "income_statement" | "balance_sheet" | "cash_flow";
+        /**
+         * @description A statement's period: `annual`, `quarterly`, or `ttm` (the trailing twelve months). For a value not listed: show the value as it is, and do not combine, compare or convert the item as if it were on a period or basis you know.
+         * @example annual
+         * @example quarterly
+         * @example ttm
+         */
         StatementPeriodType: string;
-        /** @description The filing to read where the chain stopped, by its accession and form. */
-        StopEvidence: {
-            /** @description the successor registrant's SEC Central Index Key, ten digits with leading zeros */
-            successor_cik: string;
-            /** @description the filing's accession number */
-            accession: string | null;
-            /** @description the SEC form type as filed (`10-K`, `10-Q/A`, `4`) */
-            form: string | null;
+        StochasticPeriods: {
+            /** @description the smoothing of %D, in sessions */
+            d_smoothing: number;
+            /** @description the smoothing of %K, in sessions */
+            k_smoothing: number;
+            /** @description %K's period, in sessions */
+            period: number;
         };
-        /** @description A GICS sub-industry. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        /**
+         * @description A GICS sub-industry. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example oil_gas_drilling
+         * @example oil_gas_equipment_services
+         * @example integrated_oil_gas
+         * @example oil_gas_exploration_production
+         * @example oil_gas_refining_marketing
+         * @example oil_gas_storage_transportation
+         * @example coal_consumable_fuels
+         * @example commodity_chemicals
+         * @example diversified_chemicals
+         * @example fertilizers_agricultural_chemicals
+         * @example industrial_gases
+         * @example specialty_chemicals
+         * @example construction_materials
+         * @example metal_glass_plastic_containers
+         * @example paper_plastic_packaging_products_materials
+         * @example aluminum
+         * @example diversified_metals_mining
+         * @example copper
+         * @example gold
+         * @example precious_metals_minerals
+         * @example silver
+         * @example steel
+         * @example forest_products
+         * @example paper_products
+         * @example aerospace_defense
+         * @example building_products
+         * @example construction_engineering
+         * @example electrical_components_equipment
+         * @example heavy_electrical_equipment
+         * @example industrial_conglomerates
+         * @example construction_machinery_heavy_transportation_equipment
+         * @example agricultural_farm_machinery
+         * @example industrial_machinery_supplies_components
+         * @example trading_companies_distributors
+         * @example commercial_printing
+         * @example environmental_facilities_services
+         * @example office_services_supplies
+         * @example diversified_support_services
+         * @example security_alarm_services
+         * @example human_resource_employment_services
+         * @example research_consulting_services
+         * @example data_processing_outsourced_services
+         * @example air_freight_logistics
+         * @example passenger_airlines
+         * @example marine_transportation
+         * @example rail_transportation
+         * @example cargo_ground_transportation
+         * @example passenger_ground_transportation
+         * @example airport_services
+         * @example highways_railtracks
+         * @example marine_ports_services
+         * @example automotive_parts_equipment
+         * @example tires_rubber
+         * @example automobile_manufacturers
+         * @example motorcycle_manufacturers
+         * @example consumer_electronics
+         * @example home_furnishings
+         * @example homebuilding
+         * @example household_appliances
+         * @example housewares_specialties
+         * @example leisure_products
+         * @example apparel_accessories_luxury_goods
+         * @example footwear
+         * @example textiles
+         * @example casinos_gaming
+         * @example hotels_resorts_cruise_lines
+         * @example leisure_facilities
+         * @example restaurants
+         * @example education_services
+         * @example specialized_consumer_services
+         * @example distributors
+         * @example broadline_retail
+         * @example apparel_retail
+         * @example computer_electronics_retail
+         * @example home_improvement_retail
+         * @example other_specialty_retail
+         * @example automotive_retail
+         * @example homefurnishing_retail
+         * @example drug_retail
+         * @example food_distributors
+         * @example food_retail
+         * @example consumer_staples_merchandise_retail
+         * @example brewers
+         * @example distillers_vintners
+         * @example soft_drinks_non_alcoholic_beverages
+         * @example agricultural_products_services
+         * @example packaged_foods_meats
+         * @example tobacco
+         * @example household_products
+         * @example personal_care_products
+         * @example health_care_equipment
+         * @example health_care_supplies
+         * @example health_care_distributors
+         * @example health_care_services
+         * @example health_care_facilities
+         * @example managed_health_care
+         * @example health_care_technology
+         * @example biotechnology
+         * @example pharmaceuticals
+         * @example life_sciences_tools_services
+         * @example diversified_banks
+         * @example regional_banks
+         * @example diversified_financial_services
+         * @example multi_sector_holdings
+         * @example specialized_finance
+         * @example commercial_residential_mortgage_finance
+         * @example transaction_payment_processing_services
+         * @example consumer_finance
+         * @example asset_management_custody_banks
+         * @example investment_banking_brokerage
+         * @example diversified_capital_markets
+         * @example financial_exchanges_data
+         * @example mortgage_reits
+         * @example insurance_brokers
+         * @example life_health_insurance
+         * @example multi_line_insurance
+         * @example property_casualty_insurance
+         * @example reinsurance
+         * @example it_consulting_other_services
+         * @example internet_services_infrastructure
+         * @example application_software
+         * @example systems_software
+         * @example communications_equipment
+         * @example technology_hardware_storage_peripherals
+         * @example electronic_equipment_instruments
+         * @example electronic_components
+         * @example electronic_manufacturing_services
+         * @example technology_distributors
+         * @example semiconductor_materials_equipment
+         * @example semiconductors
+         * @example alternative_carriers
+         * @example integrated_telecommunication_services
+         * @example wireless_telecommunication_services
+         * @example advertising
+         * @example broadcasting
+         * @example cable_satellite
+         * @example publishing
+         * @example movies_entertainment
+         * @example interactive_home_entertainment
+         * @example interactive_media_services
+         * @example electric_utilities
+         * @example gas_utilities
+         * @example multi_utilities
+         * @example water_utilities
+         * @example independent_power_producers_energy_traders
+         * @example renewable_electricity
+         * @example diversified_reits
+         * @example industrial_reits
+         * @example hotel_resort_reits
+         * @example office_reits
+         * @example health_care_reits
+         * @example multi_family_residential_reits
+         * @example single_family_residential_reits
+         * @example retail_reits
+         * @example other_specialized_reits
+         * @example self_storage_reits
+         * @example telecom_tower_reits
+         * @example timber_reits
+         * @example data_center_reits
+         * @example diversified_real_estate_activities
+         * @example real_estate_operating_companies
+         * @example real_estate_development
+         * @example real_estate_services
+         */
         SubIndustryKey: string;
         SummaryIndex: {
+            /** @description average daily volume over the last three months. Null for FX and crypto pairs. */
+            avg_volume: number | null;
+            /** @description the price's change from its reference; null when no reference is held. The reference is the previous close, with its session in `from_period`, or one as published, with `from_period` null; a crypto pair's is the price 24 hours earlier. On an ex-dividend date, `from_value` can be below `previous_close` */
+            change: components["schemas"]["Change"] | null;
+            /** @description a futures quote only: the contract it is from, such as `HEG27`; `change` compares the contract with its own previous close */
+            contract: string | null;
+            day: components["schemas"]["QuoteDay"] | null;
+            /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
+            field_states: {
+                [key: string]: components["schemas"]["FieldStateModel"];
+            };
             instrument: components["schemas"]["Instrument"];
-            /** @description `snapshot`: the latest quote observation; `last_close`: the newest completed session's close when no current quote observation is available (`field_states.snapshot` gives the reason); `exchange_quote`: a crypto pair's quote on its exchange */
-            quote_kind: components["schemas"]["QuoteKind"];
+            /** @description a security's market capitalization in whole units of its currency; `market_cap_basis` identifies price × `shares_outstanding` or a stated figure. Depositary receipts use receipt-equivalent shares; a stated figure may include all share classes without allocation. Stocks only. */
+            market_cap: number | null;
+            /** @description `price_x_shares_outstanding`: `price × shares_outstanding`, dated by `price_time`; `stated`: an independently stated figure that may include all share classes. The share count's as-of date is unknown. Stocks only. */
+            market_cap_basis: components["schemas"]["MarketCapBasis"] | null;
+            /** @description the price's session state: `regular`, `pre_market`, or `post_market` for its own session; `closed` for a previous session's price. Null for FX and crypto pairs, which trade around the clock without sessions. */
+            market_state: components["schemas"]["MarketState"] | null;
+            /** @description the change of the session `previous_close` is from, measured from the close of the session before it, lowered by the dividend on an ex-dividend date. Null when it cannot be computed, and for FX and crypto pairs */
+            previous_change: components["schemas"]["Change"] | null;
+            /** @description The previous session's close and its date, adjusted for splits only; `field_states.previous_close` is `split_adjusted` when a split's ex-date requires post-split terms. `/history` also adjusts for dividends, so align adjustment bases before comparing. For series and futures it is the last completed session's daily close, not an exchange settlement price; its bar in `/history` is `unsettled` until it is final. Null for FX and crypto pairs, which trade around the clock without sessions. */
+            previous_close: components["schemas"]["DatedValue"] | null;
             /** @description the last price, in the instrument's currency and price scale */
             price: number | null;
             /** @description `unadjusted`: as traded; `split_dividend_adjusted`: a security's close adjusted for splits and dividends, on the same basis as `/history` */
             price_basis: components["schemas"]["PriceBasis"] | null;
             /** @description the price's timestamp (UTC). Null for a last close, which has a session date, not a time. */
             price_time: string | null;
-            /** @description true when an update is overdue, false when it is current; null when it is not judged */
-            stale: boolean | null;
+            /** @description `snapshot`: the latest quote observation; `last_close`: the newest completed session's close when no current quote observation is available (`field_states.snapshot` gives the reason); `exchange_quote`: a crypto pair's quote on its exchange */
+            quote_kind: components["schemas"]["QuoteKind"];
+            range_52w: components["schemas"]["Range52w"] | null;
             /** @description the price's trading session: the close's session for `last_close`, or `day.date` for `snapshot`. Null for FX and crypto pairs, which trade around the clock without sessions. */
             session_date: string | null;
-            day: components["schemas"]["QuoteDay"] | null;
-            /** @description The previous session's close and its date, adjusted for splits only; `field_states.previous_close` is `split_adjusted` when a split's ex-date requires post-split terms. `/history` also adjusts for dividends, so align adjustment bases before comparing. For series and futures it is the last completed session's daily close, not an exchange settlement price; its bar in `/history` is `unsettled` until it is final. Null for FX and crypto pairs, which trade around the clock without sessions. */
-            previous_close: components["schemas"]["DatedValue"] | null;
-            /** @description the price's change from its reference (`basis`): `to_value` is `price`, and `absolute` the exact difference of the two served numbers; null when no reference is held */
-            change: components["schemas"]["Change"] | null;
-            range_52w: components["schemas"]["Range52w"] | null;
-            /** @description the price's session state: `regular`, `pre_market`, or `post_market` for its own session; `closed` for a previous session's price. Null for FX and crypto pairs, which trade around the clock without sessions. */
-            market_state: components["schemas"]["MarketState"] | null;
-            /** @description a security's market capitalization in whole units of its currency; `market_cap_basis` identifies price × `shares_outstanding` or a stated figure. Depositary receipts use receipt-equivalent shares; a stated figure may include all share classes without allocation. Stocks only. */
-            market_cap: number | null;
-            /** @description `price_x_shares_outstanding`: `price × shares_outstanding`, dated by `price_time`; `stated`: an independently stated figure that may include all share classes. The share count's as-of date is unknown. Stocks only. */
-            market_cap_basis: components["schemas"]["MarketCapBasis"] | null;
             /** @description the share count in units of the quoted security (receipt-equivalent shares for depositary receipts); its as-of date is unknown. Securities only. */
             shares_outstanding: number | null;
-            /** @description average daily volume over the last three months. Null for FX and crypto pairs. */
-            avg_volume: number | null;
-            /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
-            field_states: {
-                [key: string]: components["schemas"]["FieldStateModel"];
-            };
+            /** @description true when an update is overdue, false when it is current; null when it is not judged */
+            stale: boolean | null;
+            /** @description the IANA time zone of the instrument's sessions: its exchange's, such as `America/New_York` for a US listing or `America/Chicago` for a CME or CBOT future; `Europe/London` for an FX pair and `UTC` for a crypto pair. `price_time` stays in UTC */
+            timezone: string;
             /** @description the basket's group */
             group: string;
         };
         SummarySector: {
+            /** @description average daily volume over the last three months. Null for FX and crypto pairs. */
+            avg_volume: number | null;
+            /** @description the price's change from its reference; null when no reference is held. The reference is the previous close, with its session in `from_period`, or one as published, with `from_period` null; a crypto pair's is the price 24 hours earlier. On an ex-dividend date, `from_value` can be below `previous_close` */
+            change: components["schemas"]["Change"] | null;
+            /** @description a futures quote only: the contract it is from, such as `HEG27`; `change` compares the contract with its own previous close */
+            contract: string | null;
+            day: components["schemas"]["QuoteDay"] | null;
+            /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
+            field_states: {
+                [key: string]: components["schemas"]["FieldStateModel"];
+            };
             instrument: components["schemas"]["Instrument"];
-            /** @description `snapshot`: the latest quote observation; `last_close`: the newest completed session's close when no current quote observation is available (`field_states.snapshot` gives the reason); `exchange_quote`: a crypto pair's quote on its exchange */
-            quote_kind: components["schemas"]["QuoteKind"];
+            /** @description a security's market capitalization in whole units of its currency; `market_cap_basis` identifies price × `shares_outstanding` or a stated figure. Depositary receipts use receipt-equivalent shares; a stated figure may include all share classes without allocation. Stocks only. */
+            market_cap: number | null;
+            /** @description `price_x_shares_outstanding`: `price × shares_outstanding`, dated by `price_time`; `stated`: an independently stated figure that may include all share classes. The share count's as-of date is unknown. Stocks only. */
+            market_cap_basis: components["schemas"]["MarketCapBasis"] | null;
+            /** @description the price's session state: `regular`, `pre_market`, or `post_market` for its own session; `closed` for a previous session's price. Null for FX and crypto pairs, which trade around the clock without sessions. */
+            market_state: components["schemas"]["MarketState"] | null;
+            /** @description the change of the session `previous_close` is from, measured from the close of the session before it, lowered by the dividend on an ex-dividend date. Null when it cannot be computed, and for FX and crypto pairs */
+            previous_change: components["schemas"]["Change"] | null;
+            /** @description The previous session's close and its date, adjusted for splits only; `field_states.previous_close` is `split_adjusted` when a split's ex-date requires post-split terms. `/history` also adjusts for dividends, so align adjustment bases before comparing. For series and futures it is the last completed session's daily close, not an exchange settlement price; its bar in `/history` is `unsettled` until it is final. Null for FX and crypto pairs, which trade around the clock without sessions. */
+            previous_close: components["schemas"]["DatedValue"] | null;
             /** @description the last price, in the instrument's currency and price scale */
             price: number | null;
             /** @description `unadjusted`: as traded; `split_dividend_adjusted`: a security's close adjusted for splits and dividends, on the same basis as `/history` */
             price_basis: components["schemas"]["PriceBasis"] | null;
             /** @description the price's timestamp (UTC). Null for a last close, which has a session date, not a time. */
             price_time: string | null;
-            /** @description true when an update is overdue, false when it is current; null when it is not judged */
-            stale: boolean | null;
-            /** @description the price's trading session: the close's session for `last_close`, or `day.date` for `snapshot`. Null for FX and crypto pairs, which trade around the clock without sessions. */
-            session_date: string | null;
-            day: components["schemas"]["QuoteDay"] | null;
-            /** @description The previous session's close and its date, adjusted for splits only; `field_states.previous_close` is `split_adjusted` when a split's ex-date requires post-split terms. `/history` also adjusts for dividends, so align adjustment bases before comparing. For series and futures it is the last completed session's daily close, not an exchange settlement price; its bar in `/history` is `unsettled` until it is final. Null for FX and crypto pairs, which trade around the clock without sessions. */
-            previous_close: components["schemas"]["DatedValue"] | null;
-            /** @description the price's change from its reference (`basis`): `to_value` is `price`, and `absolute` the exact difference of the two served numbers; null when no reference is held */
-            change: components["schemas"]["Change"] | null;
+            /** @description `snapshot`: the latest quote observation; `last_close`: the newest completed session's close when no current quote observation is available (`field_states.snapshot` gives the reason); `exchange_quote`: a crypto pair's quote on its exchange */
+            quote_kind: components["schemas"]["QuoteKind"];
             range_52w: components["schemas"]["Range52w"] | null;
-            /** @description the price's session state: `regular`, `pre_market`, or `post_market` for its own session; `closed` for a previous session's price. Null for FX and crypto pairs, which trade around the clock without sessions. */
-            market_state: components["schemas"]["MarketState"] | null;
-            /** @description a security's market capitalization in whole units of its currency; `market_cap_basis` identifies price × `shares_outstanding` or a stated figure. Depositary receipts use receipt-equivalent shares; a stated figure may include all share classes without allocation. Stocks only. */
-            market_cap: number | null;
-            /** @description `price_x_shares_outstanding`: `price × shares_outstanding`, dated by `price_time`; `stated`: an independently stated figure that may include all share classes. The share count's as-of date is unknown. Stocks only. */
-            market_cap_basis: components["schemas"]["MarketCapBasis"] | null;
-            /** @description the share count in units of the quoted security (receipt-equivalent shares for depositary receipts); its as-of date is unknown. Securities only. */
-            shares_outstanding: number | null;
-            /** @description average daily volume over the last three months. Null for FX and crypto pairs. */
-            avg_volume: number | null;
-            /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
-            field_states: {
-                [key: string]: components["schemas"]["FieldStateModel"];
-            };
             /** @description the sector this ETF represents, using a key from `GET /v1/taxonomy/gics/sectors`; identifies the fund's exposure */
             sector_key: components["schemas"]["SectorKey"];
+            /** @description the price's trading session: the close's session for `last_close`, or `day.date` for `snapshot`. Null for FX and crypto pairs, which trade around the clock without sessions. */
+            session_date: string | null;
+            /** @description the share count in units of the quoted security (receipt-equivalent shares for depositary receipts); its as-of date is unknown. Securities only. */
+            shares_outstanding: number | null;
+            /** @description true when an update is overdue, false when it is current; null when it is not judged */
+            stale: boolean | null;
+            /** @description the IANA time zone of the instrument's sessions: its exchange's, such as `America/New_York` for a US listing or `America/Chicago` for a CME or CBOT future; `Europe/London` for an FX pair and `UTC` for a crypto pair. `price_time` stays in UTC */
+            timezone: string;
             /** @description the basket's group */
             group: string;
         };
         /** @description TIPS breakeven inflation rates by maturity, with their population and freshness. */
         TIPSBreakevensResponse: {
+            /** @description the page's rows, in the list's order */
+            data: components["schemas"]["Breakeven"][];
+            /** @description `through`: the oldest member's newest period end */
+            freshness: components["schemas"]["FreshnessBase"];
+            /** @description the cursor for the next page; null at the end of the list */
+            next_cursor: string | null;
             /**
              * @description the object's type, constant for a schema (`list` for a page)
              * @default list
              * @constant
              */
             object: "list";
-            /** @description the cursor for the next page; null at the end of the list */
-            next_cursor: string | null;
-            /** @description the page's rows, in the list's order */
-            data: components["schemas"]["Breakeven"][];
             population: components["schemas"]["Population"];
-            /** @description `through`: the oldest member's newest period end */
-            freshness: components["schemas"]["FreshnessBase"];
         };
         /**
          * @description Technical indicators calculated from completed sessions with non-null values. Unsettled completed bars are
@@ -4598,72 +5575,74 @@ export interface components {
          *     `window.missing`
          */
         TechnicalsResponse: {
-            instrument: components["schemas"]["Instrument"];
-            /** @description the input basis: session closes on the same basis as `/history` */
-            price_basis: components["schemas"]["PriceBasis"] | null;
-            /** @description the last session included in the calculation (YYYY-MM-DD) */
-            through: string | null;
-            /** @description the value the indicators end on, and its date: the last session's close */
-            last_value: components["schemas"]["DatedValue"] | null;
-            window: components["schemas"]["TechnicalsWindow"];
-            /** @description false: the instrument's volume is not reported, or a session's volume in the window is not available (vwma, mfi, pvo are null) */
-            volume_available: boolean | null;
-            /** @description RSI(14), Wilder smoothing; 0 to 100 (read against 30 and 70) */
-            rsi: number | null;
-            /** @description MACD(12, 26) line: EMA12 − EMA26, in price units */
-            macd: number | null;
-            /** @description the MACD line's 9-session EMA, in price units */
-            macd_signal: number | null;
-            /** @description macd − macd_signal, in price units */
-            macd_histogram: number | null;
-            /** @description the stochastic oscillator's %K (9, 3, 3); 0 to 100 */
-            stochastic_k: number | null;
-            /** @description the stochastic oscillator's %D (%K smoothed); 0 to 100 */
-            stochastic_d: number | null;
-            /** @description CCI(14); unbounded, centered on 0 (±100 customary thresholds) */
-            cci: number | null;
-            /** @description the one-step change of the values (`last_value` against the value before it), in percent, close-to-close. Null for a series that changes in percentage points or points. */
-            roc: number | null;
-            /** @description the 50-session simple moving average of the close */
-            sma_50: number | null;
-            /** @description the 200-session simple moving average of the close */
-            sma_200: number | null;
-            /** @description the 10-session exponential moving average of the close */
-            ema_10: number | null;
-            /** @description the 50-session exponential moving average of the close */
-            ema_50: number | null;
-            /** @description the upper Bollinger band (20 sessions, 2 standard deviations) */
-            bb_upper: number | null;
-            /** @description the middle Bollinger band: the 20-session simple moving average of the close */
-            bb_middle: number | null;
-            /** @description the lower Bollinger band (20 sessions, 2 standard deviations) */
-            bb_lower: number | null;
+            /** @description ADX (directional-indicator length 14, smoothing 6); trend strength, 0 to 100 */
+            adx: number | null;
             /** @description average true range (14) */
             atr: number | null;
             /** @description average true range (5) */
             atr_5: number | null;
-            /** @description (close − 75-session mean) / 75-session standard deviation */
-            z_score_75: number | null;
-            /** @description Percentage Volume Oscillator (12, 26), in percent */
-            pvo: number | null;
-            /** @description Money Flow Index(14); 0 to 100 */
-            mfi: number | null;
-            /** @description ADX (directional-indicator length 14, smoothing 6); trend strength, 0 to 100 */
-            adx: number | null;
-            /** @description volume-weighted moving average (20) */
-            vwma: number | null;
-            /** @description Ichimoku cloud (9, 26, 52), in price units */
-            ichimoku: components["schemas"]["Ichimoku"] | null;
-            /** @description comparison of `sma_50` with `sma_200`: `above` when greater, `below` when less, or `equal` */
-            sma50_vs_sma200: components["schemas"]["AveragePosition"] | null;
-            /** @description comparison of `last_value` with `sma_50`: `above` when greater, otherwise `below` */
-            price_vs_sma50: components["schemas"]["PricePosition"] | null;
-            /** @description comparison of `last_value` with `sma_200`: `above` when greater, otherwise `below` */
-            price_vs_sma200: components["schemas"]["PricePosition"] | null;
+            /** @description the lower Bollinger band (20 sessions, 2 standard deviations) */
+            bb_lower: number | null;
+            /** @description the middle Bollinger band: the 20-session simple moving average of the close */
+            bb_middle: number | null;
+            /** @description the upper Bollinger band (20 sessions, 2 standard deviations) */
+            bb_upper: number | null;
+            /** @description CCI(14); unbounded, centered on 0 (±100 customary thresholds) */
+            cci: number | null;
+            /** @description the 10-session exponential moving average of the close */
+            ema_10: number | null;
+            /** @description the 50-session exponential moving average of the close */
+            ema_50: number | null;
             /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
             field_states: {
                 [key: string]: components["schemas"]["FieldStateModel"];
             };
+            /** @description Ichimoku cloud (9, 26, 52), in price units */
+            ichimoku: components["schemas"]["Ichimoku"] | null;
+            instrument: components["schemas"]["Instrument"];
+            /** @description the value the indicators end on, and its date: the last session's close */
+            last_value: components["schemas"]["DatedValue"] | null;
+            /** @description MACD(12, 26) line: EMA12 − EMA26, in price units */
+            macd: number | null;
+            /** @description macd − macd_signal, in price units */
+            macd_histogram: number | null;
+            /** @description the MACD line's 9-session EMA, in price units */
+            macd_signal: number | null;
+            /** @description Money Flow Index(14); 0 to 100 */
+            mfi: number | null;
+            /** @description each indicator's settings, where its name does not state them: its periods in sessions, and the Bollinger bands' width */
+            parameters: components["schemas"]["IndicatorPeriods"];
+            /** @description the input basis: session closes on the same basis as `/history` */
+            price_basis: components["schemas"]["PriceBasis"] | null;
+            /** @description comparison of `last_value` with `sma_200`: `above` when greater, otherwise `below` */
+            price_vs_sma200: components["schemas"]["PricePosition"] | null;
+            /** @description comparison of `last_value` with `sma_50`: `above` when greater, otherwise `below` */
+            price_vs_sma50: components["schemas"]["PricePosition"] | null;
+            /** @description Percentage Volume Oscillator (12, 26), in percent */
+            pvo: number | null;
+            /** @description the one-step change of the values (`last_value` against the value before it), in percent, close-to-close. Null for a series that changes in percentage points or points. */
+            roc: number | null;
+            /** @description RSI(14), Wilder smoothing; 0 to 100 (read against 30 and 70) */
+            rsi: number | null;
+            /** @description comparison of `sma_50` with `sma_200`: `above` when greater, `below` when less, or `equal` */
+            sma50_vs_sma200: components["schemas"]["AveragePosition"] | null;
+            /** @description the 200-session simple moving average of the close */
+            sma_200: number | null;
+            /** @description the 50-session simple moving average of the close */
+            sma_50: number | null;
+            /** @description the stochastic oscillator's %D (%K smoothed); 0 to 100 */
+            stochastic_d: number | null;
+            /** @description the stochastic oscillator's %K (9, 3, 3); 0 to 100 */
+            stochastic_k: number | null;
+            /** @description the last session included in the calculation (YYYY-MM-DD) */
+            through: string | null;
+            /** @description false: the instrument's volume is not reported, or a session's volume in the window is not available (vwma, mfi, pvo are null) */
+            volume_available: boolean | null;
+            /** @description volume-weighted moving average (20) */
+            vwma: number | null;
+            window: components["schemas"]["TechnicalsWindow"];
+            /** @description (close − 75-session mean) / 75-session standard deviation */
+            z_score_75: number | null;
         };
         TechnicalsWindow: {
             /** @description the bars the window held (used and skipped) */
@@ -4674,63 +5653,63 @@ export interface components {
             settled_through: string | null;
         };
         TemporarilyUnavailableError: {
-            /** @description could not be read right now; `Retry-After` says when to retry */
-            code: string;
+            /**
+             * @description could not be read right now; `Retry-After` says when to retry
+             * @constant
+             */
+            code: "temporarily_unavailable";
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         Theme: {
-            /** @description the theme's total entity count, the population, including members omitted from `members` */
-            size: number;
             /** @description the 50 most-mentioned members, by `mentions`; `size` counts every member */
             members: components["schemas"]["ThemeMember"][];
+            /** @description the theme's total entity count, the population, including members omitted from `members` */
+            size: number;
         };
         ThemeMember: {
             /** @description the entity's key, `{type}:{normalized name}` (the `entity` filter of `GET /v1/news`) */
             key: string;
-            /** @description a display name the articles use for the entity */
-            name: string;
             /** @description how many stories in the snapshot's window mention the entity (a story's copies count once) */
             mentions: number;
+            /** @description a display name the articles use for the entity */
+            name: string;
         };
         /** @description Weekly themes grouping entities mentioned together in articles. */
         ThemesResponse: {
+            /**
+             * @description Authored by Tauric AI.
+             * @constant
+             */
+            authorship: "tauric_ai";
+            /** @description the page's themes, largest `size` first */
+            data: components["schemas"]["Theme"][];
+            /**
+             * Format: date-time
+             * @description when the snapshot was computed
+             */
+            generated_at: string;
+            /** @description the cursor for the next page; null at the end of the list */
+            next_cursor: string | null;
             /**
              * @description the object's type, constant for a schema (`list` for a page)
              * @default list
              * @constant
              */
             object: "list";
-            /** @description the cursor for the next page; null at the end of the list */
-            next_cursor: string | null;
-            /**
-             * @description Authored by Tauric AI.
-             * @constant
-             */
-            authorship: "tauric_ai";
-            /** @description the trailing window of articles the snapshot was computed over, in days */
-            window_days: number;
-            /**
-             * Format: date-time
-             * @description when the snapshot was computed
-             */
-            generated_at: string;
             point_in_time: components["schemas"]["PointInTime"];
-            /** @description the page's themes, largest `size` first */
-            data: components["schemas"]["Theme"][];
+            /** @description the trailing window of articles the snapshot covers, in days */
+            window_days: number;
         };
         /** @description What the thesis was written from. */
         ThesisEvidence: {
-            /** @description references of the digests the thesis was written from, each opened exactly by `GET /v1/digests/{digest_id}` (each claim also cites its articles and digest items inside `content`) */
-            digests: string[];
             /** @description the evidence cutoff */
             cutoff_at: string | null;
+            /** @description references of the digests the thesis was written from, each opened exactly by `GET /v1/digests/{digest_id}` (each claim also cites its articles and digest items inside `content`) */
+            digests: string[];
         };
-        /** @description A Tauric AI thesis for one security, summarizing evidence without taking a directional view, served as written. */
+        /** @description A Tauric AI thesis for one security, summarizing evidence without taking a directional view. */
         ThesisResponse: {
-            /** @description the subject security; a claim that omits its name refers to it */
-            instrument: components["schemas"]["Instrument"];
-            point_in_time: components["schemas"]["PointInTime"];
-            /** @description a fingerprint of the content as served: it changes exactly when what you read changes; null when the content is withdrawn */
-            revision: string | null;
+            /** @description each article the content cites, once, in the order of first citation; the content's `article_ids` are their `id`s. An article withdrawn since keeps its `id`, with its other fields null (`field_states`). Null when `content` is null */
+            articles: components["schemas"]["CitedArticle"][] | null;
             /**
              * @description Authored by Tauric AI.
              * @constant
@@ -4740,159 +5719,252 @@ export interface components {
             content: {
                 [key: string]: unknown;
             } | null;
-            /** @description true when a later version of this thesis exists; the read without `known_at` serves the newest */
-            superseded: boolean;
+            /** @description each digest item the content cites (`digest_refs`), once, in the order of first citation. Null when `content` is null */
+            digest_items: components["schemas"]["DigestItem"][] | null;
             /** @description the evidence references */
             evidence: components["schemas"]["ThesisEvidence"] | null;
+            /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
+            field_states: {
+                [key: string]: components["schemas"]["FieldStateModel"];
+            };
             /**
              * Format: date-time
              * @description when this thesis was written
              */
             generated_at: string;
-            /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
-            field_states: {
-                [key: string]: components["schemas"]["FieldStateModel"];
-            };
+            /** @description the subject security; a claim that omits its name refers to it */
+            instrument: components["schemas"]["Instrument"];
+            point_in_time: components["schemas"]["PointInTime"];
+            /** @description a fingerprint of the content as served: it changes exactly when what you read changes; null when the content is withdrawn */
+            revision: string | null;
+            /** @description true when a later version of this thesis exists; the read without `known_at` serves the newest */
+            superseded: boolean;
         };
         /**
          * @description Whether a Form 4 was reported early or late, as filed.
          * @enum {string}
          */
         Timeliness: "E" | "L";
-        /** @description A Treasury yield's maturity. For a value not listed: show the value as it is, and do not combine, compare or convert the item as if it were on a period or basis you know. */
+        /**
+         * @description A Treasury yield's maturity. For a value not listed: show the value as it is, and do not combine, compare or convert the item as if it were on a period or basis you know.
+         * @example 1M
+         * @example 3M
+         * @example 6M
+         * @example 1Y
+         * @example 2Y
+         * @example 3Y
+         * @example 5Y
+         * @example 7Y
+         * @example 10Y
+         * @example 20Y
+         * @example 30Y
+         */
         TreasuryMaturity: string;
         /**
          * @description A filing that may or may not be known at `known_at`, because its acceptance time is uncertain. Selection uses
          *     the returned acceptance time.
          */
         UncertainAcceptance: {
-            /** @description the filing's SEC accession number (`0000320193-26-000006`) */
-            accession: string;
-            /** @description the registrant's SEC Central Index Key, ten digits with leading zeros */
-            cik: string;
             /**
              * Format: date-time
              * @description the served acceptance time; the actual time can differ by up to a few hours
              */
             accepted_at: string;
+            /** @description the filing's SEC accession number (`0000320193-26-000006`) */
+            accession: string;
+            /** @description the registrant's SEC Central Index Key, ten digits with leading zeros */
+            cik: string;
             /** @description whether the served time put the filing (and its facts) inside the answer */
             selected: boolean;
         };
-        /** @description What a series' unit measures. For a value not listed: show the number with the unit as it is, and do not combine, compare or convert it as if it were in a unit you know. */
+        /**
+         * @description What a series' unit measures. For a value not listed: show the number with the unit as it is, and do not combine, compare or convert it as if it were in a unit you know.
+         * @example percent
+         * @example percentage_points
+         * @example index
+         * @example index_points
+         * @example currency
+         * @example count
+         * @example quantity
+         * @example ratio
+         */
         UnitKind: string;
-        /** @description The physical unit of a quantity. For a value not listed: show the number with the unit as it is, and do not combine, compare or convert it as if it were in a unit you know. */
+        /**
+         * @description The physical unit of a quantity. For a value not listed: show the number with the unit as it is, and do not combine, compare or convert it as if it were in a unit you know.
+         * @example barrel
+         * @example bushel
+         * @example acre
+         * @example pound
+         * @example short_ton
+         * @example hour
+         */
         UnitMeasure: string;
-        /** @description The denominator of a per-unit value. For a value not listed: show the number with the unit as it is, and do not combine, compare or convert it as if it were in a unit you know. */
+        /**
+         * @description The denominator of a per-unit value. For a value not listed: show the number with the unit as it is, and do not combine, compare or convert it as if it were in a unit you know.
+         * @example day
+         * @example hour
+         * @example bushel
+         * @example pound
+         * @example short_ton
+         * @example harvested_acre
+         * @example share
+         */
         UnitPer: string;
-        UnsupportedMediaTypeError: {
-            /** @description the body's `Content-Type` or `Content-Encoding` is not accepted */
+        /** @description An error whose code this document does not list: a later version added it. */
+        UnlistedError: {
+            /** @description a code this document does not list */
             code: string;
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
-        /** @description What kind of value an observation is. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        UnsupportedMediaTypeError: {
+            /**
+             * @description the body's `Content-Type` or `Content-Encoding` is not accepted
+             * @constant
+             */
+            code: "unsupported_media_type";
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
+        /**
+         * @description What kind of value an observation is. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example observed
+         * @example estimate
+         * @example forecast
+         * @example projection
+         * @example model_output
+         * @example derived
+         * @example unknown
+         */
         ValueKind: string;
-        /** @description The unit a 13F filing states its amounts in. For a value not listed: show the number with the unit as it is, and do not combine, compare or convert it as if it were in a unit you know. */
+        /**
+         * @description The unit a 13F filing states its amounts in. For a value not listed: show the number with the unit as it is, and do not combine, compare or convert it as if it were in a unit you know.
+         * @example dollars
+         * @example thousands
+         */
         ValueUnit: string;
         ValuesCoverage: {
-            /** @description the start of the window's oldest period served */
-            from: string | null;
-            /** @description the end of the window's newest period served */
-            through: string | null;
             /** @description true when every period of the window is, across the pages, served or named in `missing`; false with `complete_reason`; null for a day or week series */
             complete: boolean | null;
             /** @description why `complete` is not true: `not_available_yet` when nothing in the window is available yet; `insufficient_history` when the window reaches before the history held; `not_known_at` when nothing was known at `known_at`; null otherwise */
             complete_reason: components["schemas"]["CoverageReason"] | null;
-            /** @description each period within this page not served whole, with why; each is on exactly one page */
-            missing: components["schemas"]["MissingPeriod"][];
+            /** @description the start of the window's oldest period served */
+            from: string | null;
             /** @description the start of the oldest period held */
             history_from: string | null;
+            /** @description each period within this page not served whole, with why; each is on exactly one page */
+            missing: components["schemas"]["MissingPeriod"][];
+            /** @description the end of the window's newest period served */
+            through: string | null;
         };
-        /** @description How a value's vintage is known. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        /**
+         * @description How a value's vintage is known. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example recorded
+         * @example published_vintage
+         */
         VintageEvidence: string;
-        /** @description When a vintage becomes readable with `known_at`. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        /**
+         * @description When a vintage becomes readable with `known_at`. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example end_of_vintage_day
+         * @example publication_time
+         */
         VintagePlacement: string;
-        /** @description How exact a vintage's time is. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        /**
+         * @description How exact a vintage's time is. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example day
+         * @example instant
+         */
         VintagePrecision: string;
         VixPoint: {
+            /** @description average daily volume over the last three months. Null for FX and crypto pairs. */
+            avg_volume: number | null;
+            /** @description the price's change from its reference; null when no reference is held. The reference is the previous close, with its session in `from_period`, or one as published, with `from_period` null; a crypto pair's is the price 24 hours earlier. On an ex-dividend date, `from_value` can be below `previous_close` */
+            change: components["schemas"]["Change"] | null;
+            /** @description the newest settled close minus the close 5 settled bars earlier; before the price's session settles, the newest settled close is an earlier session's */
+            change_5d: components["schemas"]["Change"];
+            /** @description a futures quote only: the contract it is from, such as `HEG27`; `change` compares the contract with its own previous close */
+            contract: string | null;
+            day: components["schemas"]["QuoteDay"] | null;
+            /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
+            field_states: {
+                [key: string]: components["schemas"]["FieldStateModel"];
+            };
             instrument: components["schemas"]["Instrument"];
-            /** @description `snapshot`: the latest quote observation; `last_close`: the newest completed session's close when no current quote observation is available (`field_states.snapshot` gives the reason); `exchange_quote`: a crypto pair's quote on its exchange */
-            quote_kind: components["schemas"]["QuoteKind"];
+            /** @description a security's market capitalization in whole units of its currency; `market_cap_basis` identifies price × `shares_outstanding` or a stated figure. Depositary receipts use receipt-equivalent shares; a stated figure may include all share classes without allocation. Stocks only. */
+            market_cap: number | null;
+            /** @description `price_x_shares_outstanding`: `price × shares_outstanding`, dated by `price_time`; `stated`: an independently stated figure that may include all share classes. The share count's as-of date is unknown. Stocks only. */
+            market_cap_basis: components["schemas"]["MarketCapBasis"] | null;
+            /** @description the price's session state: `regular`, `pre_market`, or `post_market` for its own session; `closed` for a previous session's price. Null for FX and crypto pairs, which trade around the clock without sessions. */
+            market_state: components["schemas"]["MarketState"] | null;
+            /** @description the change of the session `previous_close` is from, measured from the close of the session before it, lowered by the dividend on an ex-dividend date. Null when it cannot be computed, and for FX and crypto pairs */
+            previous_change: components["schemas"]["Change"] | null;
+            /** @description The previous session's close and its date, adjusted for splits only; `field_states.previous_close` is `split_adjusted` when a split's ex-date requires post-split terms. `/history` also adjusts for dividends, so align adjustment bases before comparing. For series and futures it is the last completed session's daily close, not an exchange settlement price; its bar in `/history` is `unsettled` until it is final. Null for FX and crypto pairs, which trade around the clock without sessions. */
+            previous_close: components["schemas"]["DatedValue"] | null;
             /** @description the last price, in the instrument's currency and price scale */
             price: number | null;
             /** @description `unadjusted`: as traded; `split_dividend_adjusted`: a security's close adjusted for splits and dividends, on the same basis as `/history` */
             price_basis: components["schemas"]["PriceBasis"] | null;
             /** @description the price's timestamp (UTC). Null for a last close, which has a session date, not a time. */
             price_time: string | null;
-            /** @description true when an update is overdue, false when it is current; null when it is not judged */
-            stale: boolean | null;
+            /** @description `snapshot`: the latest quote observation; `last_close`: the newest completed session's close when no current quote observation is available (`field_states.snapshot` gives the reason); `exchange_quote`: a crypto pair's quote on its exchange */
+            quote_kind: components["schemas"]["QuoteKind"];
+            range_52w: components["schemas"]["Range52w"] | null;
             /** @description the price's trading session: the close's session for `last_close`, or `day.date` for `snapshot`. Null for FX and crypto pairs, which trade around the clock without sessions. */
             session_date: string | null;
-            day: components["schemas"]["QuoteDay"] | null;
-            /** @description The previous session's close and its date, adjusted for splits only; `field_states.previous_close` is `split_adjusted` when a split's ex-date requires post-split terms. `/history` also adjusts for dividends, so align adjustment bases before comparing. For series and futures it is the last completed session's daily close, not an exchange settlement price; its bar in `/history` is `unsettled` until it is final. Null for FX and crypto pairs, which trade around the clock without sessions. */
-            previous_close: components["schemas"]["DatedValue"] | null;
-            /** @description the price's change from its reference (`basis`): `to_value` is `price`, and `absolute` the exact difference of the two served numbers; null when no reference is held */
-            change: components["schemas"]["Change"] | null;
-            range_52w: components["schemas"]["Range52w"] | null;
-            /** @description the price's session state: `regular`, `pre_market`, or `post_market` for its own session; `closed` for a previous session's price. Null for FX and crypto pairs, which trade around the clock without sessions. */
-            market_state: components["schemas"]["MarketState"] | null;
-            /** @description a security's market capitalization in whole units of its currency; `market_cap_basis` identifies price × `shares_outstanding` or a stated figure. Depositary receipts use receipt-equivalent shares; a stated figure may include all share classes without allocation. Stocks only. */
-            market_cap: number | null;
-            /** @description `price_x_shares_outstanding`: `price × shares_outstanding`, dated by `price_time`; `stated`: an independently stated figure that may include all share classes. The share count's as-of date is unknown. Stocks only. */
-            market_cap_basis: components["schemas"]["MarketCapBasis"] | null;
             /** @description the share count in units of the quoted security (receipt-equivalent shares for depositary receipts); its as-of date is unknown. Securities only. */
             shares_outstanding: number | null;
-            /** @description average daily volume over the last three months. Null for FX and crypto pairs. */
-            avg_volume: number | null;
-            /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
-            field_states: {
-                [key: string]: components["schemas"]["FieldStateModel"];
-            };
-            /** @description the close minus the close 5 settled bars earlier, with basis `observation_5_back` */
-            change_5d: components["schemas"]["Change"];
+            /** @description true when an update is overdue, false when it is current; null when it is not judged */
+            stale: boolean | null;
+            /** @description the IANA time zone of the instrument's sessions: its exchange's, such as `America/New_York` for a US listing or `America/Chicago` for a CME or CBOT future; `Europe/London` for an FX pair and `UTC` for a crypto pair. `price_time` stays in UTC */
+            timezone: string;
         };
         /**
          * @description Quotes and 5-day changes for VIX spot and the 9-day, 3-month, 6-month, and 1-year indices. Unavailable points
          *     are null and listed in `population.missing`; `structure` and `slope` require spot and the 3-month point.
          */
         VixTermResponse: {
-            spot: components["schemas"]["VixPoint"] | null;
-            vix_9d: components["schemas"]["VixPoint"] | null;
-            vix_3m: components["schemas"]["VixPoint"] | null;
-            vix_6m: components["schemas"]["VixPoint"] | null;
-            vix_1y: components["schemas"]["VixPoint"] | null;
-            /** @description the 3-month point above spot (contango) or not (backwardation), from the operands of `slope` */
-            structure: components["schemas"]["CurveStructure"] | null;
-            /** @description 3-month minus spot, in index points, using prices from the same `session_date` */
-            slope: number | null;
-            /** @description the session `slope` and `structure` describe (YYYY-MM-DD) */
-            session_date: string | null;
             /** @description fields with a limit a client can act on, each `{reason, retry}`: `reason` is the reason code (Values and data quality lists each), and `retry` says whether asking again can change it. A null field with no entry here means no value is served there; the field's description says when it can be null */
             field_states: {
                 [key: string]: components["schemas"]["FieldStateModel"];
             };
-            population: components["schemas"]["Population"];
             /** @description `through`: the oldest trading session among the members' quotes; `stale` when any member's quote is */
             freshness: components["schemas"]["Freshness"];
+            population: components["schemas"]["Population"];
+            /** @description the session `slope` and `structure` describe (YYYY-MM-DD) */
+            session_date: string | null;
+            /** @description 3-month minus spot, in index points, using prices from the same `session_date` */
+            slope: number | null;
+            spot: components["schemas"]["VixPoint"] | null;
+            /** @description the 3-month point above spot (contango) or not (backwardation), from the operands of `slope` */
+            structure: components["schemas"]["CurveStructure"] | null;
+            vix_1y: components["schemas"]["VixPoint"] | null;
+            vix_3m: components["schemas"]["VixPoint"] | null;
+            vix_6m: components["schemas"]["VixPoint"] | null;
+            vix_9d: components["schemas"]["VixPoint"] | null;
         };
+        WatchlistLimitReachedError: {
+            /**
+             * @description the account already holds its maximum of 50 watchlists; delete one first
+             * @constant
+             */
+            code: "watchlist_limit_reached";
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         /** @description Treasury yields in percent for `curve_date`. */
         YieldCurveResponse: {
             /** @description the newest observation date among the points */
             curve_date: string | null;
-            /** @description the maturities: each one with no value of `curve_date` is missing, with why */
-            population: components["schemas"]["Population"];
+            /** @description the page's rows, in the list's order */
+            data: components["schemas"]["CurvePoint"][];
             /** @description `through`: the oldest among the maturities' newest observation dates */
             freshness: components["schemas"]["FreshnessBase"];
+            /** @description the cursor for the next page; null at the end of the list */
+            next_cursor: string | null;
             /**
              * @description the object's type, constant for a schema (`list` for a page)
              * @default list
              * @constant
              */
             object: "list";
-            /** @description the cursor for the next page; null at the end of the list */
-            next_cursor: string | null;
+            /** @description the maturities: each one with no value of `curve_date` is missing, with why */
+            population: components["schemas"]["Population"];
             /** @description the requested `date`; null when the latest available date is selected */
             requested_date: string | null;
-            /** @description the page's rows, in the list's order */
-            data: components["schemas"]["CurvePoint"][];
         };
     };
     responses: never;
@@ -4907,15 +5979,15 @@ export interface operations {
         parameters: {
             query?: {
                 /** @description Bar interval: `1d` (daily), `1w` (weekly, Monday to Sunday), `1mo` (calendar month), `15m`, or `1h` (intraday); other values return 422 `invalid_request` */
-                interval?: components["schemas"]["Interval"];
+                interval?: components["schemas"]["IntervalInput"];
                 /** @description Inclusive first session (YYYY-MM-DD); the pages stop here; omitted: the first held (`coverage.history_from`). Intraday bars also take an RFC 3339 instant (a bar's start) */
                 start?: string | null;
-                /** @description Inclusive last session (YYYY-MM-DD; default: the latest available); the first page ends here. Future dates return 422; dates before `coverage.history_from` return 404 `insufficient_history`. Intraday bars also take an RFC 3339 instant (a bar's start) */
+                /** @description Inclusive last session (YYYY-MM-DD; default: the latest available); the first page ends here. Today's date in any time zone is accepted; later dates return 422; dates before `coverage.history_from` return 404 `insufficient_history`. Intraday bars also take an RFC 3339 instant (a bar's start). A weekly or monthly bar covers its whole week or month, so an `end` inside one includes that bar's later sessions */
                 end?: string | null;
                 /** @description Bars per page, the newest first across pages and oldest first within one (default 100, up to 1000). A page holds at most `limit` rows and may hold fewer; follow `next_cursor`. */
                 limit?: number;
                 /** @description The `next_cursor` of the previous page, with the same filters */
-                after?: string | null;
+                cursor?: string | null;
             };
             header?: never;
             path: {
@@ -5260,15 +6332,15 @@ export interface operations {
         parameters: {
             query?: {
                 /** @description Bar interval: `1d` (daily), `1w` (weekly, Monday to Sunday), `1mo` (calendar month), `15m`, or `1h` (intraday); other values return 422 `invalid_request` */
-                interval?: components["schemas"]["Interval"];
+                interval?: components["schemas"]["IntervalInput"];
                 /** @description Inclusive first session (YYYY-MM-DD); the pages stop here; omitted: the first held (`coverage.history_from`). Intraday bars also take an RFC 3339 instant (a bar's start) */
                 start?: string | null;
-                /** @description Inclusive last session (YYYY-MM-DD; default: the latest available); the first page ends here. Future dates return 422; dates before `coverage.history_from` return 404 `insufficient_history`. Intraday bars also take an RFC 3339 instant (a bar's start) */
+                /** @description Inclusive last session (YYYY-MM-DD; default: the latest available); the first page ends here. Today's date in any time zone is accepted; later dates return 422; dates before `coverage.history_from` return 404 `insufficient_history`. Intraday bars also take an RFC 3339 instant (a bar's start). A weekly or monthly bar covers its whole week or month, so an `end` inside one includes that bar's later sessions */
                 end?: string | null;
                 /** @description Bars per page, the newest first across pages and oldest first within one (default 100, up to 1000). A page holds at most `limit` rows and may hold fewer; follow `next_cursor`. */
                 limit?: number;
                 /** @description The `next_cursor` of the previous page, with the same filters */
-                after?: string | null;
+                cursor?: string | null;
             };
             header?: never;
             path: {
@@ -5285,7 +6357,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BarsResponse"];
+                    "application/json": components["schemas"]["FuturesBarsResponse"];
                 };
             };
             /** @description missing_api_key / invalid_api_key / api_key_inactive / api_key_expired / account_inactive */
@@ -5726,14 +6798,14 @@ export interface operations {
     list_fx_reference_rates: {
         parameters: {
             query?: {
-                /** @description Inclusive last publication day (YYYY-MM-DD; default: the latest available); the first page ends here. Future dates return 422; dates before `coverage.history_from` return 404 `insufficient_history` */
+                /** @description Inclusive last publication day (YYYY-MM-DD; default: the latest available); the first page ends here. Today's date in any time zone is accepted; later dates return 422; dates before `coverage.history_from` return 404 `insufficient_history` */
                 end?: string | null;
                 /** @description Inclusive first publication day (YYYY-MM-DD); the pages stop here; omitted: the first held (`coverage.history_from`) */
                 start?: string | null;
                 /** @description Publication days per page, the newest first across pages and oldest first within one (default 100, up to 1000). A page holds at most `limit` rows and may hold fewer; follow `next_cursor`. */
                 limit?: number;
                 /** @description The `next_cursor` of the previous page, with the same filters */
-                after?: string | null;
+                cursor?: string | null;
             };
             header?: never;
             path: {
@@ -5850,15 +6922,15 @@ export interface operations {
         parameters: {
             query?: {
                 /** @description the instrument kind */
-                kind?: components["schemas"]["InstrumentKind"] | null;
+                kind?: components["schemas"]["InstrumentKindInput"] | null;
                 /** @description the economic exposure facet */
-                asset_class?: components["schemas"]["AssetClass"] | null;
+                asset_class?: components["schemas"]["AssetClassInput"] | null;
                 /** @description the wrapper facet */
-                instrument_type?: components["schemas"]["InstrumentType"] | null;
+                instrument_type?: components["schemas"]["InstrumentTypeInput"] | null;
                 /** @description traded or observed */
-                object_kind?: components["schemas"]["ObjectKind"] | null;
+                object_kind?: components["schemas"]["ObjectKindInput"] | null;
                 /** @description the finer exposure facet */
-                asset_subclass?: components["schemas"]["AssetSubclass"] | null;
+                asset_subclass?: components["schemas"]["AssetSubclassInput"] | null;
                 /** @description only the instruments a dataset serves (`GET /v1/datasets`) */
                 dataset?: string | null;
                 /** @description Search by instrument key, symbol, name, or exchange or index code; every word must match (e.g. `corn ending stocks`); search codes are not identifiers; up to 64 characters */
@@ -5868,7 +6940,7 @@ export interface operations {
                 /** @description Instruments per page; up to 100; default 20. A page holds at most `limit` rows and may hold fewer; follow `next_cursor`. */
                 limit?: number;
                 /** @description The `next_cursor` of the previous page, with the same filters */
-                after?: string | null;
+                cursor?: string | null;
             };
             header?: never;
             path?: never;
@@ -6657,7 +7729,7 @@ export interface operations {
                 /** @description Assets per page, by descending market capitalization; up to 100; default 20. A page holds at most `limit` rows and may hold fewer; follow `next_cursor`. */
                 limit?: number;
                 /** @description The `next_cursor` of the previous page, with the same filters */
-                after?: string | null;
+                cursor?: string | null;
             };
             header?: never;
             path?: never;
@@ -6770,11 +7842,11 @@ export interface operations {
                 /** @description An ISO 8601 instant with a timezone, not in the future; each value is the latest accepted at or before it (default: now). Every page of the list reads as of the first page's instant */
                 known_at?: string | null;
                 /** @description Sector key from `GET /v1/taxonomy/gics/sectors`; unknown keys return 422 listing the accepted keys */
-                sector?: components["schemas"]["SectorKey"] | null;
+                sector?: components["schemas"]["SectorKeyInput"] | null;
                 /** @description Companies per page, ordered by CIK; up to 25; default 20. A page holds at most `limit` rows and may hold fewer; follow `next_cursor`. */
                 limit?: number;
                 /** @description The `next_cursor` of the previous page, with the same filters */
-                after?: string | null;
+                cursor?: string | null;
             };
             header?: never;
             path?: never;
@@ -6973,7 +8045,7 @@ export interface operations {
         parameters: {
             query?: {
                 /** @description `gainers` / `losers` by change percent, `active` by share volume; anything else is 422 `invalid_request` */
-                type?: components["schemas"]["MoverType"];
+                type?: components["schemas"]["MoverTypeInput"];
                 /** @description Movers returned, top first (default 20, up to 25); pagination is unavailable */
                 limit?: number;
             };
@@ -7470,7 +8542,7 @@ export interface operations {
                 /** @description Pairs per page, majors first; up to 25; default 20. A page holds at most `limit` rows and may hold fewer; follow `next_cursor`. */
                 limit?: number;
                 /** @description The `next_cursor` of the previous page, with the same filters */
-                after?: string | null;
+                cursor?: string | null;
             };
             header?: never;
             path?: never;
@@ -7575,7 +8647,7 @@ export interface operations {
                 /** @description Complete indicator records per page, in group order; up to 25; default 20. A page holds at most `limit` rows and may hold fewer; follow `next_cursor`. */
                 limit?: number;
                 /** @description The `next_cursor` of the previous page, with the same filters */
-                after?: string | null;
+                cursor?: string | null;
             };
             header?: never;
             path?: never;
@@ -8085,30 +9157,30 @@ export interface operations {
             query?: {
                 /** @description Filters articles about a security across its listing spellings; accepts `security:{SYMBOL}`, or `security:{MIC}:{SYMBOL}` when that listing is the symbol's only current holder. For crypto news, use `exposure=crypto` */
                 instrument?: string | null;
-                /** @description Filters articles mentioning `{type}:{normalized name}` (e.g. `organization:apple`), where type is organization, person, product, instrument, or other; matches mentions without establishing issuer identity or the article's subject */
+                /** @description Returns articles that mention exactly `{type}:{normalized name}` (e.g. `organization:apple`), whether or not they are about it; type is organization, person, product, instrument, or other */
                 entity?: string | null;
                 /** @description Financial exposure from `GET /v1/taxonomy` (`asset_classes`). Exposure and topic filters apply independently */
                 exposure?: ("equity" | "fx" | "commodity" | "crypto" | "fixed_income") | null;
                 /** @description Content domain; `macro` covers the economy as a whole; domain and topic filters apply independently */
                 domain?: "macro" | null;
                 /** @description Article topic */
-                topic?: components["schemas"]["NewsTopic"] | null;
-                /** @description articles with at least one event of this type; `start` and `end` still bound `article_time` */
-                event_type?: components["schemas"]["NewsEventType"] | null;
+                topic?: components["schemas"]["NewsTopicInput"] | null;
+                /** @description articles with at least one event of this type; `start` and `end` still bound the article's time */
+                event_type?: components["schemas"]["NewsEventTypeInput"] | null;
                 /** @description the article's tone */
                 sentiment?: components["schemas"]["NewsSentiment"] | null;
                 /** @description the article's expected market impact */
                 impact?: components["schemas"]["NewsImpact"] | null;
-                /** @description Inclusive lower bound on `article_time` (`published_at`, else `listed_at`, else `available_at`), as an ISO 8601 timestamp with a timezone; omitted: no lower bound, the first page the newest articles */
+                /** @description Inclusive lower bound on the article's time (`published_at`, else `listed_at`, else `available_at`), as an ISO 8601 timestamp with a timezone; omitted: no lower bound, the first page the newest articles */
                 start?: string | null;
-                /** @description Inclusive upper bound on `article_time`, as an ISO 8601 timestamp with a timezone; must be at or after `start` */
+                /** @description Inclusive upper bound on the article's time (`published_at`, else `listed_at`, else `available_at`), as an ISO 8601 timestamp with a timezone; must be at or after `start` */
                 end?: string | null;
                 /** @description `none` returns every matching article; `story` returns the newest matching article per group of near-duplicate coverage. With `story`, `story_members` counts matching articles and `limit` counts stories. Groups may merge or split; individual articles remain accessible by id */
                 collapse?: "none" | "story";
                 /** @description Articles per page, or stories when `collapse=story`; up to 25; default 20. A page holds at most `limit` rows and may hold fewer; follow `next_cursor`. */
                 limit?: number;
                 /** @description The `next_cursor` of the previous page, with the same filters */
-                after?: string | null;
+                cursor?: string | null;
             };
             header?: never;
             path?: never;
@@ -8238,28 +9310,28 @@ export interface operations {
                 q: string;
                 /** @description Filters articles about a security across its listing spellings; accepts `security:{SYMBOL}`, or `security:{MIC}:{SYMBOL}` when that listing is the symbol's only current holder. For crypto news, use `exposure=crypto` */
                 instrument?: string | null;
-                /** @description Filters articles mentioning `{type}:{normalized name}` (e.g. `organization:apple`), where type is organization, person, product, instrument, or other; matches mentions without establishing issuer identity or the article's subject */
+                /** @description Returns articles that mention exactly `{type}:{normalized name}` (e.g. `organization:apple`), whether or not they are about it; type is organization, person, product, instrument, or other */
                 entity?: string | null;
                 /** @description Financial exposure from `GET /v1/taxonomy` (`asset_classes`). Exposure and topic filters apply independently */
                 exposure?: ("equity" | "fx" | "commodity" | "crypto" | "fixed_income") | null;
                 /** @description Content domain; `macro` covers the economy as a whole; domain and topic filters apply independently */
                 domain?: "macro" | null;
                 /** @description Article topic */
-                topic?: components["schemas"]["NewsTopic"] | null;
-                /** @description articles with at least one event of this type; `start` and `end` still bound `article_time` */
-                event_type?: components["schemas"]["NewsEventType"] | null;
+                topic?: components["schemas"]["NewsTopicInput"] | null;
+                /** @description articles with at least one event of this type; `start` and `end` still bound the article's time */
+                event_type?: components["schemas"]["NewsEventTypeInput"] | null;
                 /** @description the article's tone */
                 sentiment?: components["schemas"]["NewsSentiment"] | null;
                 /** @description the article's expected market impact */
                 impact?: components["schemas"]["NewsImpact"] | null;
-                /** @description Inclusive lower bound on `article_time` (`published_at`, else `listed_at`, else `available_at`), as an ISO 8601 timestamp with a timezone; omitted: no lower bound, the first page the newest articles */
+                /** @description Inclusive lower bound on the article's time (`published_at`, else `listed_at`, else `available_at`), as an ISO 8601 timestamp with a timezone; omitted: no lower bound, the first page the newest articles */
                 start?: string | null;
-                /** @description Inclusive upper bound on `article_time`, as an ISO 8601 timestamp with a timezone; must be at or after `start` */
+                /** @description Inclusive upper bound on the article's time (`published_at`, else `listed_at`, else `available_at`), as an ISO 8601 timestamp with a timezone; must be at or after `start` */
                 end?: string | null;
                 /** @description Stories per page, one article per story; up to 25; default 20. A page holds at most `limit` rows and may hold fewer; follow `next_cursor`. */
                 limit?: number;
                 /** @description The `next_cursor` of the previous page, with the same filters */
-                after?: string | null;
+                cursor?: string | null;
             };
             header?: never;
             path?: never;
@@ -8616,7 +9688,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description A symbol (`AAPL`) or venue-qualified symbol `MIC:SYMBOL` (`XNAS:AAPL`); an ambiguous symbol requires a venue qualifier (409 `ambiguous_instrument` lists the accepted forms) */
+                /** @description A symbol (`AAPL`), venue-qualified symbol `MIC:SYMBOL` (`XNAS:AAPL`), or `listing.id` (`lst_1w`); an ambiguous symbol requires a venue qualifier (409 `ambiguous_instrument` lists the accepted forms) */
                 symbol: string;
             };
             cookie?: never;
@@ -8743,7 +9815,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description A symbol (`AAPL`) or venue-qualified symbol `MIC:SYMBOL` (`XNAS:AAPL`); an ambiguous symbol requires a venue qualifier (409 `ambiguous_instrument` lists the accepted forms) */
+                /** @description A symbol (`AAPL`), venue-qualified symbol `MIC:SYMBOL` (`XNAS:AAPL`), or `listing.id` (`lst_1w`); an ambiguous symbol requires a venue qualifier (409 `ambiguous_instrument` lists the accepted forms) */
                 symbol: string;
             };
             cookie?: never;
@@ -8870,7 +9942,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description A symbol (`AAPL`) or venue-qualified symbol `MIC:SYMBOL` (`XNAS:AAPL`); an ambiguous symbol requires a venue qualifier (409 `ambiguous_instrument` lists the accepted forms) */
+                /** @description A symbol (`AAPL`), venue-qualified symbol `MIC:SYMBOL` (`XNAS:AAPL`), or `listing.id` (`lst_1w`); an ambiguous symbol requires a venue qualifier (409 `ambiguous_instrument` lists the accepted forms) */
                 symbol: string;
             };
             cookie?: never;
@@ -9000,7 +10072,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                /** @description A symbol (`AAPL`) or venue-qualified symbol `MIC:SYMBOL` (`XNAS:AAPL`); an ambiguous symbol requires a venue qualifier (409 `ambiguous_instrument` lists the accepted forms) */
+                /** @description A symbol (`AAPL`), venue-qualified symbol `MIC:SYMBOL` (`XNAS:AAPL`), or `listing.id` (`lst_1w`); an ambiguous symbol requires a venue qualifier (409 `ambiguous_instrument` lists the accepted forms) */
                 symbol: string;
             };
             cookie?: never;
@@ -9134,11 +10206,11 @@ export interface operations {
                 /** @description Filings per page, newest first; up to 100; default 20. A page holds at most `limit` rows and may hold fewer; follow `next_cursor`. */
                 limit?: number;
                 /** @description The `next_cursor` of the previous page, with the same filters */
-                after?: string | null;
+                cursor?: string | null;
             };
             header?: never;
             path: {
-                /** @description A symbol (`AAPL`) or venue-qualified symbol `MIC:SYMBOL` (`XNAS:AAPL`); an ambiguous symbol requires a venue qualifier (409 `ambiguous_instrument` lists the accepted forms) */
+                /** @description A symbol (`AAPL`), venue-qualified symbol `MIC:SYMBOL` (`XNAS:AAPL`), or `listing.id` (`lst_1w`); an ambiguous symbol requires a venue qualifier (409 `ambiguous_instrument` lists the accepted forms) */
                 symbol: string;
             };
             cookie?: never;
@@ -9264,7 +10336,7 @@ export interface operations {
         parameters: {
             query?: {
                 /** @description the `next_cursor` of the previous page of this section */
-                after?: string | null;
+                cursor?: string | null;
                 /** @description An ISO 8601 instant with a timezone, not in the future; the filing as accepted by then, and its section text as recorded by then (default: now) */
                 known_at?: string | null;
             };
@@ -9274,7 +10346,7 @@ export interface operations {
                 accession: string;
                 /** @description a section the filing lists in its `sections`: `business`, `risk_factors`, `mdna`, `market_risk` or `financial_statements` for a 10-K family filing, `mdna` or `risk_factors` for a 10-Q family filing */
                 section: string;
-                /** @description A symbol (`AAPL`) or venue-qualified symbol `MIC:SYMBOL` (`XNAS:AAPL`); an ambiguous symbol requires a venue qualifier (409 `ambiguous_instrument` lists the accepted forms) */
+                /** @description A symbol (`AAPL`), venue-qualified symbol `MIC:SYMBOL` (`XNAS:AAPL`), or `listing.id` (`lst_1w`); an ambiguous symbol requires a venue qualifier (409 `ambiguous_instrument` lists the accepted forms) */
                 symbol: string;
             };
             cookie?: never;
@@ -9399,26 +10471,26 @@ export interface operations {
     list_security_financials: {
         parameters: {
             query?: {
-                /** @description `default` selects the default set, or provide up to 50 comma-separated `taxonomy:Concept` identifiers, e.g. `us-gaap:Revenues,us-gaap:Assets`. The default set includes currently reported concepts; concepts omitted from the latest report for their period type appear in `missing` as `no_longer_published`. Request these explicitly to retrieve their history, including `us-gaap:Revenues` after a switch to `RevenueFromContractWithCustomerExcludingAssessedTax` */
+                /** @description `default` selects the default set, or provide up to 50 comma-separated `taxonomy:Concept` identifiers, e.g. `us-gaap:Revenues,us-gaap:Assets`. The default set includes currently reported concepts; concepts omitted from the latest report for their period type appear in `missing` as `no_longer_published`. Request these explicitly to retrieve their history, including `us-gaap:Revenues` after a switch to `RevenueFromContractWithCustomerExcludingAssessedTax`. Fiscal fourth quarters may be absent here; `statement` includes them, except per-share amounts and share counts. */
                 concepts?: string;
                 /** @description Filters values by `period_class`; `all` includes every class. `annual` means the registrant's fiscal year, `ttm` an annual-length window ending between fiscal-year ends (e.g. trailing twelve months reported in a 10-Q), and `instant` a balance-sheet date. Annual and quarterly results also include instant values dated at the corresponding fiscal period end reported in a 10-K or 10-Q */
                 period_type?: components["schemas"]["PeriodTypeFilter"];
                 /** @description Values per concept, newest period first (default 1); up to 1 for the default set, and up to 25 for named concepts with `limit` × concepts at most 100; a larger `limit` is served at that bound */
                 limit?: number;
                 /** @description The `next_cursor` of the previous page, with the same filters */
-                after?: string | null;
+                cursor?: string | null;
                 /** @description An ISO 8601 instant with a timezone, not in the future; each value is the latest accepted at or before it (default: now) */
                 known_at?: string | null;
                 /** @description `continuity` (default) includes data from confirmed predecessor registrants, not acquired companies; `strict` returns only the current registrant's data. See `cik` and `via` for attribution */
                 view?: components["schemas"]["FinancialsView"];
                 /** @description Assertion selection per period: `latest` returns the latest eligible assertion, marked unresolved when questioned; `as_first_reported` returns the first filing's assertion; `all` returns `latest` and every available assertion with its relation */
-                assertions?: components["schemas"]["AssertionsSelection"];
+                assertions?: components["schemas"]["AssertionsSelectionInput"];
                 /** @description `income_statement`, `balance_sheet`, or `cash_flow`: the statement's lines for each period, newest first, each line's value with the concept it comes from; needs `period_type` (`annual`, `quarterly`, or `ttm` for the income and cash flow statements); `limit` then counts periods, up to 3. Not combined with `concepts` or with `assertions` other than `latest` */
-                statement?: components["schemas"]["StatementName"] | null;
+                statement?: components["schemas"]["StatementNameInput"] | null;
             };
             header?: never;
             path: {
-                /** @description A symbol (`AAPL`) or venue-qualified symbol `MIC:SYMBOL` (`XNAS:AAPL`); an ambiguous symbol requires a venue qualifier (409 `ambiguous_instrument` lists the accepted forms) */
+                /** @description A symbol (`AAPL`), venue-qualified symbol `MIC:SYMBOL` (`XNAS:AAPL`), or `listing.id` (`lst_1w`); an ambiguous symbol requires a venue qualifier (409 `ambiguous_instrument` lists the accepted forms) */
                 symbol: string;
             };
             cookie?: never;
@@ -9544,19 +10616,19 @@ export interface operations {
         parameters: {
             query?: {
                 /** @description Bar interval: `1d` (daily), `1w` (weekly, Monday to Sunday), `1mo` (calendar month), `15m`, or `1h` (intraday); other values return 422 `invalid_request` */
-                interval?: components["schemas"]["Interval"];
+                interval?: components["schemas"]["IntervalInput"];
                 /** @description Inclusive first session (YYYY-MM-DD); the pages stop here; omitted: the first held (`coverage.history_from`). Intraday bars also take an RFC 3339 instant (a bar's start) */
                 start?: string | null;
-                /** @description Inclusive last session (YYYY-MM-DD; default: the latest available); the first page ends here. Future dates return 422; dates before `coverage.history_from` return 404 `insufficient_history`. Intraday bars also take an RFC 3339 instant (a bar's start) */
+                /** @description Inclusive last session (YYYY-MM-DD; default: the latest available); the first page ends here. Today's date in any time zone is accepted; later dates return 422; dates before `coverage.history_from` return 404 `insufficient_history`. Intraday bars also take an RFC 3339 instant (a bar's start). A weekly or monthly bar covers its whole week or month, so an `end` inside one includes that bar's later sessions */
                 end?: string | null;
                 /** @description Bars per page, the newest first across pages and oldest first within one (default 100, up to 1000). A page holds at most `limit` rows and may hold fewer; follow `next_cursor`. */
                 limit?: number;
                 /** @description The `next_cursor` of the previous page, with the same filters */
-                after?: string | null;
+                cursor?: string | null;
             };
             header?: never;
             path: {
-                /** @description A symbol (`AAPL`) or venue-qualified symbol `MIC:SYMBOL` (`XNAS:AAPL`); an ambiguous symbol requires a venue qualifier (409 `ambiguous_instrument` lists the accepted forms) */
+                /** @description A symbol (`AAPL`), venue-qualified symbol `MIC:SYMBOL` (`XNAS:AAPL`), or `listing.id` (`lst_1w`); an ambiguous symbol requires a venue qualifier (409 `ambiguous_instrument` lists the accepted forms) */
                 symbol: string;
             };
             cookie?: never;
@@ -9696,11 +10768,11 @@ export interface operations {
                 /** @description Rows per page, newest first; up to 25; default 20. A page holds at most `limit` rows and may hold fewer; follow `next_cursor`. */
                 limit?: number;
                 /** @description The `next_cursor` of the previous page, with the same filters */
-                after?: string | null;
+                cursor?: string | null;
             };
             header?: never;
             path: {
-                /** @description A symbol (`AAPL`) or venue-qualified symbol `MIC:SYMBOL` (`XNAS:AAPL`); an ambiguous symbol requires a venue qualifier (409 `ambiguous_instrument` lists the accepted forms) */
+                /** @description A symbol (`AAPL`), venue-qualified symbol `MIC:SYMBOL` (`XNAS:AAPL`), or `listing.id` (`lst_1w`); an ambiguous symbol requires a venue qualifier (409 `ambiguous_instrument` lists the accepted forms) */
                 symbol: string;
             };
             cookie?: never;
@@ -9834,11 +10906,11 @@ export interface operations {
                 /** @description Holding lines per page, ordered by value; up to 25; default 20. A page holds at most `limit` rows and may hold fewer; follow `next_cursor`. */
                 limit?: number;
                 /** @description The `next_cursor` of the previous page, with the same filters */
-                after?: string | null;
+                cursor?: string | null;
             };
             header?: never;
             path: {
-                /** @description A symbol (`AAPL`) or venue-qualified symbol `MIC:SYMBOL` (`XNAS:AAPL`); an ambiguous symbol requires a venue qualifier (409 `ambiguous_instrument` lists the accepted forms) */
+                /** @description A symbol (`AAPL`), venue-qualified symbol `MIC:SYMBOL` (`XNAS:AAPL`), or `listing.id` (`lst_1w`); an ambiguous symbol requires a venue qualifier (409 `ambiguous_instrument` lists the accepted forms) */
                 symbol: string;
             };
             cookie?: never;
@@ -9965,7 +11037,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description A symbol (`AAPL`) or venue-qualified symbol `MIC:SYMBOL` (`XNAS:AAPL`); an ambiguous symbol requires a venue qualifier (409 `ambiguous_instrument` lists the accepted forms) */
+                /** @description A symbol (`AAPL`), venue-qualified symbol `MIC:SYMBOL` (`XNAS:AAPL`), or `listing.id` (`lst_1w`); an ambiguous symbol requires a venue qualifier (409 `ambiguous_instrument` lists the accepted forms) */
                 symbol: string;
             };
             cookie?: never;
@@ -10092,7 +11164,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description A symbol (`AAPL`) or venue-qualified symbol `MIC:SYMBOL` (`XNAS:AAPL`); an ambiguous symbol requires a venue qualifier (409 `ambiguous_instrument` lists the accepted forms) */
+                /** @description A symbol (`AAPL`), venue-qualified symbol `MIC:SYMBOL` (`XNAS:AAPL`), or `listing.id` (`lst_1w`); an ambiguous symbol requires a venue qualifier (409 `ambiguous_instrument` lists the accepted forms) */
                 symbol: string;
             };
             cookie?: never;
@@ -10216,10 +11288,13 @@ export interface operations {
     };
     get_security_research: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Return only the most recent articles in `evidence`, up to 100, newest first. */
+                articles_limit?: number | null;
+            };
             header?: never;
             path: {
-                /** @description A symbol (`AAPL`) or venue-qualified symbol `MIC:SYMBOL` (`XNAS:AAPL`); an ambiguous symbol requires a venue qualifier (409 `ambiguous_instrument` lists the accepted forms) */
+                /** @description A symbol (`AAPL`), venue-qualified symbol `MIC:SYMBOL` (`XNAS:AAPL`), or `listing.id` (`lst_1w`); an ambiguous symbol requires a venue qualifier (409 `ambiguous_instrument` lists the accepted forms) */
                 symbol: string;
             };
             cookie?: never;
@@ -10346,7 +11421,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description A symbol (`AAPL`) or venue-qualified symbol `MIC:SYMBOL` (`XNAS:AAPL`); an ambiguous symbol requires a venue qualifier (409 `ambiguous_instrument` lists the accepted forms) */
+                /** @description A symbol (`AAPL`), venue-qualified symbol `MIC:SYMBOL` (`XNAS:AAPL`), or `listing.id` (`lst_1w`); an ambiguous symbol requires a venue qualifier (409 `ambiguous_instrument` lists the accepted forms) */
                 symbol: string;
             };
             cookie?: never;
@@ -10476,7 +11551,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                /** @description A symbol (`AAPL`) or venue-qualified symbol `MIC:SYMBOL` (`XNAS:AAPL`); an ambiguous symbol requires a venue qualifier (409 `ambiguous_instrument` lists the accepted forms) */
+                /** @description A symbol (`AAPL`), venue-qualified symbol `MIC:SYMBOL` (`XNAS:AAPL`), or `listing.id` (`lst_1w`); an ambiguous symbol requires a venue qualifier (409 `ambiguous_instrument` lists the accepted forms) */
                 symbol: string;
             };
             cookie?: never;
@@ -10602,11 +11677,11 @@ export interface operations {
         parameters: {
             query?: {
                 /** @description the series' instrument type */
-                instrument_type?: components["schemas"]["SeriesType"] | null;
+                instrument_type?: components["schemas"]["SeriesTypeInput"] | null;
                 /** @description the economic exposure facet (`GET /v1/taxonomy`) */
-                asset_class?: components["schemas"]["AssetClass"] | null;
+                asset_class?: components["schemas"]["AssetClassInput"] | null;
                 /** @description the finer exposure facet (`GET /v1/taxonomy`) */
-                asset_subclass?: components["schemas"]["AssetSubclass"] | null;
+                asset_subclass?: components["schemas"]["AssetSubclassInput"] | null;
                 /** @description Macro indicator group, e.g. Inflation */
                 category?: string | null;
                 /** @description Search by series key, name, alias, or exchange or index code; every word must match (e.g. `corn ending stocks`); search codes are not identifiers; up to 64 characters */
@@ -10614,7 +11689,7 @@ export interface operations {
                 /** @description Series per page (default 20, up to 100). A page holds at most `limit` rows and may hold fewer; follow `next_cursor`. */
                 limit?: number;
                 /** @description The `next_cursor` of the previous page, with the same filters */
-                after?: string | null;
+                cursor?: string | null;
             };
             header?: never;
             path?: never;
@@ -10829,15 +11904,15 @@ export interface operations {
         parameters: {
             query?: {
                 /** @description Bar interval: `1d` (daily), `1w` (weekly, Monday to Sunday), `1mo` (calendar month), `15m`, or `1h` (intraday); other values return 422 `invalid_request` */
-                interval?: components["schemas"]["Interval"];
+                interval?: components["schemas"]["IntervalInput"];
                 /** @description Inclusive first session (YYYY-MM-DD); the pages stop here; omitted: the first held (`coverage.history_from`). Intraday bars also take an RFC 3339 instant (a bar's start) */
                 start?: string | null;
-                /** @description Inclusive last session (YYYY-MM-DD; default: the latest available); the first page ends here. Future dates return 422; dates before `coverage.history_from` return 404 `insufficient_history`. Intraday bars also take an RFC 3339 instant (a bar's start) */
+                /** @description Inclusive last session (YYYY-MM-DD; default: the latest available); the first page ends here. Today's date in any time zone is accepted; later dates return 422; dates before `coverage.history_from` return 404 `insufficient_history`. Intraday bars also take an RFC 3339 instant (a bar's start). A weekly or monthly bar covers its whole week or month, so an `end` inside one includes that bar's later sessions */
                 end?: string | null;
                 /** @description Bars per page, the newest first across pages and oldest first within one (default 100, up to 1000). A page holds at most `limit` rows and may hold fewer; follow `next_cursor`. */
                 limit?: number;
                 /** @description The `next_cursor` of the previous page, with the same filters */
-                after?: string | null;
+                cursor?: string | null;
             };
             header?: never;
             path: {
@@ -10955,14 +12030,14 @@ export interface operations {
             query?: {
                 /** @description An ISO 8601 instant with a timezone, not in the future; values as known at that instant, with `evidence` and `known_from` for each value. Values known before `recorded_since` are dated to the day (`historical_vintages.precision`). An instant before point-in-time coverage returns an empty result explained by `point_in_time`; a future instant returns 422 */
                 known_at?: string | null;
-                /** @description Inclusive last period (YYYY-MM-DD, using the period's first day; default: the latest available); the first page ends here. Future dates return 422; dates before `coverage.history_from` return 404 `insufficient_history`. Marketing-year series omit `start` and `end`: the full history */
+                /** @description Inclusive last period (YYYY-MM-DD, using the period's first day; default: the latest available); the first page ends here. Today's date in any time zone is accepted; later dates return 422; dates before `coverage.history_from` return 404 `insufficient_history`. Marketing-year series omit `start` and `end`: the full history */
                 end?: string | null;
                 /** @description Inclusive first period (YYYY-MM-DD, using the period's first day); the pages stop here; omitted: the first held (`coverage.history_from`). Marketing-year series omit `start` and `end`: the full history */
                 start?: string | null;
                 /** @description Periods per page, the newest first across pages and oldest first within one (default 100, up to 1000). A page holds at most `limit` rows and may hold fewer; follow `next_cursor`. */
                 limit?: number;
                 /** @description The `next_cursor` of the previous page, with the same filters */
-                after?: string | null;
+                cursor?: string | null;
             };
             header?: never;
             path: {
@@ -11192,12 +12267,12 @@ export interface operations {
     list_themes: {
         parameters: {
             query?: {
-                /** @description An ISO 8601 instant with a timezone, not in the future; the weekly theme snapshot computed latest at or before it (`404 not_published` when none was computed by then); omitted: the latest */
+                /** @description An ISO 8601 instant with a timezone, not in the future; the newest weekly theme snapshot at or before it (`404 not_published` when there was none by then); omitted: the latest */
                 known_at?: string | null;
                 /** @description Themes per page, largest first; up to 25; default 20. A page holds at most `limit` rows and may hold fewer; follow `next_cursor`. */
                 limit?: number;
                 /** @description The `next_cursor` of the previous page, with the same filters */
-                after?: string | null;
+                cursor?: string | null;
             };
             header?: never;
             path?: never;

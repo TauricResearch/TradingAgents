@@ -342,7 +342,15 @@ function bars(answer: YahooChart, { from, to }: { from: string; to: string }, no
   };
 }
 
+/** Each zone's date format, kept because making one costs far more than using it. */
+const DATES = new Map<string, Intl.DateTimeFormat>();
+
 /** The date of `instant` at the exchange (UTC when the zone is unknown). */
-function localDate(instant: Date, zone: string | undefined): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: zone ?? "UTC" }).format(instant);
+function localDate(instant: Date, zone = "UTC"): string {
+  let format = DATES.get(zone);
+  if (!format) {
+    format = new Intl.DateTimeFormat("en-CA", { timeZone: zone });
+    DATES.set(zone, format);
+  }
+  return format.format(instant);
 }

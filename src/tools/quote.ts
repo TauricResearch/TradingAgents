@@ -135,7 +135,7 @@ function compact(quote: Quote): Record<string, unknown> {
     previous_close: withDate(quote.previous_close),
     change: quote.change,
     change_percent: quote.change_percent,
-    change_basis: quote.change_basis,
+    change_from: quote.change_from,
     day: quote.day,
     range_52w: quote.range_52w,
     market_cap: quote.market_cap,

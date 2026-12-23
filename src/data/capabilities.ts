@@ -57,10 +57,10 @@ export type Quote = {
   market_state?: string | null;
   /** The previous session's close, as the provider describes it (a value and its date). */
   previous_close?: unknown;
-  /** The change against `change_basis` (the previous close, by default), in price units and percent. */
+  /** The change, in price units and percent, from the close of `change_from` (a session, as labelled). */
   change?: number | null;
   change_percent?: number | null;
-  change_basis?: string | null;
+  change_from?: string | null;
   /** The session's (or the last 24 hours') range, open and volume. */
   day?: QuoteRange | null;
   range_52w?: QuoteRange | null;
@@ -192,19 +192,12 @@ export type Registrant = {
   cik: string;
   complete?: boolean | null;
   complete_reason?: string | null;
-  /** For a predecessor: the day its successor took over (its filings come before then). */
-  succeeded_on?: string | null;
 };
-/**
- * A company's filers across successions, the current one first, and where the source stops linking further
- * back while an earlier predecessor may exist: the filers, and the source's reason (their earlier history
- * is not included).
- */
-export type Succession = { registrants: Registrant[]; stop: { ciks: string[]; reason: string } | null };
 export type Statement = {
   instrument?: Instrument | null;
   periods: { period_end: string; lines: StatementLine[] }[];
-  succession: Succession;
+  /** The company's current filers. */
+  registrants: Registrant[];
   next_cursor?: string | null;
 };
 export interface Statements {
@@ -214,7 +207,7 @@ export interface Statements {
       statement: "income_statement" | "balance_sheet" | "cash_flow";
       periodType: "quarterly" | "annual";
       limit: number;
-      after?: string;
+      cursor?: string;
     },
     call?: Call,
   ): Promise<Sourced<Statement>>;
@@ -234,7 +227,8 @@ export type FilingSectionName = (typeof FILING_SECTIONS)[number];
 
 type FilingList = {
   instrument?: Instrument | null;
-  succession: Succession;
+  /** The company's current filers. */
+  registrants: Registrant[];
   data: {
     form: string;
     accession: string;
@@ -265,12 +259,12 @@ type FilingSectionText = {
 export interface Filings {
   list(
     symbol: string,
-    query: { limit: number; forms?: string[]; after?: string },
+    query: { limit: number; forms?: string[]; cursor?: string },
     call?: Call,
   ): Promise<Sourced<FilingList>>;
   section(
     target: { symbol: string; accession: string; section: FilingSectionName },
-    query: { after?: string },
+    query: { cursor?: string },
     call?: Call,
   ): Promise<Sourced<FilingSectionText>>;
 }
@@ -379,7 +373,7 @@ export interface News {
       since?: string;
       until?: string;
       limit: number;
-      after?: string;
+      cursor?: string;
       topic?: (typeof NEWS_TOPICS)[number];
       eventType?: (typeof NEWS_EVENT_TYPES)[number];
       sentiment?: (typeof NEWS_SENTIMENTS)[number];
@@ -503,14 +497,14 @@ export interface Ownership {
       start?: string;
       end?: string;
       codes?: string[];
-      after?: string;
+      cursor?: string;
     },
     call?: Call,
   ): Promise<Sourced<InsiderTransactions>>;
   /** Institutional managers' 13F holdings of one quarter, largest first; each manager's report as filed. */
   holders(
     symbol: string,
-    query: { limit: number; quarter?: string; after?: string },
+    query: { limit: number; quarter?: string; cursor?: string },
     call?: Call,
   ): Promise<Sourced<InstitutionalHolders>>;
 }

@@ -378,7 +378,7 @@ function summarize(text: string): string {
 const LABEL_CHARS = 48;
 
 /** Arguments that page or size a call rather than say what it is about. */
-const PAGING = new Set(["after", "skip", "from_line", "limit", "periods"]);
+const PAGING = new Set(["cursor", "skip", "from_line", "limit", "periods"]);
 
 /**
  * The values the model gave for what the tool takes (`known`, the validated arguments), joined in the

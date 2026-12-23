@@ -18,7 +18,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { Ajv2020, type ValidateFunction } from "ajv/dist/2020.js";
 import createClient, { type Client } from "openapi-fetch";
-import { message, USER_AGENT } from "../../contracts/index.js";
+import { APP_NAME, message, USER_AGENT } from "../../contracts/index.js";
 import { ANSWER_BYTES, CALLS, REQUEST_MS } from "../../contracts/limits.js";
 import { bounded } from "../bounded.js";
 import { DataError, type DataErrorDetails, type DataErrorKind } from "../errors.js";
@@ -31,6 +31,7 @@ import type {
 import { openEnums } from "./open-enums.js";
 import pinned from "./openapi.json" with { type: "json" };
 import type { components, operations } from "./schema.generated.js";
+import { reading2 } from "./v2.js";
 
 export const TAURIC_BASE_URL = "https://api.tauric.ai";
 export const SOURCE = "Tauric";
@@ -109,7 +110,7 @@ export class TauricTransport {
         signal: AbortSignal.any([request.signal, AbortSignal.timeout(REQUEST_MS.tauric)]),
       });
       const response = this.bounded(sent, sent.ok ? rangeBytes(request.headers.get("Range")) : undefined);
-      if (response.status !== 429) return response;
+      if (response.status !== 429) return reading2(response);
       // The refusal as the error envelope says it, judged once for both limits.
       const error = this.failure(
         response,
@@ -280,10 +281,10 @@ const RETRY_ADVICE = new Set<string>(["later", "never", "change_request"] satisf
 
 type ErrorCode = components["schemas"]["Error"]["code"] | ApplicationComponents["schemas"]["Error"]["code"];
 
-/** The codes the two published documents list: one error schema per code. */
+/** The codes the two published documents list, where they say error codes may be added. */
 const KNOWN_CODES = new Set<string>([
-  ...Object.keys(pinned.components.schemas.Error.discriminator.mapping),
-  ...Object.keys(applicationsPinned.components.schemas.Error.discriminator.mapping),
+  ...pinned.components.schemas.ErrorBase.properties.code["x-extensible-enum"],
+  ...applicationsPinned.components.schemas.ErrorBase.properties.code["x-extensible-enum"],
 ]);
 
 /** What this source does not cover, as opposed to what does not exist: another source may have it. */
@@ -395,13 +396,9 @@ function responseValidator(
 function drift(where: string, validate: ValidateFunction): DataError {
   const first = validate.errors?.[0];
   const at = first ? `${first.instancePath || "/"} ${first.message ?? ""}`.trim() : "unknown";
-  return new DataError(
-    "unavailable",
-    `Tauric answered ${where} in a form this version does not read (${at}).`,
-    {
-      source: SOURCE,
-    },
-  );
+  return new DataError("unavailable", message("data.newerForm", { what: where, at, app: APP_NAME }), {
+    source: SOURCE,
+  });
 }
 
 /** An answer read whole, to be given again as a new Response to each request that shares it. */

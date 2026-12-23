@@ -68,8 +68,7 @@ export function compact(value: unknown): unknown {
   if (typeof value !== "object") return value;
   const kept = Object.entries(value as Json).flatMap(([key, inner]): [string, unknown][] => {
     if (inner === null && STATED_NULLS.has(key)) return [[key, "not stated"]];
-    if (key === "from_value" && inner === null && isChange(value as Json))
-      return [[key, noBase(value as Json)]];
+    if (key === "from_value" && inner === null) return [[key, noBase(value as Json)]];
     if (BOOKKEEPING.has(key) || SILENT[key] === inner) return [];
     if ((key === "instrument" || key === "series") && inner && typeof inner === "object")
       return [[key, named(key, inner as Json)]];
@@ -87,11 +86,6 @@ export function compact(value: unknown): unknown {
     return shown === undefined ? [] : [[key, shown]];
   });
   return kept.length ? Object.fromEntries(kept) : undefined;
-}
-
-/** A change from one value to another, as Tauric gives it: one measured on a stated basis. */
-function isChange(value: Json): boolean {
-  return typeof value.basis === "string";
 }
 
 /**

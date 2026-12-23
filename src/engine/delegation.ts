@@ -122,7 +122,7 @@ export class TurnRuntime {
       ...this.options.core,
       ...(agents.length ? [this.agentTool()] : []),
       ...(skills.length ? [this.skillTool()] : []),
-      ...(agents.length ? [this.planTool()] : []),
+      this.planTool(),
       ...(this.options.asks ? [this.askTool()] : []),
     ];
   }

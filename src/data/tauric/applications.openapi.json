@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Tauric API — applications",
-    "version": "2.2.3"
+    "version": "3.0.0"
   },
   "paths": {
     "/v1/account": {
@@ -179,14 +179,8 @@
           "account"
         ],
         "x-tauric-operation": {
-          "effect": "read",
           "entitlement": null,
-          "exposure": "tool",
-          "family": "account",
-          "paid_result": false,
-          "principal": "user",
-          "quota": "exempt",
-          "transport": "json"
+          "quota": "exempt"
         }
       }
     },
@@ -273,7 +267,7 @@
           {
             "description": "The `next_cursor` of the previous page, with the same filters",
             "in": "query",
-            "name": "after",
+            "name": "cursor",
             "required": false,
             "schema": {
               "anyOf": [
@@ -474,19 +468,21 @@
             }
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
         "summary": "List an application's sessions",
         "tags": [
           "application-storage"
         ],
         "x-tauric-operation": {
-          "effect": null,
           "entitlement": "sessions",
-          "exposure": "excluded",
-          "family": "application-storage",
-          "paid_result": false,
-          "principal": "user",
-          "quota": "storage",
-          "transport": "json"
+          "quota": "storage"
         }
       }
     },
@@ -753,19 +749,21 @@
             }
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
         "summary": "Delete a session",
         "tags": [
           "application-storage"
         ],
         "x-tauric-operation": {
-          "effect": null,
           "entitlement": "sessions",
-          "exposure": "excluded",
-          "family": "application-storage",
-          "paid_result": false,
-          "principal": "user",
-          "quota": "storage",
-          "transport": "json"
+          "quota": "storage"
         }
       },
       "get": {
@@ -1008,19 +1006,21 @@
             }
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
         "summary": "Get session metadata",
         "tags": [
           "application-storage"
         ],
         "x-tauric-operation": {
-          "effect": null,
           "entitlement": "sessions",
-          "exposure": "excluded",
-          "family": "application-storage",
-          "paid_result": false,
-          "principal": "user",
-          "quota": "storage",
-          "transport": "json"
+          "quota": "storage"
         }
       },
       "put": {
@@ -1312,19 +1312,18 @@
             }
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Create or describe a session",
         "tags": [
           "application-storage"
         ],
         "x-tauric-operation": {
-          "effect": null,
           "entitlement": "sessions",
-          "exposure": "excluded",
-          "family": "application-storage",
-          "paid_result": false,
-          "principal": "user",
-          "quota": "storage",
-          "transport": "json"
+          "quota": "storage"
         }
       }
     },
@@ -1668,19 +1667,21 @@
             }
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
         "summary": "Get session content",
         "tags": [
           "application-storage"
         ],
         "x-tauric-operation": {
-          "effect": null,
           "entitlement": "sessions",
-          "exposure": "excluded",
-          "family": "application-storage",
-          "paid_result": false,
-          "principal": "user",
-          "quota": "storage",
-          "transport": "json"
+          "quota": "storage"
         }
       },
       "patch": {
@@ -2045,19 +2046,18 @@
             }
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Append session content",
         "tags": [
           "application-storage"
         ],
         "x-tauric-operation": {
-          "effect": null,
           "entitlement": "sessions",
-          "exposure": "excluded",
-          "family": "application-storage",
-          "paid_result": false,
-          "principal": "user",
-          "quota": "storage",
-          "transport": "json"
+          "quota": "storage"
         }
       }
     }
@@ -2386,106 +2386,6 @@
         ],
         "type": "object"
       },
-      "BoostActiveError": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/ErrorBase"
-          }
-        ],
-        "properties": {
-          "code": {
-            "const": "boost_active",
-            "description": "your account already has an active boost; redeem the code after it ends",
-            "type": "string"
-          }
-        },
-        "required": [
-          "code"
-        ],
-        "type": "object"
-      },
-      "CodeAlreadyRedeemedError": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/ErrorBase"
-          }
-        ],
-        "properties": {
-          "code": {
-            "const": "code_already_redeemed",
-            "description": "your account has already redeemed this invitation code",
-            "type": "string"
-          }
-        },
-        "required": [
-          "code"
-        ],
-        "type": "object"
-      },
-      "CodeExhaustedError": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/ErrorBase"
-          }
-        ],
-        "properties": {
-          "code": {
-            "const": "code_exhausted",
-            "description": "the invitation code has been redeemed as many times as it allows",
-            "type": "string"
-          }
-        },
-        "required": [
-          "code"
-        ],
-        "type": "object"
-      },
-      "CodeExpiredError": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/ErrorBase"
-          }
-        ],
-        "properties": {
-          "code": {
-            "const": "code_expired",
-            "description": "the invitation code can no longer be redeemed",
-            "type": "string"
-          }
-        },
-        "required": [
-          "code"
-        ],
-        "type": "object"
-      },
-      "ConcurrencyLimitReachedError": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/ErrorBase"
-          }
-        ],
-        "properties": {
-          "code": {
-            "const": "concurrency_limit_reached",
-            "description": "the account already has its limit of research runs, copilot runs, and model-inference requests in progress at once (`limit` and `in_flight` are given); retry after `Retry-After` seconds, when one finishes",
-            "type": "string"
-          },
-          "in_flight": {
-            "description": "the runs and requests the account has in progress now",
-            "type": "integer"
-          },
-          "limit": {
-            "description": "how many runs and requests the account may have in progress at once",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "code",
-          "limit",
-          "in_flight"
-        ],
-        "type": "object"
-      },
       "ConcurrencyView": {
         "properties": {
           "ai": {
@@ -2513,78 +2413,6 @@
           "code": {
             "const": "conflict",
             "description": "the request conflicts with the current state of the resource",
-            "type": "string"
-          }
-        },
-        "required": [
-          "code"
-        ],
-        "type": "object"
-      },
-      "ConnectionReplayedError": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/ErrorBase"
-          }
-        ],
-        "properties": {
-          "code": {
-            "const": "connection_replayed",
-            "description": "an MCP sign-in was completed twice, so the connection was revoked; connect the app again",
-            "type": "string"
-          }
-        },
-        "required": [
-          "code"
-        ],
-        "type": "object"
-      },
-      "ConnectionRevokedError": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/ErrorBase"
-          }
-        ],
-        "properties": {
-          "code": {
-            "const": "connection_revoked",
-            "description": "an app connected through MCP sign-in was disconnected; connect it again",
-            "type": "string"
-          }
-        },
-        "required": [
-          "code"
-        ],
-        "type": "object"
-      },
-      "ConnectionUnknownError": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/ErrorBase"
-          }
-        ],
-        "properties": {
-          "code": {
-            "const": "connection_unknown",
-            "description": "an app connected through MCP sign-in is not known; connect the app again",
-            "type": "string"
-          }
-        },
-        "required": [
-          "code"
-        ],
-        "type": "object"
-      },
-      "CredentialLimitReachedError": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/ErrorBase"
-          }
-        ],
-        "properties": {
-          "code": {
-            "const": "credential_limit_reached",
-            "description": "the account already holds its maximum of live keys; revoke one first",
             "type": "string"
           }
         },
@@ -2624,24 +2452,6 @@
         ],
         "type": "object"
       },
-      "CreditCodeLimitReachedError": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/ErrorBase"
-          }
-        ],
-        "properties": {
-          "code": {
-            "const": "credit_code_limit_reached",
-            "description": "your account already holds the maximum number of active credit codes (5)",
-            "type": "string"
-          }
-        },
-        "required": [
-          "code"
-        ],
-        "type": "object"
-      },
       "CreditGrantView": {
         "properties": {
           "expires_at": {
@@ -2660,45 +2470,9 @@
         ],
         "type": "object"
       },
-      "CsrfFailedError": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/ErrorBase"
-          }
-        ],
-        "properties": {
-          "code": {
-            "const": "csrf_failed",
-            "description": "a website session request failed its CSRF check",
-            "type": "string"
-          }
-        },
-        "required": [
-          "code"
-        ],
-        "type": "object"
-      },
-      "DelistedError": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/ErrorBase"
-          }
-        ],
-        "properties": {
-          "code": {
-            "const": "delisted",
-            "description": "a current read (quote, batch quote, technicals, analyst consensus, earnings calendar, research) of a delisted listing; the message names the last day listed and where its history is. Also returned for a symbol another listing holds",
-            "type": "string"
-          }
-        },
-        "required": [
-          "code"
-        ],
-        "type": "object"
-      },
       "Entitlement": {
         "description": "Something an account's tier permits. For a value not listed: show the value as it is, or as \"other\", and keep the item. Do not drop it or treat it as an error.",
-        "enum": [
+        "examples": [
           "data",
           "ai",
           "mcp",
@@ -2743,79 +2517,12 @@
         "type": "object"
       },
       "Error": {
-        "discriminator": {
-          "mapping": {
-            "account_inactive": "#/components/schemas/AccountInactiveError",
-            "ambiguous_instrument": "#/components/schemas/AmbiguousInstrumentError",
-            "api_key_expired": "#/components/schemas/ApiKeyExpiredError",
-            "api_key_inactive": "#/components/schemas/ApiKeyInactiveError",
-            "boost_active": "#/components/schemas/BoostActiveError",
-            "code_already_redeemed": "#/components/schemas/CodeAlreadyRedeemedError",
-            "code_exhausted": "#/components/schemas/CodeExhaustedError",
-            "code_expired": "#/components/schemas/CodeExpiredError",
-            "concurrency_limit_reached": "#/components/schemas/ConcurrencyLimitReachedError",
-            "conflict": "#/components/schemas/ConflictError",
-            "connection_replayed": "#/components/schemas/ConnectionReplayedError",
-            "connection_revoked": "#/components/schemas/ConnectionRevokedError",
-            "connection_unknown": "#/components/schemas/ConnectionUnknownError",
-            "credential_limit_reached": "#/components/schemas/CredentialLimitReachedError",
-            "credit_code_limit_reached": "#/components/schemas/CreditCodeLimitReachedError",
-            "csrf_failed": "#/components/schemas/CsrfFailedError",
-            "delisted": "#/components/schemas/DelistedError",
-            "entitlement_required": "#/components/schemas/EntitlementRequiredError",
-            "gone": "#/components/schemas/GoneError",
-            "insufficient_history": "#/components/schemas/InsufficientHistoryError",
-            "invalid_api_key": "#/components/schemas/InvalidApiKeyError",
-            "invalid_exchange_token": "#/components/schemas/InvalidExchangeTokenError",
-            "invalid_grant": "#/components/schemas/InvalidGrantError",
-            "invalid_identity_token": "#/components/schemas/InvalidIdentityTokenError",
-            "invalid_request": "#/components/schemas/InvalidRequestError",
-            "invalid_session": "#/components/schemas/InvalidSessionError",
-            "method_not_allowed": "#/components/schemas/MethodNotAllowedError",
-            "missing_api_key": "#/components/schemas/MissingApiKeyError",
-            "model_not_found": "#/components/schemas/ModelNotFoundError",
-            "not_available_yet": "#/components/schemas/NotAvailableYetError",
-            "not_found": "#/components/schemas/NotFoundError",
-            "not_published": "#/components/schemas/NotPublishedError",
-            "not_registered": "#/components/schemas/NotRegisteredError",
-            "not_supported": "#/components/schemas/NotSupportedError",
-            "owner_session_required": "#/components/schemas/OwnerSessionRequiredError",
-            "principal_not_permitted": "#/components/schemas/PrincipalNotPermittedError",
-            "quota_exhausted": "#/components/schemas/QuotaExhaustedError",
-            "range_not_satisfiable": "#/components/schemas/RangeNotSatisfiableError",
-            "rate_limit_exceeded": "#/components/schemas/RateLimitExceededError",
-            "request_too_large": "#/components/schemas/RequestTooLargeError",
-            "server_error": "#/components/schemas/ServerError",
-            "session_deleted": "#/components/schemas/SessionDeletedError",
-            "session_diverged": "#/components/schemas/SessionDivergedError",
-            "session_offset_mismatch": "#/components/schemas/SessionOffsetMismatchError",
-            "storage_full": "#/components/schemas/StorageFullError",
-            "temporarily_unavailable": "#/components/schemas/TemporarilyUnavailableError",
-            "unsupported_media_type": "#/components/schemas/UnsupportedMediaTypeError"
-          },
-          "propertyName": "code"
-        },
-        "oneOf": [
+        "anyOf": [
           {
             "$ref": "#/components/schemas/NotRegisteredError"
           },
           {
-            "$ref": "#/components/schemas/DelistedError"
-          },
-          {
-            "$ref": "#/components/schemas/NotSupportedError"
-          },
-          {
-            "$ref": "#/components/schemas/NotPublishedError"
-          },
-          {
-            "$ref": "#/components/schemas/NotAvailableYetError"
-          },
-          {
             "$ref": "#/components/schemas/TemporarilyUnavailableError"
-          },
-          {
-            "$ref": "#/components/schemas/InsufficientHistoryError"
           },
           {
             "$ref": "#/components/schemas/AmbiguousInstrumentError"
@@ -2827,16 +2534,10 @@
             "$ref": "#/components/schemas/NotFoundError"
           },
           {
-            "$ref": "#/components/schemas/MethodNotAllowedError"
-          },
-          {
             "$ref": "#/components/schemas/RequestTooLargeError"
           },
           {
             "$ref": "#/components/schemas/ConflictError"
-          },
-          {
-            "$ref": "#/components/schemas/GoneError"
           },
           {
             "$ref": "#/components/schemas/UnsupportedMediaTypeError"
@@ -2857,7 +2558,7 @@
             "$ref": "#/components/schemas/StorageFullError"
           },
           {
-            "$ref": "#/components/schemas/ModelNotFoundError"
+            "$ref": "#/components/schemas/RevisionMismatchError"
           },
           {
             "$ref": "#/components/schemas/MissingApiKeyError"
@@ -2881,61 +2582,19 @@
             "$ref": "#/components/schemas/PrincipalNotPermittedError"
           },
           {
-            "$ref": "#/components/schemas/OwnerSessionRequiredError"
-          },
-          {
-            "$ref": "#/components/schemas/CredentialLimitReachedError"
-          },
-          {
-            "$ref": "#/components/schemas/CodeExpiredError"
-          },
-          {
-            "$ref": "#/components/schemas/CodeExhaustedError"
-          },
-          {
-            "$ref": "#/components/schemas/CodeAlreadyRedeemedError"
-          },
-          {
-            "$ref": "#/components/schemas/CreditCodeLimitReachedError"
-          },
-          {
-            "$ref": "#/components/schemas/BoostActiveError"
+            "$ref": "#/components/schemas/WatchlistLimitReachedError"
           },
           {
             "$ref": "#/components/schemas/InvalidSessionError"
           },
           {
-            "$ref": "#/components/schemas/InvalidExchangeTokenError"
-          },
-          {
-            "$ref": "#/components/schemas/InvalidIdentityTokenError"
-          },
-          {
-            "$ref": "#/components/schemas/CsrfFailedError"
-          },
-          {
-            "$ref": "#/components/schemas/ConnectionUnknownError"
-          },
-          {
-            "$ref": "#/components/schemas/ConnectionRevokedError"
-          },
-          {
-            "$ref": "#/components/schemas/ConnectionReplayedError"
-          },
-          {
-            "$ref": "#/components/schemas/InvalidGrantError"
-          },
-          {
-            "$ref": "#/components/schemas/ConcurrencyLimitReachedError"
-          },
-          {
             "$ref": "#/components/schemas/RateLimitExceededError"
           },
           {
-            "$ref": "#/components/schemas/QuotaExhaustedError"
+            "$ref": "#/components/schemas/ServerError"
           },
           {
-            "$ref": "#/components/schemas/ServerError"
+            "$ref": "#/components/schemas/UnlistedError"
           }
         ]
       },
@@ -2943,28 +2602,21 @@
         "properties": {
           "code": {
             "description": "For a value not listed: act on the HTTP status and the error's `retry`.",
-            "enum": [
+            "examples": [
               "not_registered",
-              "delisted",
-              "not_supported",
-              "not_published",
-              "not_available_yet",
               "temporarily_unavailable",
-              "insufficient_history",
               "ambiguous_instrument",
               "invalid_request",
               "not_found",
-              "method_not_allowed",
               "request_too_large",
               "conflict",
-              "gone",
               "unsupported_media_type",
               "range_not_satisfiable",
               "session_offset_mismatch",
               "session_diverged",
               "session_deleted",
               "storage_full",
-              "model_not_found",
+              "revision_mismatch",
               "missing_api_key",
               "invalid_api_key",
               "api_key_inactive",
@@ -2972,49 +2624,27 @@
               "account_inactive",
               "entitlement_required",
               "principal_not_permitted",
-              "owner_session_required",
-              "credential_limit_reached",
-              "code_expired",
-              "code_exhausted",
-              "code_already_redeemed",
-              "credit_code_limit_reached",
-              "boost_active",
+              "watchlist_limit_reached",
               "invalid_session",
-              "invalid_exchange_token",
-              "invalid_identity_token",
-              "csrf_failed",
-              "connection_unknown",
-              "connection_revoked",
-              "connection_replayed",
-              "invalid_grant",
-              "concurrency_limit_reached",
               "rate_limit_exceeded",
-              "quota_exhausted",
               "server_error"
             ],
             "type": "string",
             "x-extensible-enum": [
               "not_registered",
-              "delisted",
-              "not_supported",
-              "not_published",
-              "not_available_yet",
               "temporarily_unavailable",
-              "insufficient_history",
               "ambiguous_instrument",
               "invalid_request",
               "not_found",
-              "method_not_allowed",
               "request_too_large",
               "conflict",
-              "gone",
               "unsupported_media_type",
               "range_not_satisfiable",
               "session_offset_mismatch",
               "session_diverged",
               "session_deleted",
               "storage_full",
-              "model_not_found",
+              "revision_mismatch",
               "missing_api_key",
               "invalid_api_key",
               "api_key_inactive",
@@ -3022,95 +2652,11 @@
               "account_inactive",
               "entitlement_required",
               "principal_not_permitted",
-              "owner_session_required",
-              "credential_limit_reached",
-              "code_expired",
-              "code_exhausted",
-              "code_already_redeemed",
-              "credit_code_limit_reached",
-              "boost_active",
+              "watchlist_limit_reached",
               "invalid_session",
-              "invalid_exchange_token",
-              "invalid_identity_token",
-              "csrf_failed",
-              "connection_unknown",
-              "connection_revoked",
-              "connection_replayed",
-              "invalid_grant",
-              "concurrency_limit_reached",
               "rate_limit_exceeded",
-              "quota_exhausted",
               "server_error"
-            ],
-            "x-tauric-default-codes": {
-              "400": "invalid_request",
-              "401": "invalid_api_key",
-              "403": "principal_not_permitted",
-              "404": "not_found",
-              "405": "method_not_allowed",
-              "409": "conflict",
-              "410": "gone",
-              "413": "request_too_large",
-              "415": "unsupported_media_type",
-              "416": "range_not_satisfiable",
-              "422": "invalid_request",
-              "429": "rate_limit_exceeded",
-              "500": "server_error",
-              "502": "temporarily_unavailable",
-              "503": "temporarily_unavailable",
-              "504": "temporarily_unavailable",
-              "4XX": "invalid_request",
-              "5XX": "server_error"
-            },
-            "x-tauric-retry": {
-              "account_inactive": "never",
-              "ambiguous_instrument": "change_request",
-              "api_key_expired": "change_request",
-              "api_key_inactive": "change_request",
-              "boost_active": "later",
-              "code_already_redeemed": "never",
-              "code_exhausted": "never",
-              "code_expired": "never",
-              "concurrency_limit_reached": "later",
-              "conflict": "change_request",
-              "connection_replayed": "change_request",
-              "connection_revoked": "change_request",
-              "connection_unknown": "change_request",
-              "credential_limit_reached": "change_request",
-              "credit_code_limit_reached": "later",
-              "csrf_failed": "change_request",
-              "delisted": "never",
-              "entitlement_required": "change_request",
-              "gone": "never",
-              "insufficient_history": "change_request",
-              "invalid_api_key": "change_request",
-              "invalid_exchange_token": "change_request",
-              "invalid_grant": "change_request",
-              "invalid_identity_token": "change_request",
-              "invalid_request": "change_request",
-              "invalid_session": "change_request",
-              "method_not_allowed": "change_request",
-              "missing_api_key": "change_request",
-              "model_not_found": "change_request",
-              "not_available_yet": "later",
-              "not_found": "change_request",
-              "not_published": "never",
-              "not_registered": "change_request",
-              "not_supported": "never",
-              "owner_session_required": "change_request",
-              "principal_not_permitted": "change_request",
-              "quota_exhausted": "later",
-              "range_not_satisfiable": "change_request",
-              "rate_limit_exceeded": "later",
-              "request_too_large": "change_request",
-              "server_error": "later",
-              "session_deleted": "never",
-              "session_diverged": "change_request",
-              "session_offset_mismatch": "change_request",
-              "storage_full": "change_request",
-              "temporarily_unavailable": "later",
-              "unsupported_media_type": "change_request"
-            }
+            ]
           },
           "message": {
             "description": "a human-readable explanation; do not parse it",
@@ -3133,7 +2679,7 @@
           },
           "type": {
             "description": "For a value not listed: act on the HTTP status and the error's `retry`.",
-            "enum": [
+            "examples": [
               "invalid_request_error",
               "server_error"
             ],
@@ -3164,42 +2710,6 @@
         ],
         "type": "object"
       },
-      "GoneError": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/ErrorBase"
-          }
-        ],
-        "properties": {
-          "code": {
-            "const": "gone",
-            "description": "the resource existed and is no longer available",
-            "type": "string"
-          }
-        },
-        "required": [
-          "code"
-        ],
-        "type": "object"
-      },
-      "InsufficientHistoryError": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/ErrorBase"
-          }
-        ],
-        "properties": {
-          "code": {
-            "const": "insufficient_history",
-            "description": "the history served does not reach as far back as asked",
-            "type": "string"
-          }
-        },
-        "required": [
-          "code"
-        ],
-        "type": "object"
-      },
       "InvalidApiKeyError": {
         "allOf": [
           {
@@ -3210,60 +2720,6 @@
           "code": {
             "const": "invalid_api_key",
             "description": "the key is unknown or invalid",
-            "type": "string"
-          }
-        },
-        "required": [
-          "code"
-        ],
-        "type": "object"
-      },
-      "InvalidExchangeTokenError": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/ErrorBase"
-          }
-        ],
-        "properties": {
-          "code": {
-            "const": "invalid_exchange_token",
-            "description": "a website sign-in exchange token is invalid or already used",
-            "type": "string"
-          }
-        },
-        "required": [
-          "code"
-        ],
-        "type": "object"
-      },
-      "InvalidGrantError": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/ErrorBase"
-          }
-        ],
-        "properties": {
-          "code": {
-            "const": "invalid_grant",
-            "description": "an MCP app's sign-in has expired or was refused; connect the app again",
-            "type": "string"
-          }
-        },
-        "required": [
-          "code"
-        ],
-        "type": "object"
-      },
-      "InvalidIdentityTokenError": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/ErrorBase"
-          }
-        ],
-        "properties": {
-          "code": {
-            "const": "invalid_identity_token",
-            "description": "the website sign-in could not verify your identity; sign in again",
             "type": "string"
           }
         },
@@ -3308,24 +2764,6 @@
         ],
         "type": "object"
       },
-      "MethodNotAllowedError": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/ErrorBase"
-          }
-        ],
-        "properties": {
-          "code": {
-            "const": "method_not_allowed",
-            "description": "the path exists, but not with this method",
-            "type": "string"
-          }
-        },
-        "required": [
-          "code"
-        ],
-        "type": "object"
-      },
       "MissingApiKeyError": {
         "allOf": [
           {
@@ -3336,42 +2774,6 @@
           "code": {
             "const": "missing_api_key",
             "description": "no API key was sent",
-            "type": "string"
-          }
-        },
-        "required": [
-          "code"
-        ],
-        "type": "object"
-      },
-      "ModelNotFoundError": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/ErrorBase"
-          }
-        ],
-        "properties": {
-          "code": {
-            "const": "model_not_found",
-            "description": "a `model` other than the served one; the message names the served id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "code"
-        ],
-        "type": "object"
-      },
-      "NotAvailableYetError": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/ErrorBase"
-          }
-        ],
-        "properties": {
-          "code": {
-            "const": "not_available_yet",
-            "description": "what the request names is not available yet; ask again later",
             "type": "string"
           }
         },
@@ -3398,24 +2800,6 @@
         ],
         "type": "object"
       },
-      "NotPublishedError": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/ErrorBase"
-          }
-        ],
-        "properties": {
-          "code": {
-            "const": "not_published",
-            "description": "nothing is published for the request (for example, history for a weekend)",
-            "type": "string"
-          }
-        },
-        "required": [
-          "code"
-        ],
-        "type": "object"
-      },
       "NotRegisteredError": {
         "allOf": [
           {
@@ -3425,43 +2809,7 @@
         "properties": {
           "code": {
             "const": "not_registered",
-            "description": "a well-formed spelling that is not registered; for an external or retired spelling, the message names the key to use; otherwise search `GET /v1/instruments?q=…`",
-            "type": "string"
-          }
-        },
-        "required": [
-          "code"
-        ],
-        "type": "object"
-      },
-      "NotSupportedError": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/ErrorBase"
-          }
-        ],
-        "properties": {
-          "code": {
-            "const": "not_supported",
-            "description": "outside what the API serves, for example a security with no SEC filings served, or a route of the wrong shape for a series; the message names the right one",
-            "type": "string"
-          }
-        },
-        "required": [
-          "code"
-        ],
-        "type": "object"
-      },
-      "OwnerSessionRequiredError": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/ErrorBase"
-          }
-        ],
-        "properties": {
-          "code": {
-            "const": "owner_session_required",
-            "description": "managing keys and sessions (`/v1/account/…`) needs the owner's website session, not an API key",
+            "description": "a well-formed spelling that is not registered; for an external or retired spelling, the message names the key to use, and for a crypto pair in another quote currency, the pairs available; otherwise search `GET /v1/instruments?q=…`",
             "type": "string"
           }
         },
@@ -3472,7 +2820,7 @@
       },
       "Pool": {
         "description": "A daily credit pool. For a value not listed: show the value as it is, or as \"other\", and keep the item. Do not drop it or treat it as an error.",
-        "enum": [
+        "examples": [
           "data",
           "ai"
         ],
@@ -3522,13 +2870,9 @@
             ],
             "description": "an active invitation code boost on this pool; null when none"
           },
-          "explains": {
+          "description": {
             "description": "what the pool pays for, in one line",
             "type": "string"
-          },
-          "held": {
-            "description": "credits reserved for work running now, beside `used`; 0 for a pool that reserves nothing",
-            "type": "number"
           },
           "id": {
             "$ref": "#/components/schemas/Pool",
@@ -3549,6 +2893,10 @@
             ],
             "description": "the AI pool: today's reported tokens"
           },
+          "reserved_credits": {
+            "description": "credits reserved for AI work running now, beside `used`; 0 for a pool that reserves nothing",
+            "type": "number"
+          },
           "resets_at": {
             "description": "the next reset (midnight UTC)",
             "format": "date-time",
@@ -3563,10 +2911,10 @@
           "id",
           "name",
           "used",
-          "held",
+          "reserved_credits",
           "allowance",
           "resets_at",
-          "explains",
+          "description",
           "reported_tokens",
           "boost"
         ],
@@ -3587,40 +2935,6 @@
         },
         "required": [
           "code"
-        ],
-        "type": "object"
-      },
-      "QuotaExhaustedError": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/ErrorBase"
-          }
-        ],
-        "properties": {
-          "code": {
-            "const": "quota_exhausted",
-            "description": "a daily credit pool and your credit balance are spent: `pool` names it (`data` or `ai`), with `remaining` credits and `resets_at`, the next midnight UTC; the other pool may still have credits",
-            "type": "string"
-          },
-          "pool": {
-            "$ref": "#/components/schemas/Pool",
-            "description": "the credit pool that ran out"
-          },
-          "remaining": {
-            "description": "the credits left in the spent pool",
-            "type": "number"
-          },
-          "resets_at": {
-            "description": "when the pool resets, the next midnight UTC",
-            "format": "date-time",
-            "type": "string"
-          }
-        },
-        "required": [
-          "code",
-          "pool",
-          "remaining",
-          "resets_at"
         ],
         "type": "object"
       },
@@ -3662,7 +2976,7 @@
       },
       "RateUnit": {
         "description": "What a rate is charged per. For a value not listed: show the value as it is, or as \"other\", and keep the item. Do not drop it or treat it as an error.",
-        "enum": [
+        "examples": [
           "input_tokens",
           "cached_input_tokens",
           "output_tokens",
@@ -3746,6 +3060,24 @@
           "change_request"
         ],
         "type": "string"
+      },
+      "RevisionMismatchError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "properties": {
+          "code": {
+            "const": "revision_mismatch",
+            "description": "the resource has changed since the revision in `if_match`; read it again, then repeat the change with its current `revision`",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
       },
       "ServerError": {
         "allOf": [
@@ -3886,7 +3218,7 @@
         "properties": {
           "code": {
             "const": "storage_full",
-            "description": "the account's storage allowance cannot hold the append (`remaining_bytes` is given)",
+            "description": "the account's storage allowance cannot hold the write (`remaining_bytes` is given)",
             "type": "string"
           },
           "remaining_bytes": {
@@ -3942,6 +3274,53 @@
         ],
         "type": "object"
       },
+      "UnlistedError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "description": "An error whose code this document does not list: a later version added it.",
+        "properties": {
+          "code": {
+            "description": "a code this document does not list",
+            "not": {
+              "enum": [
+                "not_registered",
+                "temporarily_unavailable",
+                "ambiguous_instrument",
+                "invalid_request",
+                "not_found",
+                "request_too_large",
+                "conflict",
+                "unsupported_media_type",
+                "range_not_satisfiable",
+                "session_offset_mismatch",
+                "session_diverged",
+                "session_deleted",
+                "storage_full",
+                "revision_mismatch",
+                "missing_api_key",
+                "invalid_api_key",
+                "api_key_inactive",
+                "api_key_expired",
+                "account_inactive",
+                "entitlement_required",
+                "principal_not_permitted",
+                "watchlist_limit_reached",
+                "invalid_session",
+                "rate_limit_exceeded",
+                "server_error"
+              ]
+            },
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
       "UnsupportedMediaTypeError": {
         "allOf": [
           {
@@ -3952,6 +3331,24 @@
           "code": {
             "const": "unsupported_media_type",
             "description": "the body's `Content-Type` or `Content-Encoding` is not accepted",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "WatchlistLimitReachedError": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorBase"
+          }
+        ],
+        "properties": {
+          "code": {
+            "const": "watchlist_limit_reached",
+            "description": "the account already holds its maximum of 50 watchlists; delete one first",
             "type": "string"
           }
         },

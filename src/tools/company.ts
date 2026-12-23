@@ -293,18 +293,18 @@ export function ownershipTool(ownership: Ownership) {
         .optional()
         .describe("Only these transaction codes, such as P and S for open-market trades"),
       limit: z.number().int().min(1).max(25).default(14),
-      after: z
+      cursor: z
         .string()
         .min(1)
         .optional()
         .describe("The cursor a previous call returned, with the same filters"),
     }),
     output: z.union([INSIDERS, HOLDERS]),
-    async run({ symbol, view, quarter, start, end, codes, limit, after }, { signal }) {
+    async run({ symbol, view, quarter, start, end, codes, limit, cursor }, { signal }) {
       if (view === "institutional") {
         const sourced = await ownership.holders(
           symbol,
-          { limit, ...(quarter ? { quarter } : {}), ...(after ? { after } : {}) },
+          { limit, ...(quarter ? { quarter } : {}), ...(cursor ? { cursor } : {}) },
           { signal },
         );
         const { instrument: described, ...rest } = sourced.data;
@@ -324,7 +324,7 @@ export function ownershipTool(ownership: Ownership) {
           ...(start ? { start } : {}),
           ...(end ? { end } : {}),
           ...(codes?.length ? { codes } : {}),
-          ...(after ? { after } : {}),
+          ...(cursor ? { cursor } : {}),
         },
         { signal },
       );
@@ -407,7 +407,7 @@ export function ownershipTool(ownership: Ownership) {
         return `${row.date ?? "?"} ${row.code ?? "?"} ${amount(row.shares)} ${oneLine(row.security ?? "units")}${derivative}${price} (${row.acquired_disposed === "A" ? "acquired" : row.acquired_disposed === "D" ? "disposed" : "?"}), holding after ${amount(row.holding_after)}; ${row.who || "owner not named"}; ${row.form ?? "?"} ${row.accession}${row.accepted_at ? ` accepted ${row.accepted_at}` : ""}`;
       });
       const next = answer.next_cursor
-        ? [`more: ownership with after=${answer.next_cursor} and the same filters`]
+        ? [`more: ownership with cursor=${answer.next_cursor} and the same filters`]
         : [];
       return [
         ...head,
@@ -446,7 +446,7 @@ function holderLines(answer: z.output<typeof HOLDERS>, id: string | undefined, r
       }${row.value_unit ? ` ${row.value_unit}` : ""}${row.discretion ? `; discretion ${row.discretion}` : ""}; ${row.form ?? "13F"} ${row.accession}${row.filed ? ` filed ${row.filed}` : ""}`,
   );
   const next = answer.next_cursor
-    ? [`more: ownership with view=institutional, after=${answer.next_cursor} and the same quarter`]
+    ? [`more: ownership with view=institutional, cursor=${answer.next_cursor} and the same quarter`]
     : [];
   return [
     ...head,

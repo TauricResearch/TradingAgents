@@ -110,8 +110,11 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         AccountInactiveError: {
-            /** @description the key's account is deactivated */
-            code: string;
+            /**
+             * @description the key's account is deactivated
+             * @constant
+             */
+            code: "account_inactive";
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         /**
          * @description The owner's view: the account and its usage (the pools, the rate card, the per-minute rate, concurrency and
@@ -149,16 +152,25 @@ export interface components {
                 name: string;
                 symbol: string;
             }[] | null;
-            /** @description a spelling names more than one instrument; the message names them, and for a crypto asset `candidates` lists each one's `id`, `symbol`, and `name` */
-            code: string;
+            /**
+             * @description a spelling names more than one instrument; the message names them, and for a crypto asset `candidates` lists each one's `id`, `symbol`, and `name`
+             * @constant
+             */
+            code: "ambiguous_instrument";
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         ApiKeyExpiredError: {
-            /** @description the key has expired */
-            code: string;
+            /**
+             * @description the key has expired
+             * @constant
+             */
+            code: "api_key_expired";
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         ApiKeyInactiveError: {
-            /** @description the key is deactivated */
-            code: string;
+            /**
+             * @description the key is deactivated
+             * @constant
+             */
+            code: "api_key_inactive";
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         AppendResult: {
             /** @description the session's size after this request */
@@ -209,30 +221,6 @@ export interface components {
             /** @description the display name */
             name: string;
         };
-        BoostActiveError: {
-            /** @description your account already has an active boost; redeem the code after it ends */
-            code: string;
-        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
-        CodeAlreadyRedeemedError: {
-            /** @description your account has already redeemed this invitation code */
-            code: string;
-        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
-        CodeExhaustedError: {
-            /** @description the invitation code has been redeemed as many times as it allows */
-            code: string;
-        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
-        CodeExpiredError: {
-            /** @description the invitation code can no longer be redeemed */
-            code: string;
-        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
-        ConcurrencyLimitReachedError: {
-            /** @description the runs and requests the account has in progress now */
-            in_flight: number;
-            /** @description how many runs and requests the account may have in progress at once */
-            limit: number;
-            /** @description the account already has its limit of research runs, copilot runs, and model-inference requests in progress at once (`limit` and `in_flight` are given); retry after `Retry-After` seconds, when one finishes */
-            code: string;
-        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         ConcurrencyView: {
             /** @description AI units (model-inference requests, copilot runs, research runs) in flight at once; one more is refused `429 concurrency_limit_reached` */
             ai: number;
@@ -240,24 +228,11 @@ export interface components {
             research: number;
         };
         ConflictError: {
-            /** @description the request conflicts with the current state of the resource */
-            code: string;
-        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
-        ConnectionReplayedError: {
-            /** @description an MCP sign-in was completed twice, so the connection was revoked; connect the app again */
-            code: string;
-        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
-        ConnectionRevokedError: {
-            /** @description an app connected through MCP sign-in was disconnected; connect it again */
-            code: string;
-        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
-        ConnectionUnknownError: {
-            /** @description an app connected through MCP sign-in is not known; connect the app again */
-            code: string;
-        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
-        CredentialLimitReachedError: {
-            /** @description the account already holds its maximum of live keys; revoke one first */
-            code: string;
+            /**
+             * @description the request conflicts with the current state of the resource
+             * @constant
+             */
+            code: "conflict";
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         CreditBalance: {
             /**
@@ -272,10 +247,6 @@ export interface components {
             /** @description credits left */
             remaining: number;
         };
-        CreditCodeLimitReachedError: {
-            /** @description your account already holds the maximum number of active credit codes (5) */
-            code: string;
-        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         CreditGrantView: {
             /**
              * Format: date-time
@@ -285,25 +256,53 @@ export interface components {
             /** @description credits left from this code */
             remaining: number;
         };
-        CsrfFailedError: {
-            /** @description a website session request failed its CSRF check */
-            code: string;
-        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
-        DelistedError: {
-            /** @description a current read (quote, batch quote, technicals, analyst consensus, earnings calendar, research) of a delisted listing; the message names the last day listed and where its history is. Also returned for a symbol another listing holds */
-            code: string;
-        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
-        /** @description Something an account's tier permits. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        /**
+         * @description Something an account's tier permits. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example data
+         * @example ai
+         * @example mcp
+         * @example sessions
+         */
         Entitlement: string;
         EntitlementRequiredError: {
+            /**
+             * @description your tier, or this kind of credential, does not include what this operation needs; the error's `entitlement` names it: `data`, `ai`, `mcp`, or `sessions`. For an invitation code, `param` is `code`: the code is not offered to your tier
+             * @constant
+             */
+            code: "entitlement_required";
             /** @description the entitlement the request needs */
             entitlement: components["schemas"]["Entitlement"] | null;
-            /** @description your tier, or this kind of credential, does not include what this operation needs; the error's `entitlement` names it: `data`, `ai`, `mcp`, or `sessions`. For an invitation code, `param` is `code`: the code is not offered to your tier */
-            code: string;
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
-        Error: components["schemas"]["NotRegisteredError"] | components["schemas"]["DelistedError"] | components["schemas"]["NotSupportedError"] | components["schemas"]["NotPublishedError"] | components["schemas"]["NotAvailableYetError"] | components["schemas"]["TemporarilyUnavailableError"] | components["schemas"]["InsufficientHistoryError"] | components["schemas"]["AmbiguousInstrumentError"] | components["schemas"]["InvalidRequestError"] | components["schemas"]["NotFoundError"] | components["schemas"]["MethodNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["ConflictError"] | components["schemas"]["GoneError"] | components["schemas"]["UnsupportedMediaTypeError"] | components["schemas"]["RangeNotSatisfiableError"] | components["schemas"]["SessionOffsetMismatchError"] | components["schemas"]["SessionDivergedError"] | components["schemas"]["SessionDeletedError"] | components["schemas"]["StorageFullError"] | components["schemas"]["ModelNotFoundError"] | components["schemas"]["MissingApiKeyError"] | components["schemas"]["InvalidApiKeyError"] | components["schemas"]["ApiKeyInactiveError"] | components["schemas"]["ApiKeyExpiredError"] | components["schemas"]["AccountInactiveError"] | components["schemas"]["EntitlementRequiredError"] | components["schemas"]["PrincipalNotPermittedError"] | components["schemas"]["OwnerSessionRequiredError"] | components["schemas"]["CredentialLimitReachedError"] | components["schemas"]["CodeExpiredError"] | components["schemas"]["CodeExhaustedError"] | components["schemas"]["CodeAlreadyRedeemedError"] | components["schemas"]["CreditCodeLimitReachedError"] | components["schemas"]["BoostActiveError"] | components["schemas"]["InvalidSessionError"] | components["schemas"]["InvalidExchangeTokenError"] | components["schemas"]["InvalidIdentityTokenError"] | components["schemas"]["CsrfFailedError"] | components["schemas"]["ConnectionUnknownError"] | components["schemas"]["ConnectionRevokedError"] | components["schemas"]["ConnectionReplayedError"] | components["schemas"]["InvalidGrantError"] | components["schemas"]["ConcurrencyLimitReachedError"] | components["schemas"]["RateLimitExceededError"] | components["schemas"]["QuotaExhaustedError"] | components["schemas"]["ServerError"];
+        Error: components["schemas"]["NotRegisteredError"] | components["schemas"]["TemporarilyUnavailableError"] | components["schemas"]["AmbiguousInstrumentError"] | components["schemas"]["InvalidRequestError"] | components["schemas"]["NotFoundError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["ConflictError"] | components["schemas"]["UnsupportedMediaTypeError"] | components["schemas"]["RangeNotSatisfiableError"] | components["schemas"]["SessionOffsetMismatchError"] | components["schemas"]["SessionDivergedError"] | components["schemas"]["SessionDeletedError"] | components["schemas"]["StorageFullError"] | components["schemas"]["RevisionMismatchError"] | components["schemas"]["MissingApiKeyError"] | components["schemas"]["InvalidApiKeyError"] | components["schemas"]["ApiKeyInactiveError"] | components["schemas"]["ApiKeyExpiredError"] | components["schemas"]["AccountInactiveError"] | components["schemas"]["EntitlementRequiredError"] | components["schemas"]["PrincipalNotPermittedError"] | components["schemas"]["WatchlistLimitReachedError"] | components["schemas"]["InvalidSessionError"] | components["schemas"]["RateLimitExceededError"] | components["schemas"]["ServerError"] | components["schemas"]["UnlistedError"];
         ErrorBase: {
-            /** @description For a value not listed: act on the HTTP status and the error's `retry`. */
+            /**
+             * @description For a value not listed: act on the HTTP status and the error's `retry`.
+             * @example not_registered
+             * @example temporarily_unavailable
+             * @example ambiguous_instrument
+             * @example invalid_request
+             * @example not_found
+             * @example request_too_large
+             * @example conflict
+             * @example unsupported_media_type
+             * @example range_not_satisfiable
+             * @example session_offset_mismatch
+             * @example session_diverged
+             * @example session_deleted
+             * @example storage_full
+             * @example revision_mismatch
+             * @example missing_api_key
+             * @example invalid_api_key
+             * @example api_key_inactive
+             * @example api_key_expired
+             * @example account_inactive
+             * @example entitlement_required
+             * @example principal_not_permitted
+             * @example watchlist_limit_reached
+             * @example invalid_session
+             * @example rate_limit_exceeded
+             * @example server_error
+             */
             code: string;
             /** @description a human-readable explanation; do not parse it */
             message: string;
@@ -311,81 +310,63 @@ export interface components {
             param: string | null;
             /** @description `later`: the same request can succeed later; `never`: asking again does not change the answer; `change_request`: a different request can succeed, and the message or the reason's action names it */
             retry: components["schemas"]["Retry"];
-            /** @description For a value not listed: act on the HTTP status and the error's `retry`. */
+            /**
+             * @description For a value not listed: act on the HTTP status and the error's `retry`.
+             * @example invalid_request_error
+             * @example server_error
+             */
             type: string;
         };
         ErrorEnvelope: {
             error: components["schemas"]["Error"];
         };
-        GoneError: {
-            /** @description the resource existed and is no longer available */
-            code: string;
-        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
-        InsufficientHistoryError: {
-            /** @description the history served does not reach as far back as asked */
-            code: string;
-        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         InvalidApiKeyError: {
-            /** @description the key is unknown or invalid */
-            code: string;
-        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
-        InvalidExchangeTokenError: {
-            /** @description a website sign-in exchange token is invalid or already used */
-            code: string;
-        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
-        InvalidGrantError: {
-            /** @description an MCP app's sign-in has expired or was refused; connect the app again */
-            code: string;
-        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
-        InvalidIdentityTokenError: {
-            /** @description the website sign-in could not verify your identity; sign in again */
-            code: string;
+            /**
+             * @description the key is unknown or invalid
+             * @constant
+             */
+            code: "invalid_api_key";
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         InvalidRequestError: {
-            /** @description the request is invalid: a bad value, an unknown or repeated query parameter, an unknown body field; `param` names it */
-            code: string;
+            /**
+             * @description the request is invalid: a bad value, an unknown or repeated query parameter, an unknown body field; `param` names it
+             * @constant
+             */
+            code: "invalid_request";
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         InvalidSessionError: {
-            /** @description a website session is missing, invalid, or ended */
-            code: string;
-        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
-        MethodNotAllowedError: {
-            /** @description the path exists, but not with this method */
-            code: string;
+            /**
+             * @description a website session is missing, invalid, or ended
+             * @constant
+             */
+            code: "invalid_session";
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         MissingApiKeyError: {
-            /** @description no API key was sent */
-            code: string;
-        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
-        ModelNotFoundError: {
-            /** @description a `model` other than the served one; the message names the served id */
-            code: string;
-        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
-        NotAvailableYetError: {
-            /** @description what the request names is not available yet; ask again later */
-            code: string;
+            /**
+             * @description no API key was sent
+             * @constant
+             */
+            code: "missing_api_key";
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         NotFoundError: {
-            /** @description no such path, id, or document */
-            code: string;
-        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
-        NotPublishedError: {
-            /** @description nothing is published for the request (for example, history for a weekend) */
-            code: string;
+            /**
+             * @description no such path, id, or document
+             * @constant
+             */
+            code: "not_found";
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         NotRegisteredError: {
-            /** @description a well-formed spelling that is not registered; for an external or retired spelling, the message names the key to use; otherwise search `GET /v1/instruments?q=…` */
-            code: string;
+            /**
+             * @description a well-formed spelling that is not registered; for an external or retired spelling, the message names the key to use, and for a crypto pair in another quote currency, the pairs available; otherwise search `GET /v1/instruments?q=…`
+             * @constant
+             */
+            code: "not_registered";
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
-        NotSupportedError: {
-            /** @description outside what the API serves, for example a security with no SEC filings served, or a route of the wrong shape for a series; the message names the right one */
-            code: string;
-        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
-        OwnerSessionRequiredError: {
-            /** @description managing keys and sessions (`/v1/account/…`) needs the owner's website session, not an API key */
-            code: string;
-        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
-        /** @description A daily credit pool. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        /**
+         * @description A daily credit pool. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example data
+         * @example ai
+         */
         Pool: string;
         PoolBoost: {
             /** @description credits per UTC day without the boost */
@@ -404,15 +385,15 @@ export interface components {
             /** @description an active invitation code boost on this pool; null when none */
             boost: components["schemas"]["PoolBoost"] | null;
             /** @description what the pool pays for, in one line */
-            explains: string;
-            /** @description credits reserved for work running now, beside `used`; 0 for a pool that reserves nothing */
-            held: number;
+            description: string;
             /** @description the pool's stable id (the 429 `quota_exhausted` names it in `pool`) */
             id: components["schemas"]["Pool"];
             /** @description the pool's name */
             name: string;
             /** @description the AI pool: today's reported tokens */
             reported_tokens: components["schemas"]["ReportedTokens"] | null;
+            /** @description credits reserved for AI work running now, beside `used`; 0 for a pool that reserves nothing */
+            reserved_credits: number;
             /**
              * Format: date-time
              * @description the next reset (midnight UTC)
@@ -422,31 +403,33 @@ export interface components {
             used: number;
         };
         PrincipalNotPermittedError: {
-            /** @description this credential cannot call this operation; use your own key */
-            code: string;
-        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
-        QuotaExhaustedError: {
-            /** @description the credit pool that ran out */
-            pool: components["schemas"]["Pool"];
-            /** @description the credits left in the spent pool */
-            remaining: number;
             /**
-             * Format: date-time
-             * @description when the pool resets, the next midnight UTC
+             * @description this credential cannot call this operation; use your own key
+             * @constant
              */
-            resets_at: string;
-            /** @description a daily credit pool and your credit balance are spent: `pool` names it (`data` or `ai`), with `remaining` credits and `resets_at`, the next midnight UTC; the other pool may still have credits */
-            code: string;
+            code: "principal_not_permitted";
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         RangeNotSatisfiableError: {
-            /** @description the `Range` is not one range starting below the size */
-            code: string;
+            /**
+             * @description the `Range` is not one range starting below the size
+             * @constant
+             */
+            code: "range_not_satisfiable";
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         RateLimitExceededError: {
-            /** @description the per-minute rate limit, or the hourly limit on invitation code attempts, is exceeded; retry at `X-RateLimit-Reset` */
-            code: string;
+            /**
+             * @description the per-minute rate limit, or the hourly limit on invitation code attempts, is exceeded; retry at `X-RateLimit-Reset`
+             * @constant
+             */
+            code: "rate_limit_exceeded";
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
-        /** @description What a rate is charged per. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error. */
+        /**
+         * @description What a rate is charged per. For a value not listed: show the value as it is, or as "other", and keep the item. Do not drop it or treat it as an error.
+         * @example input_tokens
+         * @example cached_input_tokens
+         * @example output_tokens
+         * @example data_request
+         */
         RateUnit: string;
         RateView: {
             /** @description the price in credits per `per` */
@@ -465,31 +448,53 @@ export interface components {
             output_tokens: number;
         };
         RequestTooLargeError: {
-            /** @description the request body is too large */
-            code: string;
+            /**
+             * @description the request body is too large
+             * @constant
+             */
+            code: "request_too_large";
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         /**
          * @description `later`: the same request can succeed later; `never`: asking again does not change the answer; `change_request`: a different request can succeed, and the message or the reason's action names it
          * @enum {string}
          */
         Retry: "later" | "never" | "change_request";
+        RevisionMismatchError: {
+            /**
+             * @description the resource has changed since the revision in `if_match`; read it again, then repeat the change with its current `revision`
+             * @constant
+             */
+            code: "revision_mismatch";
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         ServerError: {
-            /** @description a fault on Tauric's side; report it */
-            code: string;
+            /**
+             * @description a fault on Tauric's side; report it
+             * @constant
+             */
+            code: "server_error";
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         SessionDeletedError: {
-            /** @description the session was deleted; its id stays reserved */
-            code: string;
+            /**
+             * @description the session was deleted; its id stays reserved
+             * @constant
+             */
+            code: "session_deleted";
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         SessionDivergedError: {
+            /**
+             * @description the stored bytes at the offset differ: another writer continued the session (`size` is given)
+             * @constant
+             */
+            code: "session_diverged";
             size: number;
-            /** @description the stored bytes at the offset differ: another writer continued the session (`size` is given) */
-            code: string;
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         SessionOffsetMismatchError: {
+            /**
+             * @description a session append's `Upload-Offset` is past the stored size; `size` is given
+             * @constant
+             */
+            code: "session_offset_mismatch";
             size: number;
-            /** @description a session append's `Upload-Offset` is past the stored size; `size` is given */
-            code: string;
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         SessionParent: {
             /** @description the parent's byte offset at the fork point */
@@ -506,9 +511,12 @@ export interface components {
             parent?: components["schemas"]["SessionParent"] | null;
         };
         StorageFullError: {
+            /**
+             * @description the account's storage allowance cannot hold the write (`remaining_bytes` is given)
+             * @constant
+             */
+            code: "storage_full";
             remaining_bytes: number;
-            /** @description the account's storage allowance cannot hold the append (`remaining_bytes` is given) */
-            code: string;
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         StorageView: {
             /** @description the storage allowance */
@@ -519,12 +527,30 @@ export interface components {
             used_bytes: number;
         };
         TemporarilyUnavailableError: {
-            /** @description could not be read right now; `Retry-After` says when to retry */
+            /**
+             * @description could not be read right now; `Retry-After` says when to retry
+             * @constant
+             */
+            code: "temporarily_unavailable";
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
+        /** @description An error whose code this document does not list: a later version added it. */
+        UnlistedError: {
+            /** @description a code this document does not list */
             code: string;
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
         UnsupportedMediaTypeError: {
-            /** @description the body's `Content-Type` or `Content-Encoding` is not accepted */
-            code: string;
+            /**
+             * @description the body's `Content-Type` or `Content-Encoding` is not accepted
+             * @constant
+             */
+            code: "unsupported_media_type";
+        } & WithRequired<components["schemas"]["ErrorBase"], "code">;
+        WatchlistLimitReachedError: {
+            /**
+             * @description the account already holds its maximum of 50 watchlists; delete one first
+             * @constant
+             */
+            code: "watchlist_limit_reached";
         } & WithRequired<components["schemas"]["ErrorBase"], "code">;
     };
     responses: never;
@@ -632,7 +658,7 @@ export interface operations {
                 /** @description Sessions per page, up to 100; default 20. A page holds at most `limit` rows and may hold fewer; follow `next_cursor`. */
                 limit?: number;
                 /** @description The `next_cursor` of the previous page, with the same filters */
-                after?: string | null;
+                cursor?: string | null;
             };
             header?: never;
             path: {
