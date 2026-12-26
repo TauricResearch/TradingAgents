@@ -37,15 +37,22 @@ export function simpleReturns(values: readonly number[]): number[] {
   return values.slice(1).map((value, i) => value / (values[i] as number) - 1);
 }
 
-function byDate(series: readonly Series[]): Aligned {
-  const maps = series.map((one) => {
+function byDate(series: readonly Series[]): Aligned | { error: string } {
+  const maps: Map<string, number>[] = [];
+  for (const one of series) {
     const map = new Map<string, number>();
-    one.values.forEach((value, i) => {
-      if (value !== null && Number.isFinite(value))
-        map.set((one.dates as readonly string[])[i] as string, value);
-    });
-    return map;
-  });
+    for (const [i, value] of one.values.entries()) {
+      if (value === null || !Number.isFinite(value)) continue;
+      const date = (one.dates as readonly string[])[i] as string;
+      // A repeated observation is harmless, but two different values would make row order matter.
+      const previous = map.get(date);
+      if (previous !== undefined && previous !== value) {
+        return { error: `${one.label} has conflicting values for ${date}. Give one value per date.` };
+      }
+      map.set(date, value);
+    }
+    maps.push(map);
+  }
   const [first, ...rest] = maps;
   const dates = [...(first?.keys() ?? [])].filter((date) => rest.every((map) => map.has(date))).sort();
   return { columns: maps.map((map) => dates.map((date) => map.get(date) as number)), dates };
