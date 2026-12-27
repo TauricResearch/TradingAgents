@@ -145,7 +145,7 @@ export class Memory {
     const recordDecision = defineTool({
       name: "record_decision",
       description:
-        "Record a rating you gave the user for one instrument, once. It is kept when your answer is complete, and later checked against how the price moved.",
+        "Record a rating you gave the user for one instrument, once. It is kept when your answer is complete, and later checked against how the price moved. Record only a rating that rests on usable data for the instrument: missing data alone grounds no directional rating, and a no-data answer records nothing.",
       input: z.object({
         instrument: z
           .string()
