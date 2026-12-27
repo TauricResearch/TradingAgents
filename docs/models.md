@@ -52,7 +52,7 @@ The context window is read from the server when it reports one; to set it, add `
 
 ### Thinking models on a server
 
-`thinking` says how the server switches the model's thinking on and off. The default, `"none"`, sends no switch. For a model whose chat template takes `enable_thinking` (Qwen and similar models served by vLLM), set `"chat-template"`: TradingAgents then thinks while researching, and answers without thinking when a time limit leaves little time to write. `sampling` holds the model card's sampling for each mode:
+`thinking` says how the server switches the model's thinking on and off. The default, `"none"`, sends no switch. For a model whose chat template takes `enable_thinking` (Qwen and similar models served by vLLM), set `"chat-template"`: TradingAgents then thinks while researching, and answers without thinking when a time limit leaves little time to write. For servers that take OpenAI's `reasoning_effort` instead of `enable_thinking`, set `"openai-effort"`: the model thinks with `--reasoning` (or `"reasoning"` in `config.json`) as its effort level, leaving `reasoning_effort` to the server when unset, and stops thinking on a step that cannot afford it. `sampling` holds the model card's sampling for each mode:
 
 ```json
 {

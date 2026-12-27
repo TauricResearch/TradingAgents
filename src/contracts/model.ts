@@ -148,8 +148,10 @@ export type ModelRoute =
       model: string;
       baseURL: string;
       apiKey?: string;
-      /** How the server is told to think: vLLM-style chat template switch, or not at all. */
-      thinking: "chat-template" | "none";
+      /** How the server is told to think: chat template switch, OpenAI `reasoning_effort`, or not at all. */
+      thinking: "chat-template" | "openai-effort" | "none";
+      /** Effort level sent with `openai-effort` while thinking; the server's default when unset. */
+      reasoning?: ReasoningLevel;
       /** Model-card sampling for each mode. */
       sampling: { thinking: SamplingSettings; plain: SamplingSettings };
       contextWindow?: number;

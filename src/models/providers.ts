@@ -81,6 +81,7 @@ const openAICompatible: ProviderDefinition<Extract<ModelRoute, { provider: "open
       baseURL: route.baseURL,
       model: route.model,
       thinkingSwitch: route.thinking,
+      ...(route.reasoning ? { reasoning: route.reasoning } : {}),
       ...(deps.stallMs !== undefined ? { stallMs: deps.stallMs } : {}),
       ...(route.apiKey ? { apiKey: route.apiKey } : {}),
       ...(deps.fetch ? { fetch: deps.fetch } : {}),
@@ -94,8 +95,11 @@ const openAICompatible: ProviderDefinition<Extract<ModelRoute, { provider: "open
       ...(deps.fetch ? { fetch: deps.fetch } : {}),
     }),
   windowFromPlan: false,
-  // A server's thinking can be switched off only through its chat template.
-  sampling: (route) => ({ ...route.sampling, canSkipThinking: route.thinking === "chat-template" }),
+  // A server's thinking can be switched off through its chat template or `reasoning_effort`.
+  sampling: (route) => ({
+    ...route.sampling,
+    canSkipThinking: route.thinking === "chat-template" || route.thinking === "openai-effort",
+  }),
   limits: () => ({}),
 };
 
