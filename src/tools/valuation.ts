@@ -207,6 +207,8 @@ export function dcfTool() {
       }
       const marketCap = fact("market_cap");
       const g = input.terminal_growth_pct;
+      // Keep the base case exact. Only the offsets need rounding to remove floating-point noise.
+      const around = (rate: number, step: number) => [round(rate - step, 12), rate, round(rate + step, 12)];
       const result = dcfOf({
         ...(input.flows ? { flows: input.flows } : {}),
         ...(base !== undefined ? { base, stages: input.stages } : {}),
@@ -217,8 +219,8 @@ export function dcfTool() {
         ...(marketCap !== undefined ? { market_cap: marketCap } : {}),
         mid_year: input.mid_year,
         grid: {
-          discount_pcts: [discount - 1, discount, discount + 1].map((r) => Number(r.toFixed(2))),
-          growth_pcts: [g - 0.5, g, g + 0.5].map((x) => Number(x.toFixed(2))),
+          discount_pcts: around(discount, 1),
+          growth_pcts: around(g, 0.5),
         },
       });
       if ("error" in result) throw new ToolRefusalError(result.error);
