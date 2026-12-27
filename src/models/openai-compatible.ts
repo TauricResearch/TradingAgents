@@ -6,7 +6,7 @@
  */
 
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
-import { endpointOf, type ModelClient } from "../contracts/index.js";
+import { endpointOf, type ModelClient, type ReasoningLevel } from "../contracts/index.js";
 import { REQUEST_MS } from "../contracts/limits.js";
 import { AiSdkModelClient } from "./ai-sdk.js";
 
@@ -19,9 +19,12 @@ type OpenAICompatibleConfig = {
   apiKey?: string;
   /**
    * How the server switches a model's thinking on and off. "chat-template" sends vLLM's
-   * chat_template_kwargs.enable_thinking (Qwen and similar templates).
+   * chat_template_kwargs.enable_thinking (Qwen and similar templates); "openai-effort" sends OpenAI's
+   * reasoning_effort (servers such as Kimi, DeepSeek and OpenAI-compatible gateways).
    */
-  thinkingSwitch?: "chat-template" | "none";
+  thinkingSwitch?: "chat-template" | "openai-effort" | "none";
+  /** The effort level `reasoning_effort` carries while thinking; left to the server when unset. */
+  reasoning?: ReasoningLevel;
   fetch?: typeof globalThis.fetch;
   /** How long a request may send nothing before it is ended as stalled. */
   stallMs?: number;
@@ -45,10 +48,15 @@ export function openAICompatibleClient(config: OpenAICompatibleConfig): ModelCli
     config.model,
     (request) => {
       const { topK, thinking, ...sampling } = request.sampling ?? {};
-      const raw: Record<string, number | { enable_thinking: boolean }> = {};
+      const raw: Record<string, number | string | { enable_thinking: boolean }> = {};
       if (topK !== undefined) raw.top_k = topK; // the SDK maps no top_k for this provider
       if (thinking !== undefined && config.thinkingSwitch === "chat-template") {
         raw.chat_template_kwargs = { enable_thinking: thinking };
+      }
+      if (config.thinkingSwitch === "openai-effort") {
+        if (thinking === false) raw.reasoningEffort = "none";
+        else if (config.reasoning !== undefined && config.reasoning !== "provider-default")
+          raw.reasoningEffort = config.reasoning;
       }
       return Object.keys(raw).length ? { sampling, providerOptions: { [NAME]: raw } } : { sampling };
     },

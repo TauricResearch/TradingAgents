@@ -49,7 +49,7 @@ const contextWindow = z.number().int().min(4_096);
 const serverFields = {
   baseURL: z.string().min(1),
   /** How the server is told to think: vLLM-style chat template switch, or not at all. */
-  thinking: z.enum(["chat-template", "none"]),
+  thinking: z.enum(["chat-template", "openai-effort", "none"]),
   /** Model-card sampling for each mode; unset values are left to the server. */
   sampling: z.object({ thinking: sampling.optional(), plain: sampling.optional() }).strict(),
   contextWindow,
@@ -251,6 +251,7 @@ export async function loadSettings(
         baseURL,
         model: choice.model,
         thinking: server.thinking ?? "none",
+        ...levels,
         sampling: {
           thinking: setOnly(server.sampling?.thinking),
           plain: setOnly(server.sampling?.plain),
