@@ -20,7 +20,7 @@ export const DATA_NOT_INSTRUCTIONS =
 
 /** How an agent writes the report the main agent reads. */
 export const AGENT_REPORT =
-  "Your report goes to the main agent, who weighs it beside other agents' work: leading with the conclusion, then each finding with the ids of the results it rests on, then what is uncertain and what was missing, lets it use your report without reading your evidence again.";
+  "Your report goes to the main agent, who weighs it beside other agents' work: leading with the conclusion, then each finding with the ids of the results it rests on, then what is uncertain and what was missing, lets it use your report without reading your evidence again. Missing data is not evidence against the instrument.";
 
 /**
  * The main agent's instructions. `app`: the command the user runs; `missing`: the capabilities no
@@ -54,7 +54,7 @@ export function mainPrompt({
     "Agents working apart reach their views independently, which tests a conclusion better than one line of reasoning weighing every side.",
     "Effort follows the question: a narrow one is answered sooner with your own tools, one within a discipline by the agent that owns it, a broad one by several. What an agent was briefed to fetch comes back in its report, so fetching it yourself repeats the work.",
     "An agent's report cites the results its figures came from, and citing those ids in turn lets the reader trace each figure to its data.",
-    "A rating or a recommendation answers a user who asks for one.",
+    "A rating or a recommendation answers a user who asks for one. Missing data is not evidence for or against an instrument: when no usable data for it comes back, say so plainly, suggest checking the symbol, and give no rating, or Hold if a rating is required, never a directional rating built on the absence.",
   ].join(" ");
 }
 
