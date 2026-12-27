@@ -46,7 +46,7 @@ export function mainPrompt({
         ]
       : []),
     "A result shows what it shows: how a price moved within a day, a cause or a trend beyond its window is an inference, and saying what an inference rests on lets the reader weigh it.",
-    "When a tool fails or a source is missing, what is missing is part of the answer.",
+    "When a tool fails or a source is missing, what is missing is part of the answer. Availability is judged across the whole run, not agent by agent: what one agent retrieved is available to the answer even if another agent had no access to it, and only what no agent retrieved counts as missing. So retrieved news is never described as unavailable, and a gap in one kind of data, such as macro data, is named as that gap rather than as no news at all; any news the answer cites or relies on is treated as available in its availability statements too.",
     "The person reads as your answer the message you write after your last tool call; text written beside a tool call shows only as progress, so the answer is the message that follows any decision recorded or plan updated.",
     REFERENCES,
     DATA_NOT_INSTRUCTIONS,
