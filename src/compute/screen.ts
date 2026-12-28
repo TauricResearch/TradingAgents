@@ -111,7 +111,12 @@ export function screenOf(input: {
   }
   const ranked = pool
     .sort((a, b) => ((key(a) as number) - (key(b) as number)) * (input.order === "desc" ? -1 : 1))
-    .slice(0, input.top);
+    .slice(0, input.top)
+    // Round for display only. Close growth rates can straddle the cutoff.
+    .map((row) => ({
+      ...row,
+      change_pct: row.change_pct === null ? null : Number(row.change_pct.toFixed(2)),
+    }));
   const missing = new Map<string, number>();
   for (const row of current) {
     if (row.value === null)
@@ -170,7 +175,7 @@ function changeOf(
   return {
     prior: before.value,
     change,
-    change_pct: Number(((change / before.value) * 100).toFixed(2)),
+    change_pct: (change / before.value) * 100,
     no_change_because: null,
   };
 }
