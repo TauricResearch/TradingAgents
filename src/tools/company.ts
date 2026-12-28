@@ -48,6 +48,11 @@ const FRACTIONS = new Set([
   "earnings_growth",
   "dividend_yield",
   "payout_ratio",
+  "short_interest_of_float",
+  "institutional_ownership",
+  "insider_ownership",
+  "fund_yield",
+  "avg_return_5y",
 ]);
 
 /** A fact as the profile states it: a fraction as a percent with the fraction its data holds beside it. */
