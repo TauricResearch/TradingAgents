@@ -25,6 +25,15 @@ import {
 import { MEMORY } from "../contracts/limits.js";
 import { DataError } from "../data/errors.js";
 import { parseInstrument } from "../data/instrument-key.js";
+import {
+  initialPaperState,
+  markPaperPortfolio,
+  paperEquity,
+  PaperTradeError,
+  readPaperState,
+  submitPaperTrade,
+  writePaperState,
+} from "../paper/portfolio.js";
 import { DamagedLogError, Lock, LogWriter, readLog } from "../store/index.js";
 import { defineTool, type Tool, ToolRefusalError } from "../tools/index.js";
 import {
@@ -211,8 +220,100 @@ export class Memory {
         };
       },
     });
+    const paperTrade = defineTool({
+      name: "paper_trade",
+      description:
+        "Submit a simulated long-only buy or sell to the local paper portfolio. It changes no real account, creates no broker order, and rejects shorts, overselling, insufficient cash, and excessive position weight.",
+      input: z.object({
+        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        instrument: z.string().trim().min(1).max(MEMORY.instrumentChars),
+        side: z.enum(["buy", "sell"]),
+        quantity: z.number().positive(),
+        price: z.number().positive(),
+        max_weight: z.number().gt(0).max(1).default(0.25),
+      }),
+      kind: "control",
+      runsAtCap: true,
+      parallelSafe: false,
+      run: async ({ date, instrument, side, quantity, price, max_weight }) => {
+        try {
+          const state = (await readPaperState(this.dir)) ?? initialPaperState();
+          const next = submitPaperTrade(state, {
+            date,
+            instrument,
+            side,
+            quantity,
+            price,
+            max_weight,
+          });
+          await writePaperState(this.dir, next);
+          return {
+            text: `Recorded paper ${side}: ${quantity} ${instrument.toUpperCase()} at ${price} on ${date}. No real order was placed.`,
+            summary: `paper ${side} ${instrument.toUpperCase()} ${quantity} at ${price}`,
+          };
+        } catch (error) {
+          if (error instanceof PaperTradeError) throw new ToolRefusalError(error.message);
+          throw error;
+        }
+      },
+    });
+    const paperMark = defineTool({
+      name: "paper_mark",
+      description:
+        "Mark open paper positions to completed close prices for a YYYY-MM-DD session. This affects only the local paper portfolio.",
+      input: z.object({
+        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        closes: z.record(z.string(), z.number().positive()),
+      }),
+      kind: "control",
+      runsAtCap: true,
+      parallelSafe: false,
+      run: async ({ date, closes }) => {
+        try {
+          const state = (await readPaperState(this.dir)) ?? initialPaperState();
+          const next = markPaperPortfolio(state, date, closes);
+          await writePaperState(this.dir, next);
+          return {
+            text: `Marked paper positions to completed closes for ${date}. Paper equity: ${paperEquity(next).toFixed(2)}.`,
+            summary: `paper marked ${date} at ${paperEquity(next).toFixed(2)}`,
+          };
+        } catch (error) {
+          if (error instanceof PaperTradeError) throw new ToolRefusalError(error.message);
+          throw error;
+        }
+      },
+    });
+    const paperStatus = defineTool({
+      name: "paper_status",
+      description:
+        "Read the local paper portfolio's cash, positions, mark-to-market equity, and recent trades. It contains no live brokerage state.",
+      input: z.object({}),
+      kind: "control",
+      runsAtCap: true,
+      parallelSafe: false,
+      run: async () => {
+        const state = (await readPaperState(this.dir)) ?? initialPaperState();
+        const positions = Object.entries(state.positions).map(
+          ([instrument, position]) =>
+            `${instrument}: ${position.quantity} shares, cost ${position.average_cost.toFixed(2)}, close ${position.last_close?.toFixed(2) ?? "n/a"}`,
+        );
+        const recent = state.trades.slice(-10).map(
+          (trade) =>
+            `${trade.date} ${trade.side} ${trade.quantity} ${trade.instrument} at ${trade.price}`,
+        );
+        return {
+          text: [
+            `Paper cash: ${state.cash.toFixed(2)}`,
+            `Paper equity: ${paperEquity(state).toFixed(2)}`,
+            `Positions: ${positions.length ? positions.join("; ") : "none"}`,
+            `Recent trades: ${recent.length ? recent.join("; ") : "none"}`,
+          ].join("\n"),
+          summary: `paper equity ${paperEquity(state).toFixed(2)}, ${positions.length} positions`,
+        };
+      },
+    });
     return {
-      tools: [saveNote, recordDecision, recall],
+      tools: [saveNote, recordDecision, recall, paperTrade, paperMark, paperStatus],
       // A commit given a signal stops waiting for the file when it aborts, and then saves nothing.
       commit: async (signal) => {
         const decisions = [...staged.values()];
