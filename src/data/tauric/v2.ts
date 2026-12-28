@@ -24,6 +24,11 @@ function as3(value: unknown): unknown {
   if ("to_value" in block) return change(block);
   if ("continuity_coverage" in block) return { ...block, registrants: registrants(block) };
   if ("cusip_state" in block) return { ...block, ...holdersComplete(block) };
+  // 3.0 requires these nullable fields. Analyst consensus also has a dataset_status.
+  if ((block.dataset_status as Json | undefined)?.dataset === "profile")
+    return { fund_family: null, ...block };
+  if (typeof block.state === "string" && "last_listed_date" in block && "delisting_reason" in block)
+    return { id: null, ...block };
   if ("explains" in block) {
     const { held, explains, ...pool } = block;
     return { ...pool, reserved_credits: held, description: explains };
