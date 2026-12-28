@@ -52,13 +52,28 @@ export const STATEMENT = z.object({
   per_page: z.number(),
 });
 
+/** How long a period runs, from its dates: "six months", "three months", or its day count. */
+function spanLabel(start: string | null, end: string): string | undefined {
+  if (!start) return undefined;
+  const days = Math.round((Date.parse(end) - Date.parse(start)) / 86_400_000);
+  if (!Number.isFinite(days) || days <= 0) return undefined;
+  // Fiscal periods run in whole weeks: 13, 26, 39 or 52/53 of them.
+  if (days >= 75 && days <= 105) return "three months";
+  if (days >= 165 && days <= 200) return "six months";
+  if (days >= 255 && days <= 290) return "nine months";
+  if (days >= 345 && days <= 385) return "twelve months";
+  return `${days} days`;
+}
+
 export function statementsTool(statements: Statements) {
   return defineTool({
     name: "statements",
     description:
       "One financial statement of a US-listed company from its SEC filings, newest period first, each value with the " +
       "filing it comes from. Up to 3 periods per call; page with `cursor`. Every line can be referenced, such as " +
-      `${referenceTo("e4", "periods[0].lines")}. For trailing twelve months, add the last four quarters with calc.`,
+      `${referenceTo("e4", "periods[0].lines")}. For trailing twelve months, add the last four quarters with calc. ` +
+      "A quarterly cash-flow period can be cumulative from the fiscal year start (six or nine months, not the " +
+      "quarter alone): check each period's start and end dates, and only compare periods of the same span.",
     kind: "data",
     parallelSafe: true,
     input: z.object({
@@ -159,7 +174,12 @@ export function statementsTool(statements: Statements) {
         : [];
       const blocks = answer.periods.map((period) => {
         const span = period.start ? `${period.start} to ${period.end}` : `at ${period.end}`;
-        const title = `${span}${period.label ? `, ${period.label}` : ""} (from ${period.filings.join("; ") || "no filing named"})${period.from_annual_report ? "; this quarter's values come from the annual report (10-K), as a fourth quarter is not filed on its own: say so when you cite them" : ""}`;
+        const length = spanLabel(period.start, period.end);
+        const cumulative =
+          answer.statement === "cash_flow" && (length === "six months" || length === "nine months")
+            ? ", cumulative from the fiscal year start, not the quarter alone"
+            : "";
+        const title = `${length ? `${length} ended ${period.end} (${span}${cumulative})` : span}${period.label ? `, ${period.label}` : ""} (from ${period.filings.join("; ") || "no filing named"})${period.from_annual_report ? "; this quarter's values come from the annual report (10-K), as a fourth quarter is not filed on its own: say so when you cite them" : ""}`;
         const lines = period.lines.map((line) => {
           const value =
             line.value === null ? "no value" : `${amount(line.value)} ${line.unit ?? ""}`.trimEnd();
