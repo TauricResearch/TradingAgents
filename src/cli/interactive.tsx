@@ -216,6 +216,7 @@ function sessionInfo(
     session: session.id,
     data: message(settings.tauricKey ? "app.dataTauric" : "app.dataYahoo"),
     tauricKey: Boolean(settings.tauricKey),
+    mcpTools: session.engine.offered().mcpTools,
     ...(catalog
       ? (() => {
           // Whether each is offered depends on the data this session's sources serve.

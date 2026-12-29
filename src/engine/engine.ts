@@ -138,10 +138,14 @@ export class Engine {
   private readonly evidence: EvidenceStore;
 
   /** The names of the agents and skills this engine offers the main agent. */
-  offered(): { agents: string[]; skills: string[] } {
+  offered(): { agents: string[]; skills: string[]; mcpTools: string[] } {
     return {
       agents: (this.options.agents ?? []).map((spec) => spec.name),
       skills: (this.options.skills ?? []).map((skill) => skill.name),
+      mcpTools: this.options.registry
+        .list()
+        .map((tool) => tool.name)
+        .filter((name) => name.startsWith("mcp_")),
     };
   }
 

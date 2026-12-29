@@ -44,3 +44,23 @@ A complete `config.json`:
 | `TRADINGAGENTS_NO_UPDATE_CHECK`                                                                   | any non-empty value turns off the check for a newer release                        |
 
 Settings come from the command line first, then the environment, then `config.json`.
+
+## MCP data tools
+
+To add external MCP tools, put an `mcpServers` object in `config.json`. Servers are contacted at startup using Streamable HTTP. Only the tools listed explicitly are offered to the agent; configure only servers and tools you trust, since tools can have side effects. For example:
+
+```json
+{
+  "mcpServers": {
+    "filings": {
+      "url": "https://example.com/mcp",
+      "headers": { "Authorization": "FILINGS_AUTH" },
+      "tools": ["filing_text"]
+    }
+  }
+}
+```
+
+Each header value in the file names an environment variable; set `FILINGS_AUTH` to the full header value outside the config file. Omit `headers` for a public server. URLs cannot contain credentials, query parameters or fragments. Servers with configured headers must use HTTPS, except for loopback addresses. The tool is offered as `mcp_filings_filing_text`; `/mcp` lists available MCP tool names. User-defined agents may name these tools or match them with patterns such as `mcp_filings_*`. Restart the application after changing configuration or server tools.
+
+MCP results are treated as external data and recorded with the server name as their source. A server must provide its own effective date; a retrieval time does not establish when financial data was true. Server responses may be sent to the configured model. Skill `allowed-tools` is still informational and does not restrict tool access. OAuth, stdio transports and automatic reconnection during an existing session are not supported.

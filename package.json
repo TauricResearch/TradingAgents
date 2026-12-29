@@ -17,6 +17,7 @@
   "scripts": {
     "ci:install": "npm ci --ignore-scripts && node node_modules/bun/install.js",
     "build": "tsc -p tsconfig.build.json",
+    "test": "npm run build && node --test tests/mcp.test.mjs",
     "compile": "npm run build && bun scripts/compile.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p scripts/tsconfig.json",
     "lint": "biome check .",
@@ -38,6 +39,7 @@
     "@ai-sdk/google": "4.0.137",
     "@ai-sdk/openai": "4.0.133",
     "@ai-sdk/openai-compatible": "3.0.103",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@openrouter/ai-sdk-provider": "3.1.0",
     "ai": "7.1.4",
     "ajv": "8.20.0",

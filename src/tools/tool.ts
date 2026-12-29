@@ -67,6 +67,8 @@ type ToolShape<Input extends z.ZodType, Output extends z.ZodType> = {
   name: string;
   description: string;
   input: Input;
+  /** An externally supplied JSON schema, with validation still performed by input. */
+  jsonInputSchema?: Record<string, unknown>;
   output?: Output;
   parallelSafe: boolean;
   table?: readonly string[];
@@ -171,7 +173,8 @@ export function wholeResult(what: string, { named = false }: { named?: boolean }
 }
 
 /** The JSON Schema of a tool's arguments, as the model reads it. */
-export function inputSchema(tool: Pick<Tool, "input">): Record<string, unknown> {
+export function inputSchema(tool: Pick<Tool, "input" | "jsonInputSchema">): Record<string, unknown> {
+  if (tool.jsonInputSchema) return tool.jsonInputSchema;
   return z.toJSONSchema(tool.input, {
     io: "input",
     override: ({ zodSchema, jsonSchema }) => {

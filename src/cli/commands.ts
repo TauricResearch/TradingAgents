@@ -34,6 +34,7 @@ export type SessionInfo = {
   /** The agents and skills the session may offer, with where each comes from. */
   agents?: readonly CatalogItem[];
   skills?: readonly CatalogItem[];
+  mcpTools?: readonly string[];
 };
 
 /**
@@ -184,6 +185,17 @@ export const COMMANDS: readonly Command[] = [
     whileRunning: true,
     run(context, args) {
       showCatalog(context, context.info.skills ?? [], args, "skill");
+    },
+  },
+  {
+    name: "mcp",
+    summary: "list the external MCP tools available in this session",
+    whileRunning: true,
+    run(context) {
+      const tools = context.info.mcpTools ?? [];
+      context.say(
+        tools.length ? ["MCP tools:", ...tools.map((name) => `  ${name}`)] : ["No MCP tools are available."],
+      );
     },
   },
   {
