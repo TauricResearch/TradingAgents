@@ -93,11 +93,12 @@ export class TauricTransport {
 
   /**
    * Send `request` once the rate allows, within the caller's signal (on the request) and the client's own
-   * timeout for each attempt; a read (`again`) is sent again after each rate-limit refusal that advises
-   * asking later, once its wait has passed, while a write's refusal is left to its caller. A range bounds
-   * the content it asks for; an error's answer has the general bound.
+   * timeout for each attempt; a read (`again`) can retry after each advised rate-limit wait and
+   * once for an explicitly retryable 503. A write's refusal is left to its caller. A range bounds the
+   * content it asks for; an error's answer has the general bound.
    */
   private async send(request: Request, fetch: typeof globalThis.fetch, again: boolean): Promise<Response> {
+    let retryUnavailable = again;
     for (;;) {
       // A spent pool is answered before any wait, and again after it; a later refusal may have named a
       // later time.
@@ -110,8 +111,9 @@ export class TauricTransport {
         signal: AbortSignal.any([request.signal, AbortSignal.timeout(REQUEST_MS.tauric)]),
       });
       const response = this.bounded(sent, sent.ok ? rangeBytes(request.headers.get("Range")) : undefined);
-      if (response.status !== 429) return reading2(response);
-      // The refusal as the error envelope says it, judged once for both limits.
+      const unavailable =
+        retryUnavailable && response.status === 503 && response.headers.get("x-should-retry") === "true";
+      if (response.status !== 429 && !unavailable) return reading2(response);
       const error = this.failure(
         response,
         await response
@@ -119,7 +121,22 @@ export class TauricTransport {
           .json()
           .catch(() => undefined),
       );
-      const seconds = response.headers.get("Retry-After") ?? response.headers.get("x-ratelimit-reset");
+      const retryAfter = response.headers.get("Retry-After");
+      if (unavailable) {
+        // Only this read waits. A 503 does not establish a rate limit for other requests.
+        if (
+          error.details.code !== "temporarily_unavailable" ||
+          error.details.retry !== "later" ||
+          retryAfter === null ||
+          !/^\d+$/.test(retryAfter) ||
+          Number(retryAfter) * 1000 > REQUEST_MS.tauric
+        )
+          return response;
+        retryUnavailable = false;
+        await sleep(Number(retryAfter) * 1000, undefined, { signal: request.signal });
+        continue;
+      }
+      const seconds = retryAfter ?? response.headers.get("x-ratelimit-reset");
       if (
         error.details.code === "rate_limit_exceeded" &&
         seconds !== null &&
