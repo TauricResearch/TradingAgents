@@ -55,10 +55,13 @@ export type Values = (number | null)[];
 function sma(values: readonly number[], n: number): Values {
   const out: Values = values.map(() => null);
   let total = 0;
+  let run = 0;
   values.forEach((value, i) => {
+    run = value === values[i - 1] ? run + 1 : 1;
     total += value;
     if (i >= n) total -= values[i - n] as number;
-    if (i >= n - 1) out[i] = total / n;
+    // Rounding the mean of identical closes can invent a crossing or a nonzero Bollinger width.
+    if (i >= n - 1) out[i] = run >= n ? value : total / n;
   });
   return out;
 }
