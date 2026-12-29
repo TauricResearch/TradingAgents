@@ -246,7 +246,7 @@ export function dcfTool() {
           ? `discount rate: WACC ${wacc.wacc_pct}% (cost of equity ${wacc.cost_of_equity_pct}%, after-tax cost of debt ${wacc.after_tax_cost_of_debt_pct}%, weights ${wacc.equity_weight} equity and ${wacc.debt_weight} debt by market value)`
           : `discount rate: ${answer.discount_pct}% (given)`,
         `flows (${answer.mid_year ? "discounted at mid-year" : "discounted at each year's end"}): ${dcf.flows.map((row) => `year ${row.year} ${amount(row.flow)} (present value ${amount(row.present_value)})`).join("; ")}`,
-        `terminal value at ${answer.terminal_growth_pct}% growth: ${money(dcf.terminal_value)}, present value ${money(dcf.present_value_of_terminal)} (${dcf.terminal_share_pct}% of the enterprise value)`,
+        `terminal value at ${answer.terminal_growth_pct}% growth: ${money(dcf.terminal_value)}, present value ${money(dcf.present_value_of_terminal)} (${dcf.terminal_share_pct === null ? "terminal share undefined: enterprise value is zero" : `${dcf.terminal_share_pct}% of the enterprise value`})`,
         `enterprise value ${money(dcf.enterprise_value)}; equity value ${money(dcf.equity_value)}${dcf.vs_market_cap_pct === null ? "" : `, ${dcf.vs_market_cap_pct > 0 ? "+" : ""}${dcf.vs_market_cap_pct}% against the market cap`}${dcf.per_share === null ? "" : `; ${dcf.per_share} per share`}`,
         ...(dcf.grid
           ? [
