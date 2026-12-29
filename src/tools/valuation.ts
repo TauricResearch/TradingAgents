@@ -103,8 +103,15 @@ export function dcfTool() {
       const currency = profile?.data.currency ?? null;
       const reported = typeof facts.financial_currency === "string" ? facts.financial_currency : undefined;
       if (currency && reported && reported !== currency) {
-        throw new ToolRefusalError(
-          `the company reports in ${reported} and trades in ${currency}; give its free cash flow and net debt in ${currency} directly`,
+        // The listing's market cap and shares are still usable. WACC would also read reported debt.
+        const givenFlows = input.flows !== undefined || input.base_fcf !== undefined;
+        if (!givenFlows || input.net_debt === undefined || !("rate_pct" in input.discount)) {
+          throw new ToolRefusalError(
+            `the company reports in ${reported} and trades in ${currency}. Give free cash flow and net debt in ${currency} directly and set the discount rate with rate_pct`,
+          );
+        }
+        notes.push(
+          `the company reports in ${reported}. The supplied cash flows and net debt are taken as ${currency} without conversion`,
         );
       }
 
