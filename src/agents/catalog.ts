@@ -176,7 +176,7 @@ async function userFiles<T>(
   for (const path of paths) {
     let text: string;
     try {
-      text = await readFile(path, "utf8");
+      text = (await readFile(path, "utf8")).replace(/^\uFEFF/, "");
     } catch (error) {
       // A directory without SKILL.md is not a skill (another client's store, say); one there but unread is said.
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") skip(path, errorText(error));
