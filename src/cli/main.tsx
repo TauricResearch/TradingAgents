@@ -44,6 +44,7 @@ import {
   tauricSessions,
 } from "../engine/index.js";
 import { EXIT, runHeadless } from "../headless/run.js";
+import { discoverMcpTools, readMcpServers } from "../tools/mcp.js";
 import { type Args, EXIT_USAGE, misuseOf, parse, USAGE } from "./args.js";
 import type { ChatControls } from "./ChatApp.js";
 import { FlowCancelledError } from "./form/form-ui.js";
@@ -106,13 +107,17 @@ async function main(argv: string[]): Promise<number> {
   const flags = limitFlags(values.limit ?? []);
   // A limit given on the command line that cannot be used stops the run before it starts.
   const given = resolveLimits(flags.layer);
+  // Discover only explicitly configured MCP tools, before checking agent tool names.
+  const mcpConfig = await readMcpServers(paths.config, process.env);
+  const mcp = await discoverMcpTools(mcpConfig.servers);
+  for (const notice of [...mcpConfig.notices, ...mcp.notices]) toErr(`${notice}\n`);
   // The user's agents and skills beside the built-in ones.
   const catalog: Catalog | undefined = await (async () => {
     try {
-      return await loadCatalog(
-        { agents: paths.agents, skills: paths.skills, shared: paths.sharedSkills },
-        dataToolNames(),
-      );
+      return await loadCatalog({ agents: paths.agents, skills: paths.skills, shared: paths.sharedSkills }, [
+        ...dataToolNames(),
+        ...mcp.tools.map((tool) => tool.name),
+      ]);
     } catch {
       return undefined;
     }
@@ -272,6 +277,7 @@ async function main(argv: string[]): Promise<number> {
         dataDir: paths.home,
         chatgptAuthPath: paths.chatgptAuth,
         secrets: liveKeys,
+        externalTools: mcp.tools,
         // A question the agent asks needs a person to answer it: none is there in a headless run.
         asks: !headless,
         ...(catalog ? { catalog } : {}),

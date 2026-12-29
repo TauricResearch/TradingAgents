@@ -67,6 +67,8 @@ type EngineSettings = {
   evidence?: EvidenceStore;
   /** The agents and skills to offer; the built-in ones when unset. */
   catalog?: Catalog;
+  /** Explicitly configured external data tools, discovered before the session starts. */
+  externalTools?: import("../tools/index.js").Tool[];
   /** Whether a person is there to answer the main agent's questions (the terminal UI). */
   asks?: boolean;
 };
@@ -181,7 +183,7 @@ export function createEngine(settings: EngineSettings): Engine {
   const offered = dataTools(data, clock);
   // Every tool is offered; one whose data no source here serves says so when called, and the
   // session shows the sign-up nudge then (once).
-  const tools = offered.map(([, tool]) => tool);
+  const tools = [...offered.map(([, tool]) => tool), ...(settings.externalTools ?? [])];
   const capabilityOf = new Map(offered.map(([capability, tool]) => [tool.name, capability]));
   const hasMarketData = served.has("priceHistory");
   const missing = [...new Set(offered.map(([capability]) => capability))].filter((c) => !served.has(c));
