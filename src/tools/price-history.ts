@@ -36,7 +36,7 @@ export const BARS = z.object({
   lows: z.array(z.number().nullable()),
   closes: z.array(z.number().nullable()),
   volumes: z.array(z.number().nullable()),
-  /** A bar not final yet, or a field the source flags, in words; null for a final bar. */
+  /** A provisional marker first if present, then any field notes, joined by "; ". Null when neither applies. */
   states: z.array(z.string().nullable()),
 });
 /** A security's intraday bars: each with the UTC time it starts (times) and its session's date (dates). */

@@ -91,7 +91,8 @@ export function prepare(input: unknown, { levels = false }: { levels?: boolean }
 /** A price_history result's closes as a series, with what its source says about them. */
 export function fromBars(bars: z.output<typeof BARS>): Prepared {
   const { symbol, dates, closes, states, notes, price_basis, complete, incomplete_because, currency } = bars;
-  const unsettled = dates.filter((_, i) => states[i]);
+  // columnsOf puts the revision first. A final bar can still have field notes.
+  const unsettled = dates.filter((_, i) => states[i]?.split("; ", 1)[0] === "provisional");
   return {
     label: symbol,
     dates,
