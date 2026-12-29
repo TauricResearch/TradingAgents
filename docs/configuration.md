@@ -44,3 +44,29 @@ A complete `config.json`:
 | `TRADINGAGENTS_NO_UPDATE_CHECK`                                                                   | any non-empty value turns off the check for a newer release                        |
 
 Settings come from the command line first, then the environment, then `config.json`.
+
+## Indian market data (NSE)
+
+Quotes and daily price history for NSE cash-market listings come from two MCP servers: a live one for
+the quote, a bhavcopy one for the history. Both are needed together, and `nse` is ignored unless both
+carry a `url`:
+
+```json
+{
+  "nse": {
+    "live": { "url": "https://<cm-market-server>/mcp", "token": "<token>" },
+    "history": { "url": "https://<bhavcopy-server>/mcp", "token": "<token>" }
+  }
+}
+```
+
+`token` is optional, for a server that takes none. A URL must be `http`/`https` and must not carry
+credentials in it; put the token in `token`.
+
+Ask for an Indian listing by a key that names the exchange, `NSE:RELIANCE`. A bare ticker is another
+source's, so `RELIANCE` on its own does not reach NSE. Only quotes and daily history are served:
+statements, filings, news, profiles and ownership have no Indian source, and say so when asked.
+
+Prices are raw bhavcopy values with **no corporate-action adjustment** (`price_basis` says
+`unadjusted` on every result), so a split or bonus appears as a step in the series rather than a
+restated past. Indicators computed from this history inherit that.

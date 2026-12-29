@@ -56,6 +56,22 @@ const serverFields = {
 };
 type ServerFields = { [K in keyof typeof serverFields]?: z.infer<(typeof serverFields)[K]> };
 
+/**
+ * The NSE data servers in the config file: both are required together, because one serves the live
+ * quote and the other the daily history, and a token is optional (a server may take none).
+ */
+export type NseConfig = {
+  live: { url: string; token?: string | undefined };
+  history: { url: string; token?: string | undefined };
+};
+
+const nseServers = z
+  .object({
+    live: z.object({ url: z.string().min(1), token: z.string().min(1).optional() }).strict(),
+    history: z.object({ url: z.string().min(1), token: z.string().min(1).optional() }).strict(),
+  })
+  .strict();
+
 /** The settings a provider block may hold: a server's for the compatible provider, a window for any. */
 const providerFields: Record<ProviderId, Record<string, z.ZodType>> = {
   tauric: { contextWindow },
@@ -87,6 +103,11 @@ export type Settings = {
    */
   namedBy?: string;
   tauricKey?: string;
+  /**
+   * The NSE data servers, when both are configured: Indian cash-market quotes and daily history over
+   * MCP. Both are needed, because one serves the live quote and the other the history.
+   */
+  nse?: NseConfig;
   /** Whether sessions are copied to Tauric. Off unless set on; an unreadable value is off. */
   sync: boolean;
   /** Whether sync was set at all (on or off); until it is, an interactive run asks. */
@@ -306,6 +327,7 @@ export async function loadSettings(
           ? { namedBy: CONFIG_FILE }
           : {}),
     ...(tauricKey ? { tauricKey } : {}),
+    ...(file.nse ? { nse: file.nse } : {}),
     sync,
     syncAsked,
     autoUpdate: file.autoUpdate === "on",
@@ -361,6 +383,7 @@ async function readConfigFile(
   limits?: unknown;
   reasoning?: unknown;
   modelNamed?: boolean;
+  nse?: NseConfig;
 }> {
   let text: string;
   try {
@@ -384,6 +407,7 @@ async function readConfigFile(
     limits?: unknown;
     reasoning?: unknown;
     modelNamed?: boolean;
+    nse?: NseConfig;
   } = {
     ...(json.reasoning === undefined ? {} : { reasoning: json.reasoning }),
     ...(model === undefined ? {} : { modelNamed: true }),
@@ -391,6 +415,22 @@ async function readConfigFile(
     ...(json.autoUpdate === undefined ? {} : { autoUpdate: json.autoUpdate }),
     ...(json.limits === undefined ? {} : { limits: json.limits }),
   };
+  // Both NSE servers, or neither: a half-configured pair would answer quotes and not history.
+  if (json.nse !== undefined) {
+    const parsed = nseServers.safeParse(json.nse);
+    if (!parsed.success) {
+      problems.push(message("config.invalidNse", { path, problem: "it needs live.url and history.url" }));
+    } else {
+      const bad = (["live", "history"] as const)
+        .map((which) => {
+          const problem = checkEndpoint(parsed.data[which].url);
+          return problem ? `${which}.url ${problem}` : undefined;
+        })
+        .find((problem) => problem !== undefined);
+      if (bad) problems.push(message("config.invalidNse", { path, problem: bad }));
+      else out.nse = parsed.data;
+    }
+  }
   if (typeof model === "string") {
     const choice = parseChoice(model, (problem) =>
       problems.push(message("config.badModel", { where: path, problem })),
