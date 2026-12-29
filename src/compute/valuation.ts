@@ -65,8 +65,8 @@ export type Dcf = {
   terminal_value: number;
   present_value_of_terminal: number;
   enterprise_value: number;
-  /** The terminal value's share of the enterprise value. */
-  terminal_share_pct: number;
+  /** The terminal value's share of the enterprise value; null when the enterprise value is zero. */
+  terminal_share_pct: number | null;
   equity_value: number;
   per_share: number | null;
   /** The equity value against the market capitalization. */
@@ -91,8 +91,9 @@ export function dcfOf(inputs: DcfInputs): Dcf | { error: string } {
     inputs.mid_year,
   );
   const notes: string[] = [];
-  const terminalShare = (core.present_value_of_terminal / core.enterprise_value) * 100;
-  if (terminalShare > TERMINAL_HEAVY) {
+  const terminalShare =
+    core.enterprise_value === 0 ? null : (core.present_value_of_terminal / core.enterprise_value) * 100;
+  if (terminalShare !== null && terminalShare > TERMINAL_HEAVY) {
     notes.push(
       `the terminal value is ${terminalShare.toFixed(0)}% of the enterprise value: the result rests mostly on the terminal growth and discount rates`,
     );
@@ -119,7 +120,7 @@ export function dcfOf(inputs: DcfInputs): Dcf | { error: string } {
     terminal_value: round(core.terminal_value, 0),
     present_value_of_terminal: round(core.present_value_of_terminal, 0),
     enterprise_value: round(core.enterprise_value, 0),
-    terminal_share_pct: round(terminalShare, 1),
+    terminal_share_pct: terminalShare === null ? null : round(terminalShare, 1),
     equity_value: round(core.equity_value, 0),
     per_share: inputs.shares && inputs.shares > 0 ? round(core.equity_value / inputs.shares) : null,
     vs_market_cap_pct:
