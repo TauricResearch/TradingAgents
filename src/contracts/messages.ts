@@ -779,6 +779,7 @@ event odds from Polymarket; the rest is not available.
   "tool.notRun": () => "not run (too many calls in one step)",
   "tool.notRunAtLimit": () => "not run (limit reached)",
   "tool.quoteClose": ({ date }: { date: string }) => `(close ${date})`,
+  "tool.quoteIntraday": () => "(intraday)",
   "tool.bars": ({
     count,
     through,

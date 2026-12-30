@@ -32,6 +32,8 @@ const CHUNK_MONTHS = 3;
 const MAX_CHUNKS = 24;
 /** Bhavcopy prices are not adjusted for corporate actions, and every result says so. */
 const BASIS = "unadjusted";
+/** When the cash market's regular session ends, India Standard Time. */
+const SESSION_END = "15:30";
 
 /** The live server's quote, as cm-market answers it. */
 type LiveQuote = {
@@ -78,7 +80,7 @@ export function nseProvider(servers: NseServers, options: { now?: () => Date } =
     const stock = answer.stock;
     if (!stock || stock.lastTradedPrice === undefined)
       throw new DataError("no_data", `NSE has no quote for ${symbol}`, { source: NAME });
-    return quoteOf(stock, symbol, answer.updatedAt);
+    return quoteOf(stock, symbol, now(), answer.updatedAt);
   };
 
   const daily = async (
@@ -206,11 +208,20 @@ function instrumentOf(symbol: string): Instrument {
   };
 }
 
-function quoteOf(stock: NonNullable<LiveQuote["stock"]>, symbol: string, updatedAt?: string): Quote {
+function quoteOf(
+  stock: NonNullable<LiveQuote["stock"]>,
+  symbol: string,
+  at: Date,
+  updatedAt?: string,
+): Quote {
   const traded = istInstant(stock.latestTimestamp);
+  // While the day's session has not ended, the last price is not a close, and the quote says so.
+  // After it the price stays "last traded": NSE's official close is an average, not the last trade.
+  const open = stock.latestTimestamp?.slice(0, 10) === istDate(at) && istTime(at) < SESSION_END;
   return {
     instrument: { ...instrumentOf(symbol), ...(stock.series ? { name: stock.series } : {}) },
-    quote_kind: "last_traded",
+    quote_kind: open ? "intraday" : "last_traded",
+    market_state: open ? "open" : "closed",
     price: stock.lastTradedPrice ?? null,
     price_basis: BASIS,
     price_time: traded ?? updatedAt ?? null,
@@ -247,6 +258,11 @@ function barOf(row: NonNullable<HistoryChunk["data"]>[number], today: string): D
 /** Today's date at the exchange, whose sessions are dated in India Standard Time (UTC+05:30). */
 function istDate(at: Date): string {
   return new Date(at.getTime() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+/** The time of day at the exchange, as HH:MM. */
+function istTime(at: Date): string {
+  return new Date(at.getTime() + 5.5 * 60 * 60 * 1000).toISOString().slice(11, 16);
 }
 
 /** An NSE timestamp ("2026-12-29 16:00:27", India Standard Time) as an instant. */

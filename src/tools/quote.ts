@@ -42,8 +42,10 @@ export function quoteTool(quotes: Quotes) {
     name: "quote",
     description:
       "Latest quotes of one or several instruments at once: a US-listed security (price, day " +
-      "change, session state, 52-week range, market cap), a futures contract's front month, a currency pair, a " +
-      "crypto pair (24-hour change) or a price series.",
+      "change, session state, 52-week range, market cap), an NSE (India) listing keyed with its exchange, " +
+      "such as NSE:RELIANCE, a futures contract's front month, a currency pair, a crypto pair (24-hour " +
+      "change) or a price series. A quote of kind intraday is from a session still trading: its price is " +
+      "not a closing price, and the latest close is previous_close.",
     kind: "data",
     parallelSafe: true,
     input: z.object({
@@ -161,5 +163,6 @@ function headline(symbol: string | undefined, quote: Quote): string {
   }
   if (quote.quote_kind === "last_close" && quote.session_date)
     parts.push(message("tool.quoteClose", { date: quote.session_date }));
+  if (quote.quote_kind === "intraday") parts.push(message("tool.quoteIntraday"));
   return parts.join(" ");
 }
