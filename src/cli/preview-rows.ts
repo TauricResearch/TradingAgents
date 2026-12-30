@@ -46,30 +46,19 @@ export function alignRows(rows: readonly (readonly string[])[], right: ReadonlyS
   const widths = Array.from({ length: count }, (_, column) =>
     Math.max(0, ...cells.map((row) => stringWidth(row[column] ?? ""))),
   );
-  // A labelled column's labels, as wide as the widest, so its numbers line up too.
-  const labels = widths.map((_, column) =>
-    Math.max(0, ...cells.map((row) => stringWidth(labelOf(row[column] ?? "")))),
-  );
   return cells.map((row) =>
     row
       .map((cell, column) => {
         const width = widths[column] ?? 0;
-        if (!right.has(column)) return cell + " ".repeat(Math.max(0, width - stringWidth(cell)));
-        const label = labelOf(cell);
-        const value = label ? cell.slice(label.length + 1) : cell;
-        const head = label ? `${label} `.padEnd((labels[column] ?? 0) + 1) : "";
-        const inner = width - (labels[column] ? (labels[column] ?? 0) + 1 : 0);
-        return head + " ".repeat(Math.max(0, inner - stringWidth(value))) + value;
+        const padding = " ".repeat(Math.max(0, width - stringWidth(cell)));
+        if (!right.has(column)) return cell + padding;
+        // Pad before the value, at the start of the cell when it has no label or is empty.
+        const valueStart = cell.lastIndexOf(" ") + 1;
+        return cell.slice(0, valueStart) + padding + cell.slice(valueStart);
       })
       .join("  ")
       .trimEnd(),
   );
-}
-
-/** The words before a cell's value ("max drawdown" of "max drawdown -14.3%"), or "" for a bare value. */
-function labelOf(cell: string): string {
-  const at = cell.lastIndexOf(" ");
-  return at > 0 ? cell.slice(0, at) : "";
 }
 
 /** `text` within `width` cells, cut between characters as people see them, "…" where it was cut. */
