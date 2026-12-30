@@ -660,6 +660,8 @@ event odds from Polymarket; the rest is not available.
   "config.noBaseUrl": ({ var: name }: { var: string }) =>
     `an OpenAI-compatible model needs the server's base URL: set providers.openai-compatible.baseURL in the config, or ${name}`,
   "config.invalidProviders": ({ path }: { path: string }) => `${path}: invalid providers`,
+  "config.invalidNse": ({ path, problem }: { path: string; problem: string }) =>
+    `${path}: nse is ignored, ${problem}`,
   "config.invalidProvider": ({ path, provider }: { path: string; provider: string }) =>
     `${path}: invalid providers.${provider}`,
   "config.invalidProviderField": ({
@@ -777,6 +779,7 @@ event odds from Polymarket; the rest is not available.
   "tool.notRun": () => "not run (too many calls in one step)",
   "tool.notRunAtLimit": () => "not run (limit reached)",
   "tool.quoteClose": ({ date }: { date: string }) => `(close ${date})`,
+  "tool.quoteIntraday": () => "(intraday)",
   "tool.bars": ({
     count,
     through,

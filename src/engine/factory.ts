@@ -8,6 +8,7 @@
 import { BUILT_IN, builtinCatalog, type Catalog, matchTools, withSkills } from "../agents/catalog.js";
 import type { AgentSpec } from "../agents/index.js";
 import { mainPrompt } from "../agents/prompts.js";
+import type { NseConfig } from "../config/settings.js";
 
 import {
   APP_NAME,
@@ -20,6 +21,8 @@ import {
 import { DEFAULT_LIMITS, type Limits, MODEL, SYNC } from "../contracts/limits.js";
 import type { Capability, DailyBars, PriceHistory } from "../data/capabilities.js";
 import { DataError } from "../data/errors.js";
+import { McpToolClient } from "../data/nse/client.js";
+import { nseProvider } from "../data/nse/provider.js";
 import { PolymarketClient } from "../data/polymarket/client.js";
 import { polymarketProvider } from "../data/polymarket/provider.js";
 import { CAPABILITY_LABELS, type KeyFix, type Providers, route } from "../data/router.js";
@@ -44,6 +47,8 @@ type EngineSettings = {
   /** What a question and its agents may use; the defaults (step guards only) unless given. */
   limits?: Limits;
   tauricKey?: string;
+  /** The NSE data servers (quotes and daily history over MCP); no NSE source when unset. */
+  nse?: NseConfig;
   version: string;
   /** The clock turns are dated by (tests fix it). */
   today?: Date;
@@ -260,7 +265,7 @@ export function createEngine(settings: EngineSettings): Engine {
 
 /** The providers a setup has: Tauric with a key; Yahoo and Polymarket need none. */
 export function dataProviders(
-  settings: Pick<EngineSettings, "tauricKey" | "fetch">,
+  settings: Pick<EngineSettings, "tauricKey" | "fetch" | "nse">,
   clock: Clock = () => new Date(),
 ): Providers {
   return {
@@ -275,6 +280,18 @@ export function dataProviders(
         }
       : {}),
     yahoo: yahooProvider({ now: clock, ...(settings.fetch ? { fetch: settings.fetch } : {}) }),
+    // Both NSE servers or none: the pair is configured together, so one cannot answer without the other.
+    ...(settings.nse
+      ? {
+          nse: nseProvider(
+            {
+              live: new McpToolClient(settings.nse.live, "NSE live market"),
+              history: new McpToolClient(settings.nse.history, "NSE bhavcopy"),
+            },
+            { now: clock },
+          ),
+        }
+      : {}),
     polymarket: polymarketProvider(new PolymarketClient(settings.fetch ?? fetch)),
   };
 }
