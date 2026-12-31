@@ -19,8 +19,8 @@ type Split = {
   restFence?: string;
 };
 
-/** A list item's first line: a bullet or a number, then a space. */
-const LIST_ITEM = /^ {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]/;
+/** A list marker can end the line when the item's text starts on the next one. */
+const LIST_ITEM = /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/;
 
 /** Whether `fence` closes a code block opened by `opener`: the same character, as many or more, nothing else. */
 function closes(line: string, opener: string): boolean {
@@ -53,10 +53,10 @@ function scan(text: string, fence?: string): Scan {
   let codeCut: number | undefined;
   let emptyClose: number | undefined;
   let code = false;
-  // Where the blank lines before the current line began, outside code, and the last line before them.
   let blankAt: number | undefined;
-  let before = "";
-  let previous = "";
+  // A list item can wrap onto an unindented line before the blank lines.
+  let inList = false;
+  let previousIndented = false;
   for (let lineStart = 0; lineStart < text.length; ) {
     const end = text.indexOf("\n", lineStart);
     const line = text.slice(lineStart, end < 0 ? undefined : end);
@@ -64,8 +64,13 @@ function scan(text: string, fence?: string): Scan {
     // own: not an indented continuation, and not a list item after a list (the list may go on, loose).
     if (blankAt !== undefined && line.trim()) {
       const indented = /^[ \t]/.test(line);
-      const listGoesOn = LIST_ITEM.test(line) && (LIST_ITEM.test(before) || /^[ \t]/.test(before));
-      if (!indented && !listGoesOn) blankCut = { at: blankAt, next: lineStart };
+      // The next chunk may supply the punctuation after a number. A cut cannot be undone.
+      const mayBeItem = LIST_ITEM.test(line) || (end < 0 && /^\d{1,9}$/.test(line));
+      const listGoesOn = mayBeItem && (inList || previousIndented);
+      if (!indented && !listGoesOn) {
+        blankCut = { at: blankAt, next: lineStart };
+        inList = false;
+      }
       blankAt = undefined;
     }
     // The last line is still being written: it cannot be judged yet.
@@ -82,14 +87,16 @@ function scan(text: string, fence?: string): Scan {
         if (!/^\s/.test(open)) codeCut = next;
       }
     } else if (FENCE.test(line)) {
+      inList = false;
       open = line;
       code = false;
       codeCut = undefined;
     } else if (!line.trim()) {
-      if (blankAt === undefined) before = previous;
       blankAt ??= lineStart;
+    } else if (LIST_ITEM.test(line)) {
+      inList = true;
     }
-    if (line.trim()) previous = line;
+    if (line.trim()) previousIndented = /^[ \t]/.test(line);
     lineStart = next;
   }
   return {
