@@ -83,8 +83,8 @@ export function prepare(input: unknown, { levels = false }: { levels?: boolean }
     perYear: 252,
     notes: [`${pair}: daily reference rates, not market closes`, ...incomplete(pair, complete)],
     basis,
-    // A pair's rate is the base currency's price in the quote currency (EURUSD: dollars per euro).
-    currency: pair.slice(3),
+    // Read the quote currency from the pair's identifier (fx:EURUSD is dollars per euro).
+    currency: parseInstrument(pair).id.slice(3),
   };
 }
 
