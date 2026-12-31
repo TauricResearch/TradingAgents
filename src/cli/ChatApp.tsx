@@ -19,6 +19,7 @@
  */
 import { Text, useApp, useInput, usePaste, useStdout, useWindowSize } from "ink";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { suitabilityMarkdown } from "../compute/suitability.js";
 import { withQuestion } from "../config/index.js";
 import {
   type EventEnvelope,
@@ -29,7 +30,7 @@ import {
   type Question,
 } from "../contracts/index.js";
 import { APP } from "../contracts/limits.js";
-import type { AskOptions, Deleted, SessionSummary, Turn } from "../engine/index.js";
+import type { AskOptions, Deleted, EvidenceRecord, SessionSummary, Turn } from "../engine/index.js";
 import { CommandMenu, menuHeight } from "./CommandMenu.js";
 import { Composer, composerHeight } from "./Composer.js";
 import { copyText } from "./clipboard.js";
@@ -117,7 +118,11 @@ function queueLines(queue: readonly string[], paused: boolean, rows: number): st
 export type InputHistory = { entries: readonly string[]; add(question: string): void };
 
 /** What the app needs of the engine. */
-export type Asker = { ask(question: string, options?: AskOptions): Turn };
+export type Asker = {
+  ask(question: string, options?: AskOptions): Turn;
+  /** The results a finished turn recorded, when the session still holds them. */
+  evidenceOf?(turn: string): readonly EvidenceRecord[];
+};
 
 /**
  * How the process talks to the app: `interrupt` for a SIGINT from outside the keyboard; `notice`
@@ -181,6 +186,24 @@ function sessionMode(events: readonly EventEnvelope[] = []): Mode {
   return "auto";
 }
 
+/** The last completed turn's id, for evidence recorded under it. */
+function lastCompletedTurn(events: readonly EventEnvelope[] = []): string | undefined {
+  for (const envelope of events.toReversed()) {
+    if (envelope.event.type === "turn.completed") return envelope.turn;
+  }
+  return undefined;
+}
+
+function suitabilityFor(
+  engine: Asker,
+  turn: string | undefined,
+  records?: readonly EvidenceRecord[],
+): string | undefined {
+  if (records) return suitabilityMarkdown(records);
+  if (!turn) return undefined;
+  return suitabilityMarkdown(engine.evidenceOf?.(turn) ?? []);
+}
+
 /** The events that end a turn. */
 const ENDS = new Set(["turn.completed", "turn.cancelled", "turn.failed"]);
 
@@ -235,6 +258,9 @@ export function ChatApp({
         type: "stream.failed",
         message: message("app.interrupted"),
       });
+    } else {
+      const section = suitabilityFor(engine, lastCompletedTurn(earlier?.events));
+      if (section) state = reduceTranscript(state, { type: "local.suitability", text: section });
     }
     return notices.reduce(
       (current, text) => reduceTranscript(current, { type: "local.notice", level: "warn", text }),
@@ -351,8 +377,12 @@ export function ChatApp({
       });
       for (const envelope of earlier?.events ?? []) dispatch(envelope);
       if (earlier?.interrupted) dispatch({ type: "stream.failed", message: message("app.interrupted") });
+      else {
+        const section = suitabilityFor(engine, lastCompletedTurn(earlier?.events));
+        if (section) dispatch({ type: "local.suitability", text: section });
+      }
     },
-    [controls],
+    [controls, engine],
   );
   /** `/new`: a new session in place of this one. */
   const startNew = useCallback(async () => {
@@ -530,6 +560,10 @@ export function ChatApp({
           });
         }
         const outcome = await turn.outcome.catch(() => undefined);
+        if (outcome && (outcome.status === "completed" || outcome.status === "capped")) {
+          const section = suitabilityFor(engine, turn.id, outcome.evidence);
+          if (section) dispatch({ type: "local.suitability", text: section });
+        }
         active.current = undefined;
         setPhase("idle");
         // Questions are answered next, unless a question queued while the turn ran goes first.
@@ -545,7 +579,7 @@ export function ChatApp({
         }
       })();
     },
-    [controls],
+    [controls, engine],
   );
 
   /** Run a command by name, with what followed it. */

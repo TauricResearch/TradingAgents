@@ -97,6 +97,8 @@ export type Answered = {
   sources: Source[];
   model?: string;
   at: string;
+  /** Investor-style fit computed from the turn's evidence, shown with the answer and left off the stored model text. */
+  suitability?: string;
 };
 
 /** One call of a group: what it was, and what came of it (or why it failed). */
@@ -332,7 +334,16 @@ type LocalHeader = {
   keyed: boolean;
   news?: string | undefined;
 };
-export type LocalAction = StreamFailure | LocalNotice | LocalQuestion | LocalLines | LocalList | LocalHeader;
+/** A suitability section computed after the turn, shown as its own answer block. */
+type LocalSuitability = { type: "local.suitability"; text: string };
+export type LocalAction =
+  | StreamFailure
+  | LocalNotice
+  | LocalQuestion
+  | LocalLines
+  | LocalList
+  | LocalHeader
+  | LocalSuitability;
 
 export const emptyTranscript: TranscriptState = {
   done: [],
@@ -689,6 +700,17 @@ export function reduceTranscript(
       case "local.unsent": {
         const { echoed: _, ...rest } = state;
         return rest;
+      }
+      case "local.suitability": {
+        const last = state.done.findLastIndex((block) => block.kind === "turnEnd");
+        const ended = state.done[last];
+        if (ended?.kind !== "turnEnd" || ended.answered.suitability) return state;
+        const done = state.done.map((block, index) =>
+          index === last && block.kind === "turnEnd"
+            ? { ...block, answered: { ...block.answered, suitability: action.text } }
+            : block,
+        );
+        return push({ ...state, done }, { id, kind: "message", text: action.text });
       }
     }
     return endTurn(state, id, "", { id, kind: "notice", level: "error", text: action.message });

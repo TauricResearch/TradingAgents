@@ -5,6 +5,7 @@
  * line, for programs and agents; `answer` writes only the final answer.
  */
 
+import { suitabilityMarkdown } from "../compute/suitability.js";
 import { message, NOTICE, numberCitations, printable, type Source, sourceLine } from "../contracts/index.js";
 import type { AskOptions, Turn, TurnOutcome } from "../engine/index.js";
 
@@ -89,10 +90,14 @@ export async function runHeadless(
       // Models often open with blank lines; the answer itself starts at its first text.
       const answer = numberCitations(outcome.answer, sources).trim();
       if (answer) {
+        const suitability =
+          outcome.status === "completed" || outcome.status === "capped"
+            ? suitabilityMarkdown(outcome.evidence)
+            : undefined;
         const listed = sources.length
           ? `\n\n${message("answer.sources")}\n${sources.map(sourceLine).join("\n")}`
           : "";
-        write(out, `${answer}${listed}\n`);
+        write(out, `${answer}${suitability ? `\n\n${suitability}` : ""}${listed}\n`);
       }
       if (outcome.status === "failed") write(err, `${outcome.error?.message ?? message("run.failed")}\n`);
       if (outcome.status === "capped") {
