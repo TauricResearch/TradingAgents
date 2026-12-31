@@ -10,7 +10,7 @@
  * conversation stays valid.
  */
 
-import { AGENT_TOOL, type Message, type ToolSpec, withoutReplay } from "../contracts/index.js";
+import { AGENT_TOOL, ASK_TOOL, type Message, type ToolSpec, withoutReplay } from "../contracts/index.js";
 import { CONTEXT } from "../contracts/limits.js";
 
 export type Measured = { inputTokens: number; chars: number };
@@ -68,15 +68,23 @@ function setAside(result: Result): Result {
 }
 
 /**
- * Replace the oldest elidable result (the last tool message excepted, which the model has not seen),
+ * Replace the oldest elidable result the model has seen (one before its last reply),
  * in place. What providers attached to the assistant turns after it, and their reasoning, is dropped
  * too: it was signed over the history before it, which has changed. Returns the characters saved, 0 when
  * there is nothing left to elide.
  */
 export function elideOldest(messages: Message[], { keepReasoning = false } = {}): number {
-  const lastTool = messages.findLastIndex((message) => message.role === "tool");
+  const lastReply = messages.findLastIndex((message, index) => {
+    if (message.role !== "assistant") return false;
+    // A successful ask_user closes the turn with its own text before the model sees the batch.
+    const previous = messages[index - 1];
+    return (
+      previous?.role !== "tool" ||
+      !previous.results.some((result) => result.name === ASK_TOOL && !result.isError)
+    );
+  });
   for (const [index, message] of messages.entries()) {
-    if (message.role !== "tool" || index === lastTool) continue;
+    if (message.role !== "tool" || index >= lastReply) continue;
     const at = message.results.findIndex(elidable);
     if (at < 0) continue;
     const result = message.results[at] as Result;
