@@ -252,6 +252,10 @@ export async function runAgent(
       addUsage(usage, stepUsage);
       if (result.usage?.inputTokens) measured = { inputTokens: result.usage.inputTokens, chars };
       if (result.error) {
+        // A blank reply may have reported usage before the retry failed, leaving no completed step.
+        if (stepUsage.inputTokens || stepUsage.outputTokens) {
+          deps.emit({ type: "usage.updated", usage: stepUsage });
+        }
         if (deps.signal.aborted) return end("cancelled", "");
         // The estimate was short of the provider's count: set a result aside and aim lower, once. With
         // nothing left to set aside, the same request would fail again.

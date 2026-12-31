@@ -218,10 +218,15 @@ export class Engine {
     const started = performance.now();
     const elapsed = () => Math.round(performance.now() - started);
     const questionEnds = limits.question.timeMs === undefined ? undefined : askedAt + limits.question.timeMs;
-    // Adds one model call's usage to the turn's.
-    const count = (step: Usage) => addUsage(usage, step);
+    const count = (step: Usage, setAside?: Usage) => {
+      addUsage(usage, step);
+      addUsage(usage, setAside);
+      emitTurn({ type: "usage.updated", usage: { ...usage } });
+    };
     // Every run of the turn, the main agent's and its sub-agents', emits here; usage is the turn's total.
     const emitFor = (run: string, parent: string | undefined, event: Event) => {
+      // Summaries, lessons and attempts without a completed step report only their own usage.
+      if (event.type === "usage.updated") return count(event.usage);
       queue.push(envelope(event, run, parent));
       // The first call in the session for data no source here offers brings the sign-up nudge, once.
       if (
@@ -240,11 +245,7 @@ export class Engine {
           }),
         );
       }
-      if (event.type === "model.step.completed") {
-        count(event.usage);
-        if (event.setAside) count(event.setAside);
-        queue.push(envelope({ type: "usage.updated", usage: { ...usage } }));
-      }
+      if (event.type === "model.step.completed") count(event.usage, event.setAside);
     };
     // The main agent's last step measures the conversation it was sent and what it wrote; that includes
     // the reasoning of every step of the turn, which the next turn does not carry.
@@ -259,14 +260,6 @@ export class Engine {
     };
     // What the main agent's requests send besides the conversation: its system prompt and tool specs.
     let overhead: { system: string; tools: ToolSpec[] } | undefined;
-    // A model call made for the turn outside its runs (a summary, a lesson) reports its usage as
-    // usage.updated: it counts toward the turn, not as a step of the main agent.
-    const emitAside = (event: Event) => {
-      if (event.type === "usage.updated") {
-        count(event.usage);
-        emitTurn({ type: "usage.updated", usage: { ...usage } });
-      } else emitRun(event);
-    };
 
     if (!this.started) {
       this.started = true;
@@ -309,7 +302,7 @@ export class Engine {
     const memory = this.options.memory?.turnTools({
       session: this.session,
       turn,
-      emit: emitAside,
+      emit: emitRun,
     });
     const tools = [...runtime.tools(), ...(memory?.tools ?? [])];
     const data = new Set(registry.list().map((tool) => tool.name));
@@ -344,7 +337,7 @@ export class Engine {
     // One turn's requests: identical reads by the lead agent and its specialists are asked once.
     const outcome = withinTurn(
       () =>
-        this.compactIfNeeded(question, preparing, controller.signal, emitTurn, emitAside)
+        this.compactIfNeeded(question, preparing, controller.signal, emitTurn, emitRun)
           .then(async (compacted) => {
             let asked = question;
             if (compacted) {
