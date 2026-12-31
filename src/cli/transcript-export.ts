@@ -161,10 +161,11 @@ function section(block: Block): string | undefined {
 export function lastAnswerMarkdown(done: readonly Block[]): string | undefined {
   const last = done.findLast((block) => block.kind === "turnEnd" && block.answered.answer.trim() !== "");
   if (last?.kind !== "turnEnd") return undefined;
-  const { answer, sources } = last.answered;
+  const { answer, sources, suitability } = last.answered;
   const listed = sources.map((source) => `- ${printable(sourceLine(source))}`);
   return [
     printable(answer).trim(),
+    ...(suitability ? [printable(suitability).trim()] : []),
     ...(listed.length ? [message("answer.sources"), listed.join("\n")] : []),
   ].join("\n\n");
 }

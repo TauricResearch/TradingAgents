@@ -34,6 +34,7 @@ jobs:
       - run: npm run ci:install
       - run: npm run typecheck
       - run: npm run lint
+      - run: npm test
       - run: npm run compile
       - name: The executable runs as released
         run: sh scripts/smoke.sh dist-bin/tradingagents "$RUNNER_TEMP/smoke"

@@ -269,6 +269,11 @@ export class Session {
     return this.current;
   }
 
+  /** The results `turn` recorded, for a presentation that reads them after the turn without asking the model. */
+  evidenceOf(turn: string): EvidenceRecord[] {
+    return this.evidence.of(turn);
+  }
+
   /**
    * Run on another model from the next question, and resume on it: at once between turns, else once the
    * running turn ends on its own model. The conversation goes on as it is; what the earlier model

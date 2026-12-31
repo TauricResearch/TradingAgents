@@ -4,7 +4,7 @@
  * The session the chat talks to, and switching it (`/new`, `/resume`): the next session is opened before
  * the current one is closed, so a switch that fails leaves the chat where it was.
  */
-import type { AskOptions, Session, Turn } from "../engine/index.js";
+import type { AskOptions, EvidenceRecord, Session, Turn } from "../engine/index.js";
 
 export class SessionHost {
   constructor(private session: Session) {}
@@ -15,6 +15,10 @@ export class SessionHost {
 
   ask(question: string, options?: AskOptions): Turn {
     return this.session.ask(question, options);
+  }
+
+  evidenceOf(turn: string): EvidenceRecord[] {
+    return this.session.evidenceOf(turn);
   }
 
   /** The session `open` gives, in place of this one, which is closed once the next is up. */

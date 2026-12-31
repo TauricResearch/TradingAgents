@@ -38,7 +38,9 @@ export function lastReport(
   const last = turns.at(-1);
   if (!last?.answer.trim()) return undefined;
   const [asked, ...added] = planning(turns);
-  const parts = reportParts(last.answer);
+  const parts = reportParts(
+    last.suitability ? `${last.answer.trim()}\n\n${last.suitability.trim()}` : last.answer,
+  );
   const [first, ...rest] = parts;
   const titled = first?.kind === "heading";
   return {
