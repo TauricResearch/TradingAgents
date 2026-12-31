@@ -164,6 +164,18 @@ function after(value: string, cursor: number): number {
 
 type EditorRow = { before: string; cursor?: string; after: string };
 
+const graphemes = new Intl.Segmenter();
+
+// wrap-ansi normalizes each line to NFC. Map the cursor into that text for display only.
+function displayOffset(line: string, cursor: number): number {
+  const normalized = line.normalize();
+  if (cursor === line.length) return normalized.length;
+  if (normalized === line) return cursor;
+  // An arrow key can stop between a base letter and a mark that compose into one character.
+  const start = graphemes.segment(line).containing(cursor)?.index ?? cursor;
+  return line.slice(0, start).normalize().length;
+}
+
 /**
  * The rows to draw for `prompt` + the text, each line wrapped at `columns` (lines after the first indented
  * under the prompt), at most `maxRows` of them, always including the cursor's row (the last rows when the
@@ -184,7 +196,7 @@ export function editorRows(prompt: string, state: LineState, columns: number, ma
     const text = `${line}${onLine && state.cursor === offset + line.length ? " " : ""}`;
     const wrapped = wrapAnsi(text, room, { hard: true, wordWrap: false, trim: false }).split("\n");
     if (onLine) {
-      let position = state.cursor - offset;
+      let position = displayOffset(line, state.cursor - offset);
       cursorRow = rows.length + wrapped.length - 1;
       cursorColumn = prompt.length;
       for (const [at, row] of wrapped.entries()) {
