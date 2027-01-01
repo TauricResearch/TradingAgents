@@ -522,7 +522,7 @@ export async function optimizeOf(
   const cap = options.maxWeight ?? 1;
   if (options.method !== "risk_parity" && cap * n < 1 - OPTIMIZER.tolerance) {
     return {
-      error: `a max_weight of ${cap} across ${n} holdings cannot reach a total of 1; the smallest cap for ${n} holdings is ${round(1 / n, 4)}`,
+      error: `a max_weight of ${cap} across ${n} holdings cannot reach a total of 1; the smallest cap for ${n} holdings is ${1 / n}`,
     };
   }
   const returns = sharedReturns(series);
