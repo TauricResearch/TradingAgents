@@ -65,7 +65,9 @@ function scan(text: string, fence?: string): Scan {
     if (blankAt !== undefined && line.trim()) {
       const indented = /^[ \t]/.test(line);
       const listGoesOn = LIST_ITEM.test(line) && (LIST_ITEM.test(before) || /^[ \t]/.test(before));
-      if (!indented && !listGoesOn) blankCut = { at: blankAt, next: lineStart };
+      // A definition joins the preceding term even across a blank line. The colon can arrive on its own.
+      const definition = /^:[ \t]/.test(line) || (line === ":" && end < 0);
+      if (!indented && !listGoesOn && !definition) blankCut = { at: blankAt, next: lineStart };
       blankAt = undefined;
     }
     // The last line is still being written: it cannot be judged yet.
