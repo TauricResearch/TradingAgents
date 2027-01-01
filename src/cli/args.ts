@@ -55,6 +55,8 @@ export function misuseOf(
   rest: string[],
   values: Args["values"],
 ): string | undefined {
+  if (values.yes && (command !== "sessions" || rest[0] !== "delete"))
+    return message("cli.flagNotFor", { flag: "yes", command: command ?? "a question" });
   if (command !== undefined && Object.hasOwn(ARGUMENTS, command)) {
     const flag = RUN_FLAGS.find((name) => values[name] !== undefined);
     if (flag) return message("cli.flagNotFor", { flag, command });
@@ -64,8 +66,6 @@ export function misuseOf(
       return message("cli.sayChatgpt", { app: APP_NAME, command });
     return undefined;
   }
-  if (values.yes && command !== "sessions")
-    return message("cli.flagNotFor", { flag: "yes", command: command ?? "a question" });
   if (values.json && values.prompt === undefined) return message("cli.jsonNeedsPrompt");
   if (values.resume !== undefined && values.continue) return message("cli.resumeOrContinue");
   if (command !== undefined) return message("cli.unknownCommand", { command });
