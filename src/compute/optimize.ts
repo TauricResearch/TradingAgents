@@ -128,9 +128,12 @@ export function meanVariance(
     // The free weights' minimizer: Sigma_FF x = b + nu 1, with b what lambda mu and the held weights
     // give, and nu set so the free weights sum to what the held ones leave.
     const left = 1 - w.reduce((sum, value, i) => (held[i] === "free" ? sum : sum + value), 0);
+    // Means count from a free holding's: with the sum of weights fixed that changes nothing, and nearly equal
+    // means times a large lambda would otherwise lose their differences to rounding.
+    const from = mu[free[0] as number] as number;
     const b = free.map(
       (i) =>
-        lambda * (mu[i] as number) -
+        lambda * ((mu[i] as number) - from) -
         (sigma[i] as number[]).reduce(
           (sum, value, j) => (held[j] === "free" ? sum : sum + value * (w[j] as number)),
           0,
@@ -141,7 +144,11 @@ export function meanVariance(
       [free.map(() => 1), b],
     ) as [number[], number[]];
     const nu = (left - base.reduce((a, c) => a + c, 0)) / ones.reduce((a, c) => a + c, 0);
-    const target = base.map((value, k) => value + nu * (ones[k] as number));
+    const solved = base.map((value, k) => value + nu * (ones[k] as number));
+    // Where nu is large, rounding leaves the solution off its sum; an even share of what is missing puts
+    // each step back on it, so the weights always sum to 1. A single free weight is what the held ones leave.
+    const missing = (left - solved.reduce((a, c) => a + c, 0)) / solved.length;
+    const target = free.length === 1 ? [left] : solved.map((value) => value + missing);
     let step = 1;
     let blocking = -1;
     let rising = false;
@@ -168,7 +175,7 @@ export function meanVariance(
     }
     // At the minimizer, a held weight's gradient against nu, the free weights' common one: a weight at 0
     // that lowers the objective by rising, or one at the cap by falling, is freed.
-    const gradient = times(sigma, w).map((g, i) => g - lambda * (mu[i] as number));
+    const gradient = times(sigma, w).map((g, i) => g - lambda * ((mu[i] as number) - from));
     let worst = -1;
     let most = OPTIMIZER.tolerance * scale;
     held.forEach((state, i) => {

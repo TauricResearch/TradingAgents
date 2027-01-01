@@ -7,7 +7,7 @@
 
 import { z } from "zod";
 import { isCalendarDate, message } from "../contracts/index.js";
-import type { FieldStates, Instrument, Succession } from "../data/capabilities.js";
+import type { FieldStates, Instrument, Registrant } from "../data/capabilities.js";
 import { instrumentKey, isInstrumentKey, parseInstrument } from "../data/instrument-key.js";
 import type { Provenance } from "./tool.js";
 
@@ -86,10 +86,10 @@ export function instrumentLine(instrument: Instrument | null | undefined): strin
       ? `${instrument.currency}, prices in units of ${instrument.price_scale} ${instrument.currency}`
       : instrument.currency;
   const details = [instrument.key, instrument.venue, currency].filter(Boolean).join(", ");
-  const state = instrument.listing?.state;
+  const { state, last_listed_date: last, delisting_reason: reason } = instrument.listing ?? {};
   const lifecycle =
     state && state !== "listed"
-      ? `; ${state}${instrument.listing?.delisted_at ? ` since ${instrument.listing.delisted_at}` : ""}`
+      ? `; ${state}${reason ? ` (${reason.replaceAll("_", " ")})` : ""}${last ? `, last listed ${last}` : ""}`
       : "";
   return `${oneLine(instrument.name ?? instrument.key ?? "?")} (${oneLine(details)}${lifecycle})`;
 }
@@ -107,25 +107,11 @@ export function fieldNotes(states: FieldStates): string {
     .join("; ");
 }
 
-/**
- * What a company's filings span across successions: its filers when it has predecessors (the current
- * one first), any filer not known to be fully covered, and where the source stops linking further back.
- */
-export function successionNotes(succession: Succession): string[] {
-  const { registrants, stopsAt } = succession;
+/** The company's filers when there are several, and any filer not known to be fully covered. */
+export function filerNotes(registrants: Registrant[]): string[] {
   const filers =
     registrants.length > 1
-      ? [
-          oneLine(
-            `filers: ${registrants
-              .map((filer) =>
-                filer.succeeded_on === undefined
-                  ? `CIK ${filer.cik} (current)`
-                  : `CIK ${filer.cik} (predecessor${filer.succeeded_on ? `, until ${filer.succeeded_on}` : ""})`,
-              )
-              .join("; ")}`,
-          ),
-        ]
+      ? [oneLine(`filers: ${registrants.map((filer) => `CIK ${filer.cik}`).join("; ")}`)]
       : [];
   const coverage = registrants
     .filter((filer) => filer.complete !== true)
@@ -134,14 +120,7 @@ export function successionNotes(succession: Succession): string[] {
         `filer ${filer.cik}: ${filer.complete === false ? "coverage incomplete" : "coverage not known"}${filer.complete_reason ? ` (${filer.complete_reason})` : ""}`,
       ),
     );
-  const stops = stopsAt.length
-    ? [
-        oneLine(
-          `history before CIK ${stopsAt.join(", ")} is not linked by the source, so any earlier predecessor's filings are not included`,
-        ),
-      ]
-    : [];
-  return [...filers, ...coverage, ...stops];
+  return [...filers, ...coverage];
 }
 
 /** What the source's retry advice means for whoever reads the note. */

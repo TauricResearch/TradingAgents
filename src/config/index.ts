@@ -39,6 +39,7 @@ export {
   checkEndpoint,
   loadSettings,
   type Settings,
+  saveAutoUpdate,
   saveCredential,
   saveModel,
   saveServer,

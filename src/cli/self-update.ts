@@ -34,11 +34,9 @@ export type UpdateDeps = {
   current: string;
   /** Where the latest release is read and this platform's file in it; undefined when there is none. */
   lookup: { url: string; asset: string } | undefined;
-  /** The lock file's path (in the home directory). */
-  lockPath: string;
   fetch?: typeof globalThis.fetch;
-  /** Starts a file with arguments and gives what it printed. */
-  run?: (file: string, args: string[]) => Promise<string>;
+  /** Starts a file with arguments and gives what it printed; `signal` stops it. */
+  run?: (file: string, args: string[], signal: AbortSignal) => Promise<string>;
   signal?: AbortSignal;
 };
 
@@ -116,11 +114,13 @@ export async function selfUpdate(deps: UpdateDeps): Promise<UpdateResult> {
   }
   if (!deps.lookup) return refused(message("update.none"));
 
-  const lock = await Lock.acquire(deps.lockPath);
+  // Beside the executable, so every update of this file takes the same lock, whatever its home directory.
+  const lock = await Lock.acquire(join(dir, `.${APP_NAME}.lock`));
   if (!(lock instanceof Lock)) {
     return refused(lock.stuck ? message("update.lockStuck", { path: lock.stuck }) : message("update.busy"));
   }
-  const partial = join(dir, `.${APP_NAME}.${process.pid}`);
+  // One name, so the next update writes over what a session killed while downloading left behind.
+  const partial = join(dir, `.${APP_NAME}.partial`);
   try {
     const fetchImpl = deps.fetch ?? fetch;
     const signal = AbortSignal.any([
@@ -138,7 +138,8 @@ export async function selfUpdate(deps: UpdateDeps): Promise<UpdateResult> {
     const digest = await downloadTo(fetchImpl, newest.executable, partial, signal);
     if (digest !== expected) return refused(message("update.badChecksum"));
     const run = deps.run ?? startOnce;
-    const said = await run(partial, ["--version"]).catch(() => "");
+    const said = await run(partial, ["--version"], signal).catch(() => "");
+    signal.throwIfAborted();
     if (said.trim() !== newest.version) return refused(message("update.wontStart"));
     await fs.rename(partial, target);
     return { kind: "updated", from: deps.current, to: newest.version };
@@ -183,7 +184,7 @@ async function download(
   return Buffer.concat(chunks);
 }
 
-/** Write the download to a new file at `path` (executable) and give its SHA-256. */
+/** Write the download to the file at `path` (executable) and give its SHA-256. */
 async function downloadTo(
   fetchImpl: typeof globalThis.fetch,
   url: string,
@@ -191,11 +192,11 @@ async function downloadTo(
   signal: AbortSignal,
 ): Promise<string> {
   const hash = createHash("sha256");
-  const file = await fs.open(path, "wx", 0o755);
+  const file = await fs.open(path, "w", 0o755);
   try {
     for await (const chunk of body(fetchImpl, url, UPDATES.executableBytes, signal)) {
       hash.update(chunk);
-      await file.write(chunk);
+      await file.writeFile(chunk);
     }
   } finally {
     await file.close();
@@ -206,9 +207,9 @@ async function downloadTo(
 }
 
 /** Start `file` once and give what it printed, within REQUEST_MS.updateStart. */
-function startOnce(file: string, args: string[]): Promise<string> {
+function startOnce(file: string, args: string[], signal: AbortSignal): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile(file, args, { timeout: REQUEST_MS.updateStart }, (error, stdout) =>
+    execFile(file, args, { timeout: REQUEST_MS.updateStart, signal }, (error, stdout) =>
       error ? reject(error) : resolve(String(stdout)),
     );
   });

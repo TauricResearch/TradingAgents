@@ -60,11 +60,7 @@ export const CALLS = {
   turnDataCalls: 6,
   /** Characters of a tool's result the model reads; tools write within the text budget. */
   resultChars: 12_000,
-  /** Intraday bars one price_history page asks for: the most the source serves at once. */
-  intradayBars: 100,
-  /** Days of daily bars, both ends counted, one Tauric request serves at most; a longer window is read in pieces. */
-  dailyWindowDays: 366,
-  /** Pages of 25 companies a sector screen reads at most: 500 companies, the largest sector. */
+  /** Pages a sector screen reads at most: at the source's 25 companies a page, 500, the largest sector. */
   screenPages: 20,
   textChars: 10_000,
   /** Characters of a brief to a sub-agent. */
@@ -84,9 +80,8 @@ export const CALLS = {
   /** Candidates named for an ambiguous symbol, and series offered for a name that is not certain. */
   symbolCandidates: 10,
   seriesCandidates: 5,
-  /** Instruments a search names, and a currency pair's reference rates read at once (publication days). */
+  /** Instruments a search names. */
   instrumentMatches: 10,
-  referenceRates: 100,
 } as const;
 
 /** Fitting conversations into the context window. */
@@ -145,7 +140,7 @@ export const SYNC = {
   drainMs: 10_000,
   /** After cancelling, how long a close waits for the work to stop before it lets go. */
   stopWaitMs: 5_000,
-  /** Pages of 100 read to list the account's sessions; the newest of those are shown. */
+  /** Pages read to list the account's sessions; the newest of those are shown. */
   listedPages: 5,
 } as const;
 

@@ -115,8 +115,7 @@ For a known kind of research it follows a skill:
 | Markets   | macro outlook, market brief, performance comparison, sector review, technical analysis |
 | Risk      | portfolio review, risk assessment, thesis review                                       |
 
-You can add your own agents and skills as Markdown files ([docs/usage.md](docs/usage.md)). TradingAgents researches
-and answers; it does not place trades.
+You can add your own agents and skills as Markdown files ([docs/usage.md](docs/usage.md)).
 
 ## Documentation
 

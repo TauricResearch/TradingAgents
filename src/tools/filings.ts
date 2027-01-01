@@ -10,12 +10,12 @@ import { referenceTo } from "./references.js";
 import { defineTool } from "./tool.js";
 import {
   fieldNotes,
+  filerNotes,
   indented,
   instrumentLine,
   provenanceOf,
   roomIn,
   shownOf,
-  successionNotes,
   symbol,
 } from "./tool-text.js";
 
@@ -29,7 +29,7 @@ const FILING = z.object({
   form: z.string(),
   accession: z.string(),
   filed: z.string().nullable(),
-  accepted_at: z.string(),
+  accepted_at: z.string().nullable(),
   report_date: z.string().nullable(),
   /** The predecessor's CIK, for a filing a predecessor made. */
   predecessor_cik: z.string().nullable(),
@@ -50,24 +50,24 @@ export function filingsTool(filings: Filings) {
     name: "filings",
     description:
       "SEC filings of one US-listed company, newest first: form, dates, accession and which sections can be read " +
-      "with filing_section. Filter by form types; page with `after`.",
+      "with filing_section. Filter by form types; page with `cursor`.",
     kind: "data",
     parallelSafe: true,
     input: z.object({
       symbol,
       forms: z.array(form).max(8).optional().describe("Form types to list, such as 10-K, 10-Q, 8-K"),
       limit: z.number().int().min(1).max(20).default(10),
-      after: z
+      cursor: z
         .string()
         .min(1)
         .optional()
         .describe("The cursor a previous call returned, with the same filters"),
     }),
     output: LIST,
-    async run({ symbol, forms, limit, after }, { signal }) {
+    async run({ symbol, forms, limit, cursor }, { signal }) {
       const sourced = await filings.list(
         symbol,
-        { limit, ...(forms?.length ? { forms } : {}), ...(after ? { after } : {}) },
+        { limit, ...(forms?.length ? { forms } : {}), ...(cursor ? { cursor } : {}) },
         { signal },
       );
       const answer = sourced.data;
@@ -90,7 +90,7 @@ export function filingsTool(filings: Filings) {
         payload: {
           symbol,
           instrument: instrumentLine(answer.instrument),
-          succession: successionNotes(answer.succession),
+          succession: filerNotes(answer.registrants),
           filings: listed,
           next_cursor: answer.next_cursor ?? null,
         },
@@ -110,12 +110,12 @@ export function filingsTool(filings: Filings) {
             ? `sections: ${filing.sections.join(", ")}`
             : "no sections to read";
         return [
-          `${filing.form} ${filing.accession} filed ${filing.filed} (accepted ${filing.accepted_at})${filing.report_date ? `, period ${filing.report_date}` : ""}${filing.predecessor_cik ? `, by predecessor CIK ${filing.predecessor_cik}` : ""}`,
+          `${filing.form} ${filing.accession} filed ${filing.filed}${filing.accepted_at ? ` (accepted ${filing.accepted_at})` : ""}${filing.report_date ? `, period ${filing.report_date}` : ""}${filing.predecessor_cik ? `, by predecessor CIK ${filing.predecessor_cik}` : ""}`,
           `  ${readable}; ${filing.url}`,
         ].join("\n");
       });
       const next = answer.next_cursor
-        ? [`more filings: filings with after=${answer.next_cursor} and the same filters`]
+        ? [`more filings: filings with cursor=${answer.next_cursor} and the same filters`]
         : [];
       return [
         ...head,
@@ -133,7 +133,7 @@ const SECTION = z.object({
   symbol: z.string(),
   form: z.string(),
   accession: z.string(),
-  accepted_at: z.string(),
+  accepted_at: z.string().nullable(),
   section: z.string(),
   state: z.string().nullable(),
   /** The page's length in characters, as the source counts it. */
@@ -155,13 +155,13 @@ const SECTION = z.object({
  */
 const FROM = /^(?:([^\s:]+):)?(\d+)$/;
 
-function continueFrom(after: string | undefined, skip: number): string {
-  return after ? `${after}:${skip}` : String(skip);
+function continueFrom(cursor: string | undefined, skip: number): string {
+  return cursor ? `${cursor}:${skip}` : String(skip);
 }
 
-function position(from: string | undefined): { after?: string; skip: number } {
-  const [, after, skip] = FROM.exec(from ?? "0") ?? [];
-  return { ...(after ? { after } : {}), skip: Number(skip ?? 0) };
+function position(from: string | undefined): { cursor?: string; skip: number } {
+  const [, cursor, skip] = FROM.exec(from ?? "0") ?? [];
+  return { ...(cursor ? { cursor } : {}), skip: Number(skip ?? 0) };
 }
 
 export function filingSectionTool(filings: Filings) {
@@ -188,8 +188,8 @@ export function filingSectionTool(filings: Filings) {
     label: ({ symbol, section, from }, part) =>
       `${symbol}${part ? ` ${part.form}` : ""} ${section.replaceAll("_", " ")}${part?.accepted_at ? `, ${part.accepted_at.slice(0, 10)}` : ""}${from ? ", more" : ""}`,
     async run({ symbol, accession, section, from }, { signal }) {
-      const { after, skip } = position(from);
-      const sourced = await filings.section({ symbol, accession, section }, after ? { after } : {}, {
+      const { cursor, skip } = position(from);
+      const sourced = await filings.section({ symbol, accession, section }, cursor ? { cursor } : {}, {
         signal,
       });
       const answer = sourced.data;
@@ -217,7 +217,7 @@ export function filingSectionTool(filings: Filings) {
           ...(!content && why ? { not_given: why } : {}),
           next:
             content && end < content.length
-              ? `continue: filing_section with from=${continueFrom(after, end)}`
+              ? `continue: filing_section with from=${continueFrom(cursor, end)}`
               : content && answer.next_cursor
                 ? `continue: filing_section with from=${continueFrom(answer.next_cursor, 0)}`
                 : "end of section",
@@ -229,7 +229,7 @@ export function filingSectionTool(filings: Filings) {
       };
     },
     render(part) {
-      const head = `${part.form} ${part.accession} (accepted ${part.accepted_at}), section ${part.section}: ${part.state ?? "state not stated"}`;
+      const head = `${part.form} ${part.accession}${part.accepted_at ? ` (accepted ${part.accepted_at})` : ""}, section ${part.section}: ${part.state ?? "state not stated"}`;
       // A by_reference section's content is the filing's own pointer to where the text is.
       if (!part.text) return [`${head}; no text to read${part.not_given ? ` (${part.not_given})` : ""}.`];
       return [

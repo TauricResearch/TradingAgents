@@ -1,13 +1,14 @@
 // Copyright 2026 Tauric Research
 // SPDX-License-Identifier: Apache-2.0
 /**
- * The question at start when a newer release is known: update now, skip, or skip until a newer release.
+ * The question at start when a newer release is known: update now, now and automatically from then on, skip,
+ * or skip until a newer release. Automatic updates are for a copy that replaces itself, not a package manager's.
  * Asked only in a terminal session, and only for a copy that can be updated from here (see `updateWay`).
  * Updating runs `selfUpdate` or the package manager's command, says how it went, and on success asks the
  * person to start again; otherwise the session opens on this version.
  */
 import { spawn } from "node:child_process";
-import { APP_NAME, message } from "../contracts/index.js";
+import { APP_NAME, errorText, message } from "../contracts/index.js";
 import type { FormUI } from "./form/form-ui.js";
 import { type UpdateResult, type UpdateWay, updateReport } from "./self-update.js";
 
@@ -22,6 +23,8 @@ type UpdatePromptDeps = {
   /** Runs a command on this terminal and gives its exit code. */
   run(file: string, args: string[]): Promise<number>;
   skip(version: string): Promise<void>;
+  /** Keeps automatic updates on from now on. */
+  always(): Promise<unknown>;
   out(text: string): void;
   err(text: string): void;
 };
@@ -35,6 +38,9 @@ export async function offerUpdate(deps: UpdatePromptDeps): Promise<"exit" | "con
     esc: "skip",
     options: [
       { id: "now", label: message("update.now"), detail: message("update.nowDetail", { command }) },
+      ...(way.kind === "self"
+        ? [{ id: "always", label: message("update.always"), detail: message("update.alwaysDetail") }]
+        : []),
       { id: "skip", label: message("update.skip"), detail: message("update.skipDetail") },
       {
         id: "version",
@@ -45,8 +51,9 @@ export async function offerUpdate(deps: UpdatePromptDeps): Promise<"exit" | "con
   });
   if (answer === "version") await deps.skip(latest);
   // Skip, or Esc (BACK): the session opens on this version.
-  if (answer !== "now") return "continue";
+  if (answer !== "now" && answer !== "always") return "continue";
   deps.close();
+  if (answer === "always") await deps.always().catch((error) => deps.err(`${errorText(error)}\n`));
   if (way.kind === "npm") {
     const [file, ...args] = way.command.split(" ");
     const code = await deps.run(file as string, args).catch(() => -1);

@@ -7,6 +7,7 @@ import type { VersionNotes } from "../src/cli/whats-new.js";
  * The versions in a changelog: each `## ` heading starts one (its version is the first thing on it, with
  * or without brackets), each `### ` heading under it a group of its notes, and each `- ` line an item of the
  * group it is in (items before any group are the version's own), continued by the indented lines after it.
+ * An item is shown as plain text, so its bold markers are left out.
  */
 export function parseChangelog(text: string): VersionNotes[] {
   const versions: VersionNotes[] = [];
@@ -31,6 +32,9 @@ export function parseChangelog(text: string): VersionNotes[] {
     } else if (/^\s+\S/.test(line) && section?.items.length) {
       section.items[section.items.length - 1] += ` ${line.trim()}`;
     }
+  }
+  for (const section of versions.flatMap((version) => version.sections)) {
+    section.items = section.items.map((item) => item.replace(/\*\*(.+?)\*\*/g, "$1"));
   }
   return versions;
 }

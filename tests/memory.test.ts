@@ -40,17 +40,22 @@ test("a turn keeps the latest decision for each instrument and can recall both",
     expect(events).toHaveLength(0);
 
     await turn.commit();
+    const log = join(dir, MEMORY_DIR, "decisions.jsonl");
+    const rows = await readLog(log);
+    expect(rows).toHaveLength(2);
+    const expected = [
+      { id: "s.t1.AAPL", instrument: "AAPL", rating: "Buy" },
+      { id: "s.t1.MSFT", instrument: "MSFT", rating: "Sell" },
+    ];
+    expect(rows).toEqual(expected.map((decision) => expect.objectContaining(decision)));
+
     await turn.commit();
-    const rows = await readLog(join(dir, MEMORY_DIR, "decisions.jsonl"));
-    expect(rows).toEqual([
-      expect.objectContaining({ id: "s.t1", instrument: "AAPL", rating: "Buy" }),
-      expect.objectContaining({ id: "s.t1.2", instrument: "MSFT", rating: "Sell" }),
+    expect(await readLog(log)).toEqual(rows);
+    expect(events).toEqual([
+      { type: "memory.written", kind: "decision" },
+      { type: "memory.written", kind: "decision" },
     ]);
-    expect(events.filter((e) => e.type === "memory.written")).toHaveLength(2);
-    for (const [instrument, rating] of [
-      ["AAPL", "Buy"],
-      ["MSFT", "Sell"],
-    ]) {
+    for (const { instrument, rating } of expected) {
       const reply = await call("recall_memory", { instrument });
       expect(reply).toMatchObject({ text: expect.stringContaining(`${rating}, horizon`) });
     }

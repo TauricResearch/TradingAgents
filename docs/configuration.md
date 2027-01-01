@@ -4,7 +4,7 @@ Settings and data live in `~/.tauric/tradingagents/`, the configuration director
 
 | Where                | What                                                                          |
 | -------------------- | ----------------------------------------------------------------------------- |
-| `config.json`        | the model, reasoning, provider settings, limits and sync                      |
+| `config.json`        | the model, reasoning, provider settings, limits, sync and automatic updates   |
 | `credentials.json`   | stored keys, readable only by you                                             |
 | `chatgpt-auth.json`  | a ChatGPT sign-in, readable only by you                                       |
 | `history.jsonl`      | the last questions asked in the terminal                                      |
@@ -27,7 +27,8 @@ A complete `config.json`:
     }
   },
   "limits": { "question": { "time": "20m" } },
-  "sync": "on"
+  "sync": "on",
+  "autoUpdate": "on"
 }
 ```
 

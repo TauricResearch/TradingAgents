@@ -123,6 +123,7 @@ export class Memory {
 
   /** The memory tools for one turn, and the commit of its staged decisions once the turn finishes. */
   turnTools(turn: TurnMemory): { tools: Tool[]; commit: (signal?: AbortSignal) => Promise<void> } {
+    /** The turn's decisions, one per instrument: a later rating of the same one replaces the earlier. */
     const staged = new Map<string, Decision>();
     const today = dayOf(this.deps.clock());
     const saveNote = defineTool({
@@ -134,13 +135,9 @@ export class Memory {
       runsAtCap: true,
       parallelSafe: false,
       run: async ({ text }) => {
-        await this.append("notes.jsonl", {
-          kind: "note",
-          text,
-          recorded: today,
-          session: turn.session,
-          turn: turn.turn,
-        });
+        await this.append("notes.jsonl", [
+          { kind: "note", text, recorded: today, session: turn.session, turn: turn.turn } satisfies Note,
+        ]);
         turn.emit({ type: "memory.written", kind: "note" });
         return { text: "Saved.", summary: message("tool.noteSaved") };
       },
@@ -148,7 +145,7 @@ export class Memory {
     const recordDecision = defineTool({
       name: "record_decision",
       description:
-        "Record a rating you gave the user, once per instrument. It is kept when your answer is complete, and later checked against how the price moved.",
+        "Record a rating you gave the user for one instrument, once. It is kept when your answer is complete, and later checked against how the price moved.",
       input: z.object({
         instrument: z
           .string()
@@ -175,10 +172,9 @@ export class Memory {
       parallelSafe: false,
       run: async ({ instrument, rating, horizon, thesis }) => {
         const symbol = instrument.toUpperCase();
-        const turnId = `${turn.session}.${turn.turn}`;
-        const decision: Decision = {
+        staged.set(symbol, {
           kind: "decision",
-          id: staged.get(symbol)?.id ?? (staged.size ? `${turnId}.${staged.size + 1}` : turnId),
+          id: `${turn.session}.${turn.turn}.${symbol}`,
           session: turn.session,
           turn: turn.turn,
           instrument: symbol,
@@ -190,8 +186,7 @@ export class Memory {
           model: this.deps.client.model,
           decidedAt: this.deps.clock().toISOString(),
           observation: { sessions: OBSERVATION_SESSIONS, benchmark: BENCHMARK },
-        };
-        staged.set(symbol, decision);
+        });
         return {
           text: `Recorded: ${rating} on ${symbol} as of ${today}, kept when your answer is complete.`,
           summary: message("tool.decision", { rating, instrument: symbol }),
@@ -220,11 +215,11 @@ export class Memory {
       tools: [saveNote, recordDecision, recall],
       // A commit given a signal stops waiting for the file when it aborts, and then saves nothing.
       commit: async (signal) => {
-        if (!staged.size) return;
         const decisions = [...staged.values()];
+        if (!decisions.length) return;
         staged.clear();
         await this.append("decisions.jsonl", decisions, signal);
-        for (const { kind } of decisions) turn.emit({ type: "memory.written", kind });
+        for (const _ of decisions) turn.emit({ type: "memory.written", kind: "decision" });
       },
     };
   }
@@ -302,20 +297,22 @@ export class Memory {
         if (!outcome) {
           outcome = await this.observe(decision, closes, today, signal);
           if (!outcome) continue;
-          await this.append("decisions.jsonl", outcome);
+          await this.append("decisions.jsonl", [outcome]);
           outcomes.set(decision.id, outcome);
         }
         if (outcome.state === "settled" && !lessons.has(decision.id)) {
           const text = await this.lesson(decision, outcome, signal, emit);
           if (text) {
-            await this.append("decisions.jsonl", {
-              kind: "lesson",
-              decision: decision.id,
-              text,
-              resolved: outcome.resolved,
-              recorded: today,
-              model: this.deps.client.model,
-            } satisfies Lesson);
+            await this.append("decisions.jsonl", [
+              {
+                kind: "lesson",
+                decision: decision.id,
+                text,
+                resolved: outcome.resolved,
+                recorded: today,
+                model: this.deps.client.model,
+              } satisfies Lesson,
+            ]);
             emit({ type: "memory.written", kind: "lesson" });
           }
         }
@@ -432,10 +429,14 @@ export class Memory {
   }
 
   /**
-   * Append entries together, holding the file's lock (waiting for another process if it has it), so that one
-   * process's repair of a torn line cannot cut another's write.
+   * Append entries in one write, holding the file's lock (waiting for another process if it has it), so
+   * that one process's repair of a torn line cannot cut another's write.
    */
-  private async append(name: string, value: Note | Entry | Decision[], signal?: AbortSignal): Promise<void> {
+  private async append(
+    name: string,
+    entries: readonly (Note | Entry)[],
+    signal?: AbortSignal,
+  ): Promise<void> {
     const path = this.file(name);
     const deadline = Date.now() + MEMORY.appendWaitMs;
     let lock = await Lock.acquire(`${path}.lock`);
@@ -448,7 +449,7 @@ export class Memory {
     try {
       const log = await LogWriter.open(path);
       try {
-        await log.append(...(Array.isArray(value) ? value : [value]));
+        await log.append(...entries);
         await log.sync();
       } finally {
         await log.close();

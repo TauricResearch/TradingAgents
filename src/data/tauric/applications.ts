@@ -158,9 +158,9 @@ export class TauricApplications {
       "/v1/applications/{application}/sessions/{session_id}/content",
       () =>
         this.apps.PATCH("/v1/applications/{application}/sessions/{session_id}/content", {
-          params: { path: this.sessionPath(sessionId) },
           // The bytes go as they are, at the offset they continue from.
-          headers: { "Upload-Offset": String(offset), "Content-Type": "application/octet-stream" },
+          params: { path: this.sessionPath(sessionId), header: { "Upload-Offset": offset } },
+          headers: { "Content-Type": "application/octet-stream" },
           body: lines,
           bodySerializer: (body: string) => body,
           ...within(signal),

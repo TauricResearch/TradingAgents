@@ -27,6 +27,7 @@ import { ROUTES } from "../data/routes.js";
 import { TauricApplications } from "../data/tauric/applications.js";
 import { TauricClient } from "../data/tauric/client.js";
 import { tauricProvider } from "../data/tauric/provider.js";
+import { pageMax } from "../data/tauric/transport.js";
 import { yahooProvider } from "../data/yahoo/provider.js";
 import { ChatGPTAuth } from "../models/chatgpt-auth.js";
 import { type ProviderDeps, providerOf } from "../models/providers.js";
@@ -323,12 +324,15 @@ export function tauricSessions(apiKey: string, fetchImpl?: typeof globalThis.fet
     },
     async list(limit, call) {
       const found: RemoteSummary[] = [];
-      let after: string | null = null;
+      let cursor: string | null = null;
       // Pages until the end or SYNC.listedPages of them; the newest of those are kept.
       for (let page = 0; page < SYNC.listedPages; page++) {
         let listed: Awaited<ReturnType<typeof client.listSessions>>;
         try {
-          listed = await client.listSessions({ limit: 100, ...(after ? { after } : {}) }, call);
+          listed = await client.listSessions(
+            { limit: pageMax("list_application_sessions"), ...(cursor ? { cursor } : {}) },
+            call,
+          );
         } catch (error) {
           // An account that does not keep this application's sessions has none.
           if (
@@ -349,8 +353,8 @@ export function tauricSessions(apiKey: string, fetchImpl?: typeof globalThis.fet
             title: printable(one.metadata.title ?? ""),
           });
         }
-        after = listed.next_cursor;
-        if (!after) break;
+        cursor = listed.next_cursor;
+        if (!cursor) break;
       }
       return found.sort((a, b) => b.updated.getTime() - a.updated.getTime()).slice(0, limit);
     },

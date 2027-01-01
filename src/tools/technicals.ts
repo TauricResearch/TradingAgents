@@ -73,9 +73,9 @@ export function technicalsTool(technicals: Technicals) {
           `sessions left out of the computation: ${dates(window.missing.map((m) => `${m.date}${m.reason ? ` (${m.reason})` : ""}`))}`,
         );
       const notes = fieldNotes(t.field_states);
-      if (notes && t.history_rows !== null && t.history_rows !== undefined) {
+      if (notes) {
         lines.push(
-          `not enough history: ${t.history_rows} daily rows, ${t.rows_needed ?? "?"} needed (${notes})`,
+          `not given: ${notes}${typeof window?.bars === "number" ? ` (the window holds ${window.bars} daily bars)` : ""}`,
         );
       }
       return lines;

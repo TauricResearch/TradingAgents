@@ -190,13 +190,12 @@ export async function storeKey(name: string | undefined, paths: Paths): Promise<
 }
 
 /** Replace this executable with the newest release (see self-update.ts). */
-export async function update(paths: Paths): Promise<number> {
+export async function update(): Promise<number> {
   const report = await updateReport(() =>
     selfUpdate({
       execPath: process.execPath,
       current: VERSION,
       lookup: releaseLookup(),
-      lockPath: paths.updateLock,
     }),
   );
   if (!report.failed) return print(report.text);

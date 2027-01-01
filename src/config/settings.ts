@@ -91,6 +91,8 @@ export type Settings = {
   sync: boolean;
   /** Whether sync was set at all (on or off); until it is, an interactive run asks. */
   syncAsked: boolean;
+  /** Whether new releases are installed in the background. Off unless set on. */
+  autoUpdate: boolean;
   /** Every key found, whichever one is used: the credentials the app holds, scrubbed from model errors. */
   keys: string[];
   /** Where each key used was found: its environment variable, or "stored" (no values). */
@@ -263,7 +265,10 @@ export async function loadSettings(
   const syncFromEnv = env[ENV.sync] !== undefined;
   const syncSetting = syncFromEnv ? env[ENV.sync] : file.sync;
   if (syncSetting !== undefined && syncSetting !== "" && syncSetting !== "on" && syncSetting !== "off") {
-    problems.push(message("config.badSync", { where: syncFromEnv ? ENV.sync : CONFIG_FILE }));
+    problems.push(message("config.badSwitch", { name: "sync", where: syncFromEnv ? ENV.sync : CONFIG_FILE }));
+  }
+  if (file.autoUpdate !== undefined && file.autoUpdate !== "on" && file.autoUpdate !== "off") {
+    problems.push(message("config.badSwitch", { name: "autoUpdate", where: CONFIG_FILE }));
   }
   const sync = syncSetting === "on";
   const syncAsked = syncFromEnv || file.sync === "on" || file.sync === "off";
@@ -303,6 +308,7 @@ export async function loadSettings(
     ...(tauricKey ? { tauricKey } : {}),
     sync,
     syncAsked,
+    autoUpdate: file.autoUpdate === "on",
     keys,
     keyFrom,
     limits: resolved.limits,
@@ -351,6 +357,7 @@ async function readConfigFile(
   model?: RouteName;
   providers?: ProviderBlocks;
   sync?: unknown;
+  autoUpdate?: unknown;
   limits?: unknown;
   reasoning?: unknown;
   modelNamed?: boolean;
@@ -373,6 +380,7 @@ async function readConfigFile(
     model?: RouteName;
     providers?: ProviderBlocks;
     sync?: unknown;
+    autoUpdate?: unknown;
     limits?: unknown;
     reasoning?: unknown;
     modelNamed?: boolean;
@@ -380,6 +388,7 @@ async function readConfigFile(
     ...(json.reasoning === undefined ? {} : { reasoning: json.reasoning }),
     ...(model === undefined ? {} : { modelNamed: true }),
     ...(json.sync === undefined ? {} : { sync: json.sync }),
+    ...(json.autoUpdate === undefined ? {} : { autoUpdate: json.autoUpdate }),
     ...(json.limits === undefined ? {} : { limits: json.limits }),
   };
   if (typeof model === "string") {
@@ -452,6 +461,11 @@ export function checkEndpoint(value: string): string | undefined {
 /** Turn session sync on or off in the config file, keeping its other settings. */
 export function saveSync(on: boolean, paths: Paths): Promise<string> {
   return rewriteConfig(paths, (current) => ({ ...current, sync: on ? "on" : "off" }));
+}
+
+/** Install new releases in the background from now on, keeping the config file's other settings. */
+export function saveAutoUpdate(paths: Paths): Promise<string> {
+  return rewriteConfig(paths, (current) => ({ ...current, autoUpdate: "on" }));
 }
 
 /**

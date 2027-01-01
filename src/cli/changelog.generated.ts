@@ -5,6 +5,58 @@ import type { VersionNotes } from "./whats-new.js";
 
 export const CHANGELOG: readonly VersionNotes[] = [
   {
+    "version": "1.0.4",
+    "sections": [
+      {
+        "heading": "New",
+        "items": [
+          "Updates: Update automatically, in the update prompt, installs new releases in the background."
+        ]
+      },
+      {
+        "heading": "Fixed",
+        "items": [
+          "Updates: Ctrl+C stops an update that is downloading.",
+          "Ratings: every instrument rated in one question is saved, not only the last.",
+          "Plan mode: the step list also works when no agents are available, as without a Tauric key.",
+          "Citations: one that matches no result shows as [?] instead of disappearing.",
+          "Correlation: a series that does not change has no correlation, instead of -1 or +1.",
+          "Comps: a peer listed twice counts once.",
+          "Portfolio optimizer: weights always add up to 100% and stay within the cap, also for near-identical holdings."
+        ]
+      },
+      {
+        "heading": "Updated",
+        "items": [
+          "Tauric API: supports the upcoming 3.0.0.",
+          "Tauric API: an answer this version cannot read says how to update.",
+          "Dependencies: minor updates."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "1.0.3",
+    "sections": [
+      {
+        "heading": "Updated",
+        "items": [
+          "Tauric API 2.x support. Users of TradingAgents 1.0.2 or earlier should upgrade to restore compatibility with Tauric.",
+          "Price history. Retrieves all pages within the requested time range."
+        ]
+      },
+      {
+        "heading": "Fixed",
+        "items": [
+          "Handles unrecognized values in extensible Tauric API fields.",
+          "Distinguishes data that has not yet been published from missing data.",
+          "Respects Tauric's rate-limit retry instructions and reports daily allowance exhaustion and reset times.",
+          "Deduplicates identical data requests within a research run."
+        ]
+      }
+    ]
+  },
+  {
     "version": "1.0.2",
     "sections": [
       {

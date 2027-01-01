@@ -35,7 +35,9 @@ On macOS, a file downloaded in a browser may have to be allowed the first time: 
 
 ## Updates
 
-A session in the terminal checks for a newer release at most once a day, in the background. At the next start it asks whether to update now, skip, or skip until a newer release than that one is out; updating runs `tradingagents update` (or npm's command for an npm install), and the new version runs from the following start. A copy installed another way is told what to run instead. The check is a plain request for the latest release: no identifier, and nothing about your questions. `TRADINGAGENTS_NO_UPDATE_CHECK=1` turns it off. Nothing is installed without you asking, and `-p` never asks.
+A session in the terminal checks for a newer release at most once a day, in the background. At the next start it asks whether to update now, update automatically, skip, or skip until a newer release than that one is out; updating runs `tradingagents update` (or npm's command for an npm install), and the new version runs from the following start. A copy installed another way is told what to run instead. The check is a plain request for the latest release: no identifier, and nothing about your questions. `TRADINGAGENTS_NO_UPDATE_CHECK=1` turns it off. Nothing is installed without you asking, and `-p` never asks.
+
+**Update automatically** installs each new release in the background, with the same checks as `tradingagents update`, and the following start runs it. It is `"autoUpdate": "on"` in `config.json`; `"off"` brings the question back. An npm install is always asked.
 
 To update, run:
 

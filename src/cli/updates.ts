@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
  * The check for a newer release. The request is a bare GET of one configured URL: no identifiers,
- * cookies or usage data. At most once a day, in the background; what it finds is told at the next start.
+ * cookies or usage data. At most once a day, in the background; what it finds is told at the next start, or
+ * installed at once when the person chose automatic updates.
  */
 import { promises as fs, readFileSync } from "node:fs";
 import { dirname } from "node:path";
@@ -132,8 +133,9 @@ type State = { url: string; checkedAt: number; latest?: string; skipped?: string
 
 /**
  * What an earlier check found: `available`, a release newer than this one that was not skipped, with its
- * notice; and a check in the background when the last one is a day old. A failed look is recorded, so it
- * waits a day too; one stopped by the session's end is not.
+ * notice; and `refresh`, a look in the background when the last one is a day old, which gives a newer release
+ * it finds to `install`. A failed look or install is recorded, so it waits a day too; one stopped by the
+ * session's end is not.
  */
 export function checkForUpdate({
   source,
@@ -142,6 +144,7 @@ export function checkForUpdate({
   now,
   signal,
   upgradeCommand,
+  install,
 }: {
   source: UpdateSource;
   current: string;
@@ -149,20 +152,23 @@ export function checkForUpdate({
   now: () => number;
   signal: AbortSignal;
   upgradeCommand?: string | undefined;
-}): { available?: string; notice?: string; refresh: Promise<void> } {
+  install?: (() => Promise<unknown>) | undefined;
+}): { available?: string; notice?: string; refresh: () => Promise<void> } {
   const known = readState(statePath, source.url);
   const latest = known?.latest;
-  const newer =
-    latest !== undefined &&
+  const offered = (version: string | undefined): version is string =>
+    version !== undefined &&
     semver.valid(current) !== null &&
-    semver.gt(latest, current) &&
-    (known?.skipped === undefined || semver.gt(latest, known.skipped));
-  const notice = newer
+    semver.gt(version, current) &&
+    (known?.skipped === undefined || semver.gt(version, known.skipped));
+  const notice = offered(latest)
     ? `${message("cli.updateAvailable", { latest, current })}${upgradeCommand ? ` ${message("cli.upgradeWith", { command: upgradeCommand })}` : ""}`
     : undefined;
   const due = !known || now() - known.checkedAt >= UPDATES.checkEveryMs;
-  const refresh = due ? look(source, statePath, now, signal, latest) : Promise.resolve();
-  return { ...(newer && notice ? { available: latest, notice } : {}), refresh };
+  const refresh = async () => {
+    if (due) await look(source, statePath, now, signal, latest, (found) => offered(found) && install?.());
+  };
+  return { ...(offered(latest) && notice ? { available: latest, notice } : {}), refresh };
 }
 
 /** Keep `version` as skipped: neither the prompt nor the notice shows until a newer release is found. */
@@ -182,10 +188,12 @@ async function look(
   now: () => number,
   signal: AbortSignal,
   before: string | undefined,
+  found: (latest: string | undefined) => unknown,
 ): Promise<void> {
   let latest = before;
   try {
     latest = await source.latest(AbortSignal.any([signal, AbortSignal.timeout(REQUEST_MS.updateCheck)]));
+    await found(latest);
   } catch {
     if (signal.aborted) return;
   }

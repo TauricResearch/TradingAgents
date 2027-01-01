@@ -13,7 +13,6 @@ const ACTION = z.object({
   action_type: z.string(),
   value: z.number().nullable(),
   unit: z.string().nullable(),
-  cash_basis: z.string().nullable(),
   revised: z.boolean(),
   notes: z.string().optional(),
 });
@@ -49,7 +48,6 @@ export function corporateActionsTool(actions: CorporateActions) {
             action_type: action.action_type,
             value: action.value,
             unit: action.unit,
-            cash_basis: action.cash_basis,
             revised: action.revised,
             ...(notes ? { notes } : {}),
           };
@@ -68,14 +66,14 @@ export function corporateActionsTool(actions: CorporateActions) {
     },
     render(answer, { id, room }) {
       const head = [
-        `${answer.instrument}: splits and cash distributions, newest first${answer.through ? `, through ${answer.through}` : ""}${answer.stale ? " (the source calls it stale)" : ""}`,
+        `${answer.instrument}: splits and cash distributions, newest first${answer.through ? `, through ${answer.through}` : ""}${answer.stale ? " (the source calls it stale)" : ""}; cash amounts are per share after later splits`,
         ...(answer.actions.length ? [] : ["None reported. That does not establish that there were none."]),
       ];
       const rows = answer.actions.map((action) => {
         const what =
           action.action_type === "split"
             ? `split ${action.value === null ? "ratio not given" : `${action.value} shares for each 1`}`
-            : `${action.action_type} ${action.value === null ? "amount not given" : `${action.value} ${action.unit ?? ""}`.trimEnd()}${action.cash_basis ? ` (${action.cash_basis.replaceAll("_", " ")})` : ""}`;
+            : `${action.action_type} ${action.value === null ? "amount not given" : `${action.value} ${action.unit ?? ""}`.trimEnd()}`;
         return `${action.ex_date}: ${what}${action.revised ? "; revised since first reported" : ""}${action.notes ? `; ${action.notes}` : ""}`;
       });
       return [...head, ...shownOf(rows, roomIn(room, head), id ? referenceTo(id, "actions") : undefined)];

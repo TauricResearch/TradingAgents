@@ -53,6 +53,8 @@ const catalog = {
     `TradingAgents ${latest} is available (you have ${current})`,
   "update.now": () => "Update now",
   "update.nowDetail": ({ command }: { command: string }) => `runs ${command}`,
+  "update.always": () => "Update automatically",
+  "update.alwaysDetail": () => "now, and each new release in the background",
   "update.skip": () => "Skip",
   "update.skipDetail": () => "asks again at the next start",
   "update.skipVersion": () => "Skip until next version",
@@ -673,7 +675,8 @@ event odds from Polymarket; the rest is not available.
   "config.notAUrl": () => "is not a URL",
   "config.urlScheme": () => "must start with http:// or https://",
   "config.urlCredentials": () => "must not hold credentials; set the model key instead",
-  "config.badSync": ({ where }: { where: string }) => `sync must be "on" or "off" (${where}); sync stays off`,
+  "config.badSwitch": ({ name, where }: { name: string; where: string }) =>
+    `${name} must be "on" or "off" (${where}); ${name} stays off`,
   "config.keyLength": ({ min }: { min: number }) => `a key has at least ${min} characters`,
   "config.fixFirst": ({ path }: { path: string }) => `${path} is not valid; fix or remove it first`,
   "config.notObjectFixFirst": ({ path }: { path: string }) =>
@@ -728,6 +731,8 @@ event odds from Polymarket; the rest is not available.
     source: string;
     failed: string;
   }) => `${instruments} from ${source}: ${failed} could not answer for them.`,
+  "data.newerForm": ({ what, at, app }: { what: string; at: string; app: string }) =>
+    `Tauric answered ${what} in a form this version does not read (${at}). A newer release may: ${app} update`,
   // The source that answered first: a group's header names it (transcript-state groupSources).
   "data.sourceAfter": ({ source, failed }: { source: string; failed: string }) =>
     `${source}, after ${failed} failed`,

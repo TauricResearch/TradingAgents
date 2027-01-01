@@ -12,6 +12,7 @@ import {
   resolveLimits,
   resolvePaths,
   type Settings,
+  saveAutoUpdate,
 } from "../config/index.js";
 import {
   APP_NAME,
@@ -97,7 +98,7 @@ async function main(argv: string[]): Promise<number> {
       ? deleteCommand(rest[1], Boolean(values.yes), paths)
       : sessions(rest[0], paths);
   if (command === "sync") return sync(rest[0], paths);
-  if (command === "update") return update(paths);
+  if (command === "update") return update();
   if (command === "login") return loginChatGPT(rest[1], paths);
   if (command === "logout") return logoutChatGPT(paths);
 
@@ -186,9 +187,19 @@ async function main(argv: string[]): Promise<number> {
   }
 
   // A newer release is told from what an earlier start found; the look itself runs in the background. A
-  // copy that can be updated from here is asked whether to update now; any other is told in the news line.
+  // copy that can be updated from here is asked whether to update now; any other is told in the news line, as
+  // is one that updates itself when that has not worked.
   const ending = new AbortController();
   const source = headless ? undefined : updateSource();
+  const way = source ? updateWay(process.execPath) : undefined;
+  const automatic = settings.autoUpdate && way?.kind === "self";
+  const replaceSelf = () =>
+    selfUpdate({
+      execPath: process.execPath,
+      current: VERSION,
+      lookup: releaseLookup(),
+      signal: ending.signal,
+    });
   const known = source
     ? checkForUpdate({
         source,
@@ -197,14 +208,17 @@ async function main(argv: string[]): Promise<number> {
         now: Date.now,
         signal: ending.signal,
         upgradeCommand: `${APP_NAME} update`,
+        install: automatic ? replaceSelf : undefined,
       })
     : undefined;
-  const way = known?.available ? updateWay(process.execPath) : undefined;
   let updateNotice = known?.notice;
-  if (source && known?.available && way) {
+  if (source && known?.available && way && !automatic) {
     updateNotice = undefined;
     const ui = stepsUI(themeFrom(process.env));
-    const onSignal = () => ui.cancel();
+    const onSignal = () => {
+      ui.cancel();
+      ending.abort();
+    };
     process.on("SIGINT", onSignal);
     let outcome: "exit" | "continue";
     try {
@@ -214,30 +228,22 @@ async function main(argv: string[]): Promise<number> {
         current: VERSION,
         way,
         close: () => ui.close(),
-        selfUpdate: () =>
-          selfUpdate({
-            execPath: process.execPath,
-            current: VERSION,
-            lookup: releaseLookup(),
-            lockPath: paths.updateLock,
-          }),
+        selfUpdate: replaceSelf,
         run: runOnTerminal,
         skip: (version) => skipVersion(paths.updateCheck, source.url, version),
+        always: () => saveAutoUpdate(paths),
         out: toOut,
         err: toErr,
       });
     } catch (error) {
       if (!(error instanceof FlowCancelledError)) throw error;
-      ending.abort();
       return EXIT.cancelled;
     } finally {
       ui.close();
       process.off("SIGINT", onSignal);
     }
-    if (outcome === "exit") {
-      ending.abort();
-      return 0;
-    }
+    if (ending.signal.aborted) return EXIT.cancelled;
+    if (outcome === "exit") return 0;
   }
 
   // Every key found; one stored during the session (/login) joins it, so a model error never shows it either.
@@ -404,12 +410,13 @@ async function main(argv: string[]): Promise<number> {
     // Ctrl+C at the keyboard reaches the app as input; a SIGINT sent from outside takes the same path.
     const onSignal = () => controls.interrupt?.();
     process.on("SIGINT", onSignal);
+    const looking = known?.refresh();
     try {
       await chat.exited;
     } finally {
       process.off("SIGINT", onSignal);
       ending.abort();
-      await known?.refresh;
+      await looking;
       await chat.kept();
     }
     // A session with something in it can be picked up again: say how, once the app has gone.

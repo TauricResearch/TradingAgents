@@ -22,8 +22,6 @@ export const HISTORY_FILE = "history.jsonl";
 const UPDATE_STATE_FILE = "update-check.json";
 /** What the app keeps between starts (the version whose news was shown). */
 const STATE_FILE = "state.json";
-/** The lock `update` holds while it replaces the executable. */
-const UPDATE_LOCK_FILE = "self-update.lock";
 /** The directories of saved sessions, of memory, and of the user's own agents and skills. */
 export const SESSIONS_DIR = "sessions";
 export const MEMORY_DIR = "memory";
@@ -57,7 +55,6 @@ export type Paths = {
   history: string;
   updateCheck: string;
   state: string;
-  updateLock: string;
   agents: string;
   skills: string;
   /** The skills shared by agent apps on this computer. */
@@ -75,7 +72,6 @@ export function resolvePaths(env: NodeJS.ProcessEnv = process.env): Paths {
     history: join(home, HISTORY_FILE),
     updateCheck: join(home, UPDATE_STATE_FILE),
     state: join(home, STATE_FILE),
-    updateLock: join(home, UPDATE_LOCK_FILE),
     agents: join(home, AGENTS_DIR),
     skills: join(home, SKILLS_DIR),
     sharedSkills: sharedSkillsDir(),
