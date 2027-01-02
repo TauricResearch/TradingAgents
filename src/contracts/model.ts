@@ -148,6 +148,8 @@ export type ModelRoute =
       model: string;
       baseURL: string;
       apiKey?: string;
+      /** API protocol; chat completion when unset. */
+      api?: "chat" | "responses";
       /** How the server is told to think: vLLM-style chat template switch, or not at all. */
       thinking: "chat-template" | "none";
       /** Model-card sampling for each mode. */
