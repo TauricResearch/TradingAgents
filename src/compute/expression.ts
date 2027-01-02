@@ -37,8 +37,8 @@ const FUNCTIONS: Record<string, (args: Value[]) => number> = {
     if (from === 0) throw new ExpressionError("pct_change: division by zero (the first value is 0)");
     return (to / from - 1) * 100;
   },
-  min: (args) => Math.min(...flat("min", args)),
-  max: (args) => Math.max(...flat("max", args)),
+  min: (args) => flat("min", args).reduce((a, b) => (b < a ? b : a)),
+  max: (args) => flat("max", args).reduce((a, b) => (b > a ? b : a)),
   sum: (args) => flat("sum", args).reduce((a, b) => a + b, 0),
   mean: (args) => {
     const xs = flat("mean", args);
@@ -214,7 +214,7 @@ class Parser {
           while (this.peek(",") && this.next());
         }
         this.expect(")");
-        const fn = FUNCTIONS[token.value];
+        const fn = Object.hasOwn(FUNCTIONS, token.value) ? FUNCTIONS[token.value] : undefined;
         if (!fn) {
           throw new ExpressionError(
             `there is no function named ${token.value}; there are ${Object.keys(FUNCTIONS).join(", ")}`,
@@ -222,7 +222,7 @@ class Parser {
         }
         return finite(fn(args));
       }
-      const value = this.values[token.value];
+      const value = Object.hasOwn(this.values, token.value) ? this.values[token.value] : undefined;
       if (value === undefined) {
         const names = Object.keys(this.values);
         throw new ExpressionError(
